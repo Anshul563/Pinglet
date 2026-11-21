@@ -84,7 +84,7 @@ fun SearchScreen(
                 onValueChange = { query = it },
                 modifier = Modifier
                     .weight(1f)
-                    .height(56.dp),
+                    .height(48.dp),
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.search_chats_hint)) },
                 leadingIcon = {
@@ -110,7 +110,7 @@ fun SearchScreen(
             IconButton(
                 onClick = onQrClick,
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {

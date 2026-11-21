@@ -30,6 +30,12 @@
     <!-- Notes -->
     <string name="notes_empty_title">No notes yet</string>
     <string name="notes_empty_subtitle">Your saved notes will appear here.</string>
+    <string name="notes_preview">Preview</string>
+    <string name="notes_author">Full Name</string>
+    <string name="notes_time">4h ago</string>
+    <string name="notes_input_hint">Write a note...</string>
+    <string name="notes_add">Add note</string>
+    <string name="notes_new_note">New note</string>
 
     <!-- Add -->
     <string name="add_title">New ping</string>
