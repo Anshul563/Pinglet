@@ -6,8 +6,6 @@
     <string name="tab_notes">Notes</string>
     <string name="tab_search">Search</string>
     <string name="tab_pings">Pings</string>
-    <string name="tab_friends">Friends</string>
-    <string name="tab_add">Add</string>
     <string name="add_sheet_title">Create</string>
     <string name="add_new_ping">New ping</string>
     <string name="add_friend">Add friend</string>
@@ -28,24 +26,21 @@
     <string name="remove_search_history_item">Remove %1$s from search history</string>
 
     <!-- Notes -->
-    <string name="notes_empty_title">No notes yet</string>
-    <string name="notes_empty_subtitle">Your saved notes will appear here.</string>
-    <string name="notes_preview">Preview</string>
-    <string name="notes_author">Full Name</string>
-    <string name="notes_time">4h ago</string>
-    <string name="notes_input_hint">Write a note...</string>
     <string name="notes_add">Add note</string>
     <string name="notes_new_note">New note</string>
+    <string name="notes_empty_message">No notes yet. Write one and share it with a friend.</string>
+    <string name="note_image_placeholder">Note image preview</string>
+    <string name="note_action_share">Share</string>
+    <string name="note_action_pin">Pin</string>
+    <string name="note_action_delete">Delete</string>
+    <string name="note_editor_hint">Write your note</string>
+    <string name="note_save">Save note</string>
+    <string name="note_back">Back</string>
 
     <!-- Add -->
     <string name="add_title">New ping</string>
     <string name="add_empty_title">Start something new</string>
     <string name="add_empty_subtitle">Create a new chat or group from here.</string>
-
-    <!-- Friends -->
-    <string name="friends_title">Friends</string>
-    <string name="friends_empty_title">No friends yet</string>
-    <string name="friends_empty_subtitle">People you connect with will appear here.</string>
 
     <!-- Calls -->
     <string name="calls_title">Calls</string>

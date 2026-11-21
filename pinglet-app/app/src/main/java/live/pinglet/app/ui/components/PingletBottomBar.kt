@@ -3,14 +3,9 @@ package live.pinglet.app.ui.components
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,14 +24,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,8 +45,8 @@ enum class PingletTab(
     @param:StringRes val labelRes: Int,
     @param:DrawableRes val iconRes: Int
 ) {
-    Chats(R.string.tab_chats, R.drawable.ic_tab_chats),
-    Notes(R.string.tab_notes, R.drawable.ic_tab_notes),
+    Pings(R.string.tab_pings, R.drawable.ic_phosphor_chat_circle),
+    Notes(R.string.tab_notes, R.drawable.ic_phosphor_note),
     Search(R.string.tab_search, R.drawable.ic_tab_search)
 }
 
@@ -61,7 +54,6 @@ private val BarShape = RoundedCornerShape(percent = 50)
 private val GlassTop = Color(0xFF202020)
 private val GlassBottom = Color(0xFF050505)
 private val GlassBorder = Color(0xFFB8B8B8)
-private val SelectedGlass = Color(0xFF242424)
 private val SelectedBorder = Color(0xFF454545)
 private val IconWhite = Color(0xFFF7F7F7)
 
@@ -74,7 +66,7 @@ fun PingletBottomBar(
     Row(
         modifier = modifier
             .navigationBarsPadding()
-            .widthIn(max = 280.dp)
+            .widthIn(max = 254.dp)
             .fillMaxWidth()
             .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -96,7 +88,7 @@ fun PingletBottomBar(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            listOf(PingletTab.Chats, PingletTab.Notes).forEach { tab ->
+            listOf(PingletTab.Pings, PingletTab.Notes).forEach { tab ->
                 NavigationTab(
                     tab = tab,
                     selected = selectedTab == tab,
@@ -106,9 +98,10 @@ fun PingletBottomBar(
             }
         }
 
-        SearchButton(selected = selectedTab == PingletTab.Search) {
-            onTabSelected(PingletTab.Search)
-        }
+        SearchTab(
+            selected = selectedTab == PingletTab.Search,
+            onClick = { onTabSelected(PingletTab.Search) }
+        )
     }
 }
 
@@ -119,10 +112,11 @@ private fun NavigationTab(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val tint by animateColorAsState(
-        targetValue = IconWhite.copy(alpha = if (selected) 1f else 0.9f),
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) Color(0xFFA828F5) else IconWhite.copy(alpha = 0.9f),
         label = "navigationTabTint"
     )
+    val labelTint = IconWhite.copy(alpha = if (selected) 1f else 0.9f)
     val label = stringResource(tab.labelRes)
 
     Column(
@@ -156,13 +150,13 @@ private fun NavigationTab(
         Icon(
             painter = painterResource(tab.iconRes),
             contentDescription = null,
-            tint = tint,
+            tint = iconTint,
             modifier = Modifier.size(21.dp)
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
-            color = tint,
+            color = labelTint,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1
@@ -171,18 +165,15 @@ private fun NavigationTab(
 }
 
 @Composable
-private fun SearchButton(
+private fun SearchTab(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.92f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy),
-        label = "searchButtonScale"
+    val label = stringResource(PingletTab.Search.labelRes)
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) Color(0xFFA828F5) else IconWhite,
+        label = "searchTabTint"
     )
-    val label = stringResource(R.string.tab_search)
 
     Box(
         modifier = Modifier
@@ -195,42 +186,22 @@ private fun SearchButton(
                 )
             )
             .border(
-                1.dp,
-                if (selected) Color.White else GlassBorder,
-                CircleShape
+                width = 1.dp,
+                color = if (selected) Color(0xFFA828F5) else GlassBorder,
+                shape = CircleShape
             )
-            .padding(2.dp)
-            .clip(CircleShape)
-            .background(
-                if (selected) {
-                    Brush.verticalGradient(
-                        colors = listOf(SelectedGlass, Color(0xFF111111))
-                    )
-                } else {
-                    Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color.Transparent)
-                    )
-                }
-            )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
+            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = label
                 role = Role.Tab
-            )
-            .semantics { contentDescription = label },
+            },
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            painter = painterResource(R.drawable.ic_tab_search),
+            painter = painterResource(PingletTab.Search.iconRes),
             contentDescription = null,
-            tint = IconWhite,
-            modifier = Modifier
-                .size(24.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
+            tint = iconTint,
+            modifier = Modifier.size(24.dp)
         )
     }
 }

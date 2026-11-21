@@ -55,6 +55,7 @@ fun ChatsScreen(
     modifier: Modifier = Modifier,
     searchMode: Boolean = false,
     onProfileClick: () -> Unit = {},
+    onSearchClick: () -> Unit = {},
     onChatClick: (String) -> Unit = {}
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -82,7 +83,10 @@ fun ChatsScreen(
         )
     ) {
         item {
-            ChatsAppBar(onProfileClick = onProfileClick)
+            ChatsAppBar(
+                onProfileClick = onProfileClick,
+                onSearchClick = onSearchClick
+            )
             if (searchMode) {
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
@@ -132,7 +136,8 @@ fun ChatsScreen(
 @Composable
 private fun ChatsAppBar(
     modifier: Modifier = Modifier,
-    onProfileClick: () -> Unit
+    onProfileClick: () -> Unit,
+    onSearchClick: () -> Unit
 ) {
     val context = LocalContext.current
     val logo = remember {
@@ -171,6 +176,17 @@ private fun ChatsAppBar(
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.weight(1f)
         )
+
+        IconButton(
+            onClick = onSearchClick,
+            modifier = Modifier.size(42.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_tab_search),
+                contentDescription = stringResource(R.string.tab_search),
+                tint = MaterialTheme.colorScheme.onBackground
+            )
+        }
 
         IconButton(
             onClick = {},
