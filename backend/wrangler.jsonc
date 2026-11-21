@@ -11,6 +11,14 @@
 		"binding": "ASSETS",
 		"directory": "./public"
 	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "pinglet-db",
+			"migrations_dir": "drizzle",
+			"migrations_pattern": "drizzle/*/migration.sql"
+		}
+	],
 	"observability": {
 		"enabled": true
 	},

@@ -4,15 +4,23 @@
 	"scripts": {
 		"dev": "wrangler dev",
 		"deploy": "wrangler deploy --minify",
-		"cf-typegen": "wrangler types --env-interface CloudflareBindings"
+		"cf-typegen": "wrangler types --env-interface CloudflareBindings",
+		"db:generate": "drizzle-kit generate",
+		"db:push": "drizzle-kit push",
+		"db:migrate:local": "wrangler d1 migrations apply pinglet-db --local",
+		"db:migrate:remote": "wrangler d1 migrations apply pinglet-db --remote"
 	},
 	"dependencies": {
+		"dotenv": "^18.0.10",
 		"dotenv-flow": "^4.1.0",
+		"drizzle-orm": "1.0.0-rc.5",
 		"hono": "^4.13.16",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
 		"@types/node": "^26.6.6",
+		"drizzle-kit": "1.0.0-rc.5",
+		"tsx": "^4.23.15",
 		"wrangler": "^4.165.0"
 	}
 }
