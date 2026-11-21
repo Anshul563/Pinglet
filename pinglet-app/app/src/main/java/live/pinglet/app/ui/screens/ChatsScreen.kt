@@ -25,9 +25,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import android.graphics.BitmapFactory
@@ -44,7 +51,21 @@ import live.pinglet.app.ui.theme.PingletTextStyles
 import live.pinglet.app.ui.theme.PingletViolet
 
 @Composable
-fun ChatsScreen(modifier: Modifier = Modifier) {
+fun ChatsScreen(
+    modifier: Modifier = Modifier,
+    searchMode: Boolean = false,
+    onProfileClick: () -> Unit = {},
+    onChatClick: (String) -> Unit = {}
+) {
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val visibleChats = if (searchMode) {
+        fakeChats.filter { chat ->
+            chat.name.contains(searchQuery, ignoreCase = true) ||
+                chat.message.contains(searchQuery, ignoreCase = true)
+        }
+    } else {
+        fakeChats
+    }
     val navBarInset = WindowInsets.navigationBars
         .asPaddingValues()
         .calculateBottomPadding()
@@ -61,22 +82,58 @@ fun ChatsScreen(modifier: Modifier = Modifier) {
         )
     ) {
         item {
-            ChatsAppBar()
+            ChatsAppBar(onProfileClick = onProfileClick)
+            if (searchMode) {
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text(stringResource(R.string.search_chats_hint)) },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_tab_search),
+                            contentDescription = null
+                        )
+                    },
+                    shape = CircleShape,
+                    colors = TextFieldDefaults.colors(
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedContainerColor = MaterialTheme.colorScheme.surface
+                    )
+                )
+            }
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        items(fakeChats, key = { it.name }) { chat ->
-            ChatRow(chat)
+        items(visibleChats, key = { it.name }) { chat ->
+            ChatRow(chat, onClick = { onChatClick(chat.name) })
             HorizontalDivider(
                 modifier = Modifier.padding(start = 60.dp),
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
             )
         }
+
+        if (searchMode && visibleChats.isEmpty()) {
+            item {
+                Text(
+                    text = stringResource(R.string.search_no_results),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 32.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun ChatsAppBar(modifier: Modifier = Modifier) {
+private fun ChatsAppBar(
+    modifier: Modifier = Modifier,
+    onProfileClick: () -> Unit
+) {
     val context = LocalContext.current
     val logo = remember {
         runCatching {
@@ -96,18 +153,18 @@ private fun ChatsAppBar(modifier: Modifier = Modifier) {
             Image(
                 bitmap = logo,
                 contentDescription = "Pinglet",
-                modifier = Modifier.size(42.dp)
+                modifier = Modifier.size(50.dp)
             )
         } else {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .size(50.dp)
                     .clip(CircleShape)
                     .background(PingletViolet)
             )
         }
 
-        Spacer(modifier = Modifier.width(10.dp))
+        Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = "Pinglet",
             style = PingletTextStyles.wordmark,
@@ -127,29 +184,34 @@ private fun ChatsAppBar(modifier: Modifier = Modifier) {
         }
 
         Spacer(modifier = Modifier.width(4.dp))
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .clickable {},
-            contentAlignment = Alignment.Center
+        IconButton(
+            onClick = onProfileClick,
+            modifier = Modifier.size(42.dp)
         ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_tab_profile),
-                contentDescription = "Profile",
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(22.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_tab_profile),
+                    contentDescription = "Profile",
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ChatRow(chat: FakeChat) {
+private fun ChatRow(chat: FakeChat, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

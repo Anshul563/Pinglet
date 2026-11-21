@@ -2,6 +2,7 @@ package live.pinglet.app.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.tooling.preview.Preview
@@ -12,62 +13,56 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
-import live.pinglet.app.ui.components.AddBottomSheet
 import live.pinglet.app.ui.components.PingletBottomBar
 import live.pinglet.app.ui.components.PingletTab
-import live.pinglet.app.ui.screens.AddScreen
+import live.pinglet.app.ui.screens.ChatScreen
 import live.pinglet.app.ui.screens.ChatsScreen
-import live.pinglet.app.ui.screens.FriendsScreen
+import live.pinglet.app.ui.screens.NotesScreen
+import live.pinglet.app.ui.screens.ProfileScreen
+import live.pinglet.app.ui.screens.SearchScreen
 import live.pinglet.app.ui.theme.PingletTheme
-
-private const val UnreadPingCount = 3
 
 @Composable
 fun PingletApp(modifier: Modifier = Modifier) {
-    var selectedTab by rememberSaveable { mutableStateOf(PingletTab.Pings) }
-    var showAddSheet by rememberSaveable { mutableStateOf(false) }
-    val hazeState = rememberHazeState()
+    var selectedTab by rememberSaveable { mutableStateOf(PingletTab.Chats) }
+    var showProfile by rememberSaveable { mutableStateOf(false) }
+    var selectedChat by rememberSaveable { mutableStateOf<String?>(null) }
 
     Surface(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(hazeState)
-            ) {
-                when (selectedTab) {
-                    PingletTab.Pings -> ChatsScreen()
-                    PingletTab.Friends -> FriendsScreen()
-                    PingletTab.Add -> AddScreen()
-                }
+        BackHandler(enabled = showProfile || selectedChat != null) {
+            if (showProfile) {
+                showProfile = false
+            } else {
+                selectedChat = null
             }
+        }
 
-            PingletBottomBar(
-                selectedTab = selectedTab,
-                onTabSelected = { selectedTab = it },
-                onAddClick = { showAddSheet = true },
-                modifier = Modifier.align(Alignment.BottomCenter),
-                hazeState = hazeState,
-                unreadPingCount = UnreadPingCount
-            )
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (showProfile) {
+                ProfileScreen(onBackClick = { showProfile = false })
+            } else if (selectedChat != null) {
+                ChatScreen(
+                    contactName = selectedChat.orEmpty(),
+                    onBackClick = { selectedChat = null }
+                )
+            } else {
+                when (selectedTab) {
+                    PingletTab.Chats -> ChatsScreen(
+                        onProfileClick = { showProfile = true },
+                        onChatClick = { selectedChat = it }
+                    )
+                    PingletTab.Notes -> NotesScreen()
+                    PingletTab.Search -> SearchScreen()
+                }
 
-            if (showAddSheet) {
-                AddBottomSheet(
-                    onDismissRequest = { showAddSheet = false },
-                    onNewPingClick = {
-                        showAddSheet = false
-                        selectedTab = PingletTab.Add
-                    },
-                    onAddFriendClick = {
-                        showAddSheet = false
-                        selectedTab = PingletTab.Friends
-                    }
+                PingletBottomBar(
+                    selectedTab = selectedTab,
+                    onTabSelected = { selectedTab = it },
+                    modifier = Modifier.align(Alignment.BottomCenter)
                 )
             }
         }
