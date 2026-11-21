@@ -1,0 +1,39 @@
+<resources>
+    <string name="app_name">Pinglet</string>
+
+    <!-- Tabs -->
+    <string name="tab_pings">Pings</string>
+    <string name="tab_friends">Friends</string>
+    <string name="tab_add">Add</string>
+    <string name="add_sheet_title">Create</string>
+    <string name="add_new_ping">New ping</string>
+    <string name="add_friend">Add friend</string>
+
+    <!-- Chats -->
+    <string name="chats_welcome">Welcome to Pinglet</string>
+    <string name="chats_subtitle">Recent conversations</string>
+    <string name="unread_pings">%1$d unread pings</string>
+
+    <!-- Add -->
+    <string name="add_title">New ping</string>
+    <string name="add_empty_title">Start something new</string>
+    <string name="add_empty_subtitle">Create a new chat or group from here.</string>
+
+    <!-- Friends -->
+    <string name="friends_title">Friends</string>
+    <string name="friends_empty_title">No friends yet</string>
+    <string name="friends_empty_subtitle">People you connect with will appear here.</string>
+
+    <!-- Calls -->
+    <string name="calls_title">Calls</string>
+    <string name="calls_empty_title">No calls yet</string>
+    <string name="calls_empty_subtitle">Your call history will appear here.</string>
+
+    <!-- Profile -->
+    <string name="profile_title">Profile</string>
+    <string name="profile_name">Pinglet User</string>
+    <string name="profile_email">user@pinglet.app</string>
+    <string name="profile_edit">Edit profile</string>
+    <string name="profile_settings">Settings</string>
+    <string name="profile_logout">Log out</string>
+</resources>
