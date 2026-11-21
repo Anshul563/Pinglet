@@ -19,17 +19,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.graphics.BitmapFactory
 import live.pinglet.app.R
 import live.pinglet.app.ui.components.PingletText
 import live.pinglet.app.ui.theme.PingletTextStyles
@@ -48,29 +56,13 @@ fun ChatsScreen(modifier: Modifier = Modifier) {
         contentPadding = PaddingValues(
             start = 20.dp,
             end = 20.dp,
-            top = 20.dp,
+            top = 12.dp,
             bottom = 112.dp + navBarInset
         )
     ) {
         item {
-            Text(
-                text = "pinglet",
-                style = PingletTextStyles.wordmark,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = stringResource(R.string.chats_welcome),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = stringResource(R.string.chats_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(20.dp))
+            ChatsAppBar()
+            Spacer(modifier = Modifier.height(16.dp))
         }
 
         items(fakeChats, key = { it.name }) { chat ->
@@ -78,6 +70,76 @@ fun ChatsScreen(modifier: Modifier = Modifier) {
             HorizontalDivider(
                 modifier = Modifier.padding(start = 60.dp),
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChatsAppBar(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val logo = remember {
+        runCatching {
+            context.assets.open("Pinglet.png").use { stream ->
+                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            }
+        }.getOrNull()
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (logo != null) {
+            Image(
+                bitmap = logo,
+                contentDescription = "Pinglet",
+                modifier = Modifier.size(42.dp)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(PingletViolet)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = "Pinglet",
+            style = PingletTextStyles.wordmark,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.weight(1f)
+        )
+
+        IconButton(
+            onClick = {},
+            modifier = Modifier.size(42.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_notifications),
+                contentDescription = "Notifications",
+                tint = MaterialTheme.colorScheme.onBackground
+            )
+        }
+
+        Spacer(modifier = Modifier.width(4.dp))
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .clickable {},
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_tab_profile),
+                contentDescription = "Profile",
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(22.dp)
             )
         }
     }

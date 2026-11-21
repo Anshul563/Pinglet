@@ -10,8 +10,6 @@
     <string name="add_friend">Add friend</string>
 
     <!-- Chats -->
-    <string name="chats_welcome">Welcome to Pinglet</string>
-    <string name="chats_subtitle">Recent conversations</string>
     <string name="unread_pings">%1$d unread pings</string>
 
     <!-- Add -->
