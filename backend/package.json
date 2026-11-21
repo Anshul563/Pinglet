@@ -11,13 +11,16 @@
 		"db:migrate:remote": "wrangler d1 migrations apply pinglet-db --remote"
 	},
 	"dependencies": {
+		"bcryptjs": "^3.0.3",
 		"dotenv": "^18.0.10",
 		"dotenv-flow": "^4.1.0",
 		"drizzle-orm": "1.0.0-rc.5",
 		"hono": "^4.13.16",
+		"jsonwebtoken": "^9.0.3",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
+		"@types/jsonwebtoken": "^9.0.10",
 		"@types/node": "^26.6.6",
 		"drizzle-kit": "1.0.0-rc.5",
 		"tsx": "^4.23.15",
