@@ -34,6 +34,8 @@
     <string name="note_action_pin">Pin</string>
     <string name="note_action_delete">Delete</string>
     <string name="note_editor_hint">Write your note</string>
+    <string name="note_create_subtitle">A little thought, moment, or reminder…</string>
+    <string name="note_character_count">%1$d characters</string>
     <string name="note_save">Save note</string>
     <string name="note_back">Back</string>
 

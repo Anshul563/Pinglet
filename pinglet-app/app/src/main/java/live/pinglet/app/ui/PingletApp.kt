@@ -2,14 +2,10 @@ package live.pinglet.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.activity.compose.BackHandler
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,6 +27,7 @@ import live.pinglet.app.ui.components.PingletBottomBar
 import live.pinglet.app.ui.components.PingletTab
 import live.pinglet.app.ui.screens.ChatScreen
 import live.pinglet.app.ui.screens.ChatsScreen
+import live.pinglet.app.ui.screens.CreateNoteScreen
 import live.pinglet.app.ui.screens.NotesScreen
 import live.pinglet.app.ui.screens.ProfileScreen
 import live.pinglet.app.ui.screens.QrCodeScreen
@@ -78,13 +75,11 @@ fun PingletApp(modifier: Modifier = Modifier) {
             } else if (showQrCode) {
                 QrCodeScreen(onBackClick = { showQrCode = false })
             } else if (selectedNote != null) {
-                NoteRouteScreen(
-                    note = selectedNote,
-                    onBackClick = { selectedNote = null }
-                )
+                selectedNote?.let { note ->
+                    NoteRouteScreen(note = note, onBackClick = { selectedNote = null })
+                }
             } else if (showNewNoteScreen) {
-                NoteRouteScreen(
-                    note = null,
+                CreateNoteScreen(
                     onBackClick = { showNewNoteScreen = false },
                     onSave = { preview ->
                         notes.add(
@@ -134,9 +129,8 @@ fun PingletApp(modifier: Modifier = Modifier) {
 
 @Composable
 private fun NoteRouteScreen(
-    note: Note?,
+    note: Note,
     onBackClick: () -> Unit,
-    onSave: (String) -> Unit = {}
 ) {
     androidx.compose.foundation.layout.Column(
         modifier = Modifier
@@ -149,38 +143,14 @@ private fun NoteRouteScreen(
             Text(stringResource(R.string.note_back))
         }
         Text(
-            text = if (note == null) {
-                stringResource(R.string.notes_new_note)
-            } else {
-                note.authorName
-            },
+            text = note.authorName,
             style = MaterialTheme.typography.headlineSmall
         )
-        if (note == null) {
-            var preview by rememberSaveable { mutableStateOf("") }
-            OutlinedTextField(
-                value = preview,
-                onValueChange = { preview = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                placeholder = {
-                    Text(stringResource(R.string.note_editor_hint))
-                }
-            )
-            Button(
-                onClick = { if (preview.isNotBlank()) onSave(preview.trim()) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.note_save))
-            }
-        } else {
-            Text(
-                text = note.preview,
-                modifier = Modifier.padding(top = 16.dp),
-                style = MaterialTheme.typography.bodyLarge
-            )
-        }
+        Text(
+            text = note.preview,
+            modifier = Modifier.padding(top = 16.dp),
+            style = MaterialTheme.typography.bodyLarge
+        )
     }
 }
 
