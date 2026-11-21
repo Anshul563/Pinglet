@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -235,8 +236,40 @@ fun PingMascot(
 
     val antennaPath = remember { Path() }
     val mouthPath = remember { Path() }
+    val bodyPath = remember { Path() }
+    val bodyHighlightPath = remember { Path() }
     val bellyBrush = remember {
-        Brush.verticalGradient(listOf(Color(0xFFD8A5FF), PingBelly))
+        Brush.verticalGradient(
+            listOf(
+                Color(0xFFE2BDFF),
+                PingBelly,
+                Color(0xFFB954F0)
+            )
+        )
+    }
+    val bodyBrush = remember {
+        Brush.verticalGradient(
+            listOf(
+                Color(0xFFBD50FF),
+                PingBody,
+                Color(0xFF8D1DCE)
+            )
+        )
+    }
+    val bodyGlowBrush = remember {
+        Brush.radialGradient(
+            colors = listOf(Color.White.copy(alpha = 0.2f), Color.Transparent)
+        )
+    }
+    val cheekBrush = remember {
+        Brush.verticalGradient(
+            listOf(Color(0x99FFF0A0), PingCheek, Color(0x33F5A92A))
+        )
+    }
+    val antennaBallBrush = remember {
+        Brush.radialGradient(
+            colors = listOf(Color(0xFFFFF1A8), PingYellow, Color(0xFFF2AE27))
+        )
     }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val lineWidth = with(density) { (size * 0.014f).toPx() }
@@ -245,6 +278,9 @@ fun PingMascot(
     }
     val outlineStroke = remember(lineWidth) {
         Stroke(width = lineWidth * 0.65f)
+    }
+    val highlightStroke = remember(lineWidth) {
+        Stroke(width = lineWidth * 0.7f, cap = StrokeCap.Round)
     }
     val zPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -298,11 +334,13 @@ fun PingMascot(
                 angle = antennaRestAngle.value + antennaWiggle,
                 ballScale = typingPulse,
                 stroke = featureStroke,
+                ballBrush = antennaBallBrush,
                 side = side
             )
-            drawBody(outlineStroke)
+            drawBody(bodyPath, bodyBrush, outlineStroke)
+            drawBodyHighlight(bodyHighlightPath, bodyGlowBrush, highlightStroke)
             drawBelly(bellyBrush)
-            drawCheeks()
+            drawCheeks(cheekBrush)
             drawEyes(
                 closure = max(eyeClosure.value, blink.value),
                 gazeX = gazeX.value,
@@ -333,24 +371,74 @@ private fun readSystemAnimationsEnabled(context: android.content.Context): Boole
         1f
     ) != 0f
 
-private fun DrawScope.drawBody(outline: Stroke) {
-    val left = size.width * 0.105f
-    val top = size.height * 0.235f
-    val width = size.width * 0.79f
-    val height = size.height * 0.65f
-    drawOval(
-        color = PingBody,
-        topLeft = androidx.compose.ui.geometry.Offset(left, top),
-        size = androidx.compose.ui.geometry.Size(width, height)
+private fun DrawScope.drawBody(path: Path, brush: Brush, outline: Stroke) {
+    val width = size.width
+    val height = size.height
+    path.reset()
+    path.moveTo(width * 0.5f, height * 0.235f)
+    path.cubicTo(
+        width * 0.72f, height * 0.225f,
+        width * 0.885f, height * 0.37f,
+        width * 0.895f, height * 0.57f
     )
+    path.cubicTo(
+        width * 0.91f, height * 0.78f,
+        width * 0.75f, height * 0.895f,
+        width * 0.5f, height * 0.895f
+    )
+    path.cubicTo(
+        width * 0.25f, height * 0.895f,
+        width * 0.09f, height * 0.78f,
+        width * 0.105f, height * 0.57f
+    )
+    path.cubicTo(
+        width * 0.115f, height * 0.37f,
+        width * 0.28f, height * 0.225f,
+        width * 0.5f, height * 0.235f
+    )
+    path.close()
+    drawPath(path, brush)
     if (ShowPingOutline) {
-        drawOval(
+        drawPath(
+            path = path,
             color = PingDark,
-            topLeft = androidx.compose.ui.geometry.Offset(left, top),
-            size = androidx.compose.ui.geometry.Size(width, height),
             style = outline
         )
     }
+}
+
+private fun DrawScope.drawBodyHighlight(
+    path: Path,
+    brush: Brush,
+    stroke: Stroke
+) {
+    path.reset()
+    path.moveTo(size.width * 0.2f, size.height * 0.51f)
+    path.cubicTo(
+        size.width * 0.2f, size.height * 0.37f,
+        size.width * 0.34f, size.height * 0.29f,
+        size.width * 0.45f, size.height * 0.3f
+    )
+    path.cubicTo(
+        size.width * 0.36f, size.height * 0.34f,
+        size.width * 0.29f, size.height * 0.4f,
+        size.width * 0.27f, size.height * 0.5f
+    )
+    path.close()
+    drawPath(path, brush)
+
+    path.reset()
+    path.moveTo(size.width * 0.17f, size.height * 0.59f)
+    path.cubicTo(
+        size.width * 0.19f, size.height * 0.76f,
+        size.width * 0.32f, size.height * 0.84f,
+        size.width * 0.43f, size.height * 0.84f
+    )
+    drawPath(
+        path = path,
+        color = Color.White.copy(alpha = 0.12f),
+        style = stroke
+    )
 }
 
 private fun DrawScope.drawBelly(brush: Brush) {
@@ -366,6 +454,7 @@ private fun DrawScope.drawAntenna(
     angle: Float,
     ballScale: Float,
     stroke: Stroke,
+    ballBrush: Brush,
     side: Float
 ) {
     val width = size.width
@@ -381,9 +470,14 @@ private fun DrawScope.drawAntenna(
     )
     drawPath(path, PingBody, style = stroke)
     drawCircle(
-        color = PingYellow,
+        brush = ballBrush,
         radius = side * 0.039f * ballScale,
-        center = androidx.compose.ui.geometry.Offset(tipX, tipY)
+        center = Offset(tipX, tipY)
+    )
+    drawCircle(
+        color = Color.White.copy(alpha = 0.7f),
+        radius = side * 0.009f * ballScale,
+        center = Offset(tipX - side * 0.012f, tipY - side * 0.013f)
     )
 }
 
@@ -465,6 +559,15 @@ private fun DrawScope.drawEye(
         ),
         alpha = pupilAlpha
     )
+    drawCircle(
+        color = PingWhite.copy(alpha = 0.82f),
+        radius = radius * 0.07f,
+        center = androidx.compose.ui.geometry.Offset(
+            centerX + pupilOffsetX + radius * 0.2f,
+            centerY + pupilOffsetY + radius * 0.12f
+        ),
+        alpha = pupilAlpha
+    )
     val closedAmount = (1f - openAmount).coerceIn(0f, 1f)
     if (closedAmount > 0.12f) {
         drawArc(
@@ -500,11 +603,11 @@ private fun DrawScope.drawMouth(path: Path, smile: Float, stroke: Stroke, side: 
     drawPath(path, PingDark, style = stroke)
 }
 
-private fun DrawScope.drawCheeks() {
+private fun DrawScope.drawCheeks(brush: Brush) {
     val cheekWidth = size.width * 0.09f
     val cheekHeight = size.height * 0.045f
     drawOval(
-        color = PingCheek,
+        brush = brush,
         topLeft = androidx.compose.ui.geometry.Offset(
             size.width * 0.235f,
             size.height * 0.545f
@@ -512,7 +615,7 @@ private fun DrawScope.drawCheeks() {
         size = androidx.compose.ui.geometry.Size(cheekWidth, cheekHeight)
     )
     drawOval(
-        color = PingCheek,
+        brush = brush,
         topLeft = androidx.compose.ui.geometry.Offset(
             size.width * 0.675f,
             size.height * 0.545f

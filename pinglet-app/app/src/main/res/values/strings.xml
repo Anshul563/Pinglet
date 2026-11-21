@@ -20,6 +20,11 @@
     <string name="search_history_empty">Your recent searches will appear here.</string>
     <string name="clear_search_history">Clear</string>
     <string name="scan_barcode">Scan barcode</string>
+    <string name="qr_code_title">My QR code</string>
+    <string name="qr_code_subtitle">Let friends scan this code to connect with you.</string>
+    <string name="qr_code_accessibility">Your Pinglet profile QR code</string>
+    <string name="scan_qr_button">Scan QR</string>
+    <string name="qr_scan_coming_soon">QR scanning will be available soon.</string>
     <string name="remove_search_history_item">Remove %1$s from search history</string>
 
     <!-- Notes -->

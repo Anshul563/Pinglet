@@ -19,6 +19,7 @@ import live.pinglet.app.ui.screens.ChatScreen
 import live.pinglet.app.ui.screens.ChatsScreen
 import live.pinglet.app.ui.screens.NotesScreen
 import live.pinglet.app.ui.screens.ProfileScreen
+import live.pinglet.app.ui.screens.QrCodeScreen
 import live.pinglet.app.ui.screens.SearchScreen
 import live.pinglet.app.ui.theme.PingletTheme
 
@@ -26,6 +27,7 @@ import live.pinglet.app.ui.theme.PingletTheme
 fun PingletApp(modifier: Modifier = Modifier) {
     var selectedTab by rememberSaveable { mutableStateOf(PingletTab.Chats) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
+    var showQrCode by rememberSaveable { mutableStateOf(false) }
     var selectedChat by rememberSaveable { mutableStateOf<String?>(null) }
 
     Surface(
@@ -33,9 +35,11 @@ fun PingletApp(modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground
     ) {
-        BackHandler(enabled = showProfile || selectedChat != null) {
+        BackHandler(enabled = showProfile || showQrCode || selectedChat != null) {
             if (showProfile) {
                 showProfile = false
+            } else if (showQrCode) {
+                showQrCode = false
             } else {
                 selectedChat = null
             }
@@ -44,6 +48,8 @@ fun PingletApp(modifier: Modifier = Modifier) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (showProfile) {
                 ProfileScreen(onBackClick = { showProfile = false })
+            } else if (showQrCode) {
+                QrCodeScreen(onBackClick = { showQrCode = false })
             } else if (selectedChat != null) {
                 ChatScreen(
                     contactName = selectedChat.orEmpty(),
@@ -56,7 +62,7 @@ fun PingletApp(modifier: Modifier = Modifier) {
                         onChatClick = { selectedChat = it }
                     )
                     PingletTab.Notes -> NotesScreen()
-                    PingletTab.Search -> SearchScreen()
+                    PingletTab.Search -> SearchScreen(onQrClick = { showQrCode = true })
                 }
 
                 PingletBottomBar(

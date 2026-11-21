@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
@@ -47,7 +48,10 @@ import androidx.compose.ui.unit.sp
 import live.pinglet.app.R
 
 @Composable
-fun SearchScreen(modifier: Modifier = Modifier) {
+fun SearchScreen(
+    modifier: Modifier = Modifier,
+    onQrClick: () -> Unit = {}
+) {
     var query by rememberSaveable { mutableStateOf("") }
     var searchHistory by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val bottomInset = WindowInsets.navigationBars
@@ -78,7 +82,9 @@ fun SearchScreen(modifier: Modifier = Modifier) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(56.dp),
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.search_chats_hint)) },
                 leadingIcon = {
@@ -90,7 +96,11 @@ fun SearchScreen(modifier: Modifier = Modifier) {
                 shape = CircleShape,
                 colors = TextFieldDefaults.colors(
                     unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedContainerColor = MaterialTheme.colorScheme.surface
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                    errorIndicatorColor = Color.Transparent
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submitSearch() })
@@ -98,9 +108,9 @@ fun SearchScreen(modifier: Modifier = Modifier) {
 
             Spacer(modifier = Modifier.width(8.dp))
             IconButton(
-                onClick = {},
+                onClick = onQrClick,
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(56.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
