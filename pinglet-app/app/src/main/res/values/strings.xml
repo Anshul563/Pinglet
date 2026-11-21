@@ -48,6 +48,7 @@
     <string name="chat_call">Call %1$s</string>
     <string name="chat_start_message">Start a conversation with %1$s</string>
     <string name="chat_message_hint">Message</string>
+    <string name="chat_add_attachment">Add attachment</string>
     <string name="chat_send">Send message</string>
     <string name="profile_name">Pinglet User</string>
     <string name="profile_email">user@pinglet.app</string>
