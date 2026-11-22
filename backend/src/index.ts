@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { createDb } from "./db";
+import { authRoutes } from "./routes/auth";
 import { usernameRoutes } from "./routes/usernames";
 import type { AppEnv } from "./types";
 import { ApiResponse } from "./utils/api-response";
@@ -16,6 +17,7 @@ app.get("/message", (c) => {
 });
 
 app.route("/api/usernames", usernameRoutes);
+app.route("/api/auth", authRoutes);
 
 app.notFound((c) => ApiResponse.notFound(c, "Route not found"));
 

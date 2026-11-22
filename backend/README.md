@@ -80,6 +80,29 @@ so the database itself prevents duplicate handles and gives each account at most
 one row. A `usernames_format_check` constraint also rejects direct SQL writes
 that are not lowercase or not 3–30 characters.
 
-> The checked-in Drizzle migration still reflects the old `users_table`
-> scaffold and does not create `users`/`usernames`. Regenerate a clean baseline
-> before deploying this API to a fresh D1 database.
+## Auth API
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| `POST` | `/api/auth/register` | No | Create an account |
+
+`POST /api/auth/register` accepts:
+
+```json
+{
+  "firstName": "Alex",
+  "lastName": "Morgan",
+  "age": 20,
+  "email": "alex@example.com",
+  "password": "a-strong-password"
+}
+```
+
+Names are trimmed and limited to 80 characters, age must be 13–120, email is
+trimmed and lowercased, and passwords must be 8–128 characters. Success
+returns `201` with the created user's public fields (`id`, `firstName`,
+`lastName`, `age`, and `email`). Password hashes are never returned. Invalid
+input returns `422`; a duplicate email returns `409`.
+
+Apply the checked-in Drizzle migrations to the target D1 database before using
+these APIs.
