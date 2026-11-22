@@ -54,6 +54,7 @@ tokens (HS256, `_id` claim, optional `exp`).
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
 | `GET` | `/api/usernames/check?username=alice` | No | Availability check for the picker |
+| `GET` | `/api/usernames/search?q=ali` | Yes | Search usernames (minimum 3 characters; private users require mutual friendship) |
 | `GET` | `/api/usernames/me` | Bearer | Read the caller's username |
 | `PUT` | `/api/usernames/me` | Bearer | Claim the first username or rename |
 

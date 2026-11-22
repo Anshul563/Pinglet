@@ -1,12 +1,97 @@
 import { Hono } from "hono";
-import { eq, sql } from "drizzle-orm";
-import { usernamesTable } from "../db/schema";
+import { and, eq, exists, ne, notExists, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
+import {
+  blocksTable,
+  friendshipsTable,
+  usersTable,
+  usernamesTable
+} from "../db/schema";
 import { requireAuth } from "../middleware/auth";
 import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
 import { SetUsernameSchema, UsernameSchema } from "../validators/username";
 
 export const usernameRoutes = new Hono<AppEnv>();
+
+usernameRoutes.get("/search", requireAuth, async (c) => {
+  const query = c.req.query("q")?.trim().toLowerCase() ?? "";
+  if (!/^[a-z][a-z0-9_]{2,29}$/.test(query)) {
+    return ApiResponse.unprocessable(
+      c,
+      "Search with at least 3 letters, numbers, or underscores"
+    );
+  }
+
+  const userId = c.get("userId");
+  const db = c.get("db");
+  const searchBlock = alias(blocksTable, "search_block");
+  const outgoingFriendship = alias(friendshipsTable, "search_outgoing_friendship");
+  const incomingFriendship = alias(friendshipsTable, "search_incoming_friendship");
+  const users = await db
+    .select({
+      id: usersTable.id,
+      username: usernamesTable.username,
+      firstName: usersTable.first_name,
+      lastName: usersTable.last_name
+    })
+    .from(usernamesTable)
+    .innerJoin(usersTable, eq(usersTable.id, usernamesTable.user_id))
+    .where(
+      and(
+        ne(usersTable.id, userId),
+        sql`substr(${usernamesTable.username}, 1, ${query.length}) = ${query}`,
+        notExists(
+          db
+            .select({ found: sql`1` })
+            .from(searchBlock)
+            .where(
+              or(
+                and(
+                  eq(searchBlock.blocker_id, userId),
+                  eq(searchBlock.blocked_id, usersTable.id)
+                ),
+                and(
+                  eq(searchBlock.blocker_id, usersTable.id),
+                  eq(searchBlock.blocked_id, userId)
+                )
+              )
+            )
+        ),
+        or(
+          eq(usersTable.privacy, "public"),
+          and(
+            exists(
+              db
+                .select({ found: sql`1` })
+                .from(outgoingFriendship)
+                .where(
+                  and(
+                    eq(outgoingFriendship.user_id, userId),
+                    eq(outgoingFriendship.friend_id, usersTable.id)
+                  )
+                )
+            ),
+            exists(
+              db
+                .select({ found: sql`1` })
+                .from(incomingFriendship)
+                .where(
+                  and(
+                    eq(incomingFriendship.user_id, usersTable.id),
+                    eq(incomingFriendship.friend_id, userId)
+                  )
+                )
+            )
+          )
+        )
+      )
+    )
+    .orderBy(usernamesTable.username)
+    .limit(20);
+
+  return ApiResponse.ok(c, "Users retrieved", users);
+});
 
 /**
  * Public availability check for the username picker.

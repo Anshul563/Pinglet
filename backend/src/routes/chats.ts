@@ -227,13 +227,14 @@ chatRoutes.get("/:conversationId/messages", async (c) => {
 
   const room = c.env.CHAT_ROOMS.getByName(conversationId);
   try {
+    const page = await room.getMessages({
+      limit: requestedLimit,
+      ...(cursor && { cursor })
+    });
     return ApiResponse.ok(
       c,
       "Messages retrieved",
-      room.getMessages({
-        limit: requestedLimit,
-        ...(cursor && { cursor })
-      })
+      page
     );
   } catch (error) {
     console.error("Could not retrieve chat history", error);

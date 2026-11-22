@@ -55,25 +55,43 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import android.graphics.BitmapFactory
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import live.pinglet.app.R
+import live.pinglet.app.chat.ChatApi
+import live.pinglet.app.chat.ChatConversation
+import live.pinglet.app.chat.ChatMessage
+import live.pinglet.app.chat.ChatSocketEvent
 import live.pinglet.app.ui.components.PingMascot
 import live.pinglet.app.ui.components.PingState
+import okhttp3.WebSocket
 import kotlin.math.roundToInt
+import java.util.UUID
 
 @Composable
 fun ChatScreen(
-    contactName: String,
+    conversation: ChatConversation,
+    chatApi: ChatApi,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var draft by rememberSaveable { mutableStateOf("") }
-    var messages by rememberSaveable(contactName) {
-        mutableStateOf(emptyList<String>())
+    var messages by remember(conversation.id) {
+        mutableStateOf(emptyList<ChatMessage>())
     }
+    var socket by remember(conversation.id) { mutableStateOf<WebSocket?>(null) }
+    var currentUserId by remember(conversation.id) { mutableStateOf<String?>(null) }
+    var connectionStatus by remember(conversation.id) { mutableStateOf("Connecting") }
+    var errorMessage by remember(conversation.id) { mutableStateOf<String?>(null) }
+    var isPeerOnline by remember(conversation.id) { mutableStateOf(false) }
+    var isPeerTyping by remember(conversation.id) { mutableStateOf(false) }
     val context = LocalContext.current
     val density = LocalDensity.current
-    var mascotDragX by rememberSaveable(contactName) { mutableIntStateOf(0) }
-    var mascotDragY by rememberSaveable(contactName) { mutableIntStateOf(0) }
+    var mascotDragX by rememberSaveable(conversation.id) { mutableIntStateOf(0) }
+    var mascotDragY by rememberSaveable(conversation.id) { mutableIntStateOf(0) }
     val pingletLogo = remember(context) {
         runCatching {
             context.assets.open("Pinglet.png").use { stream ->
@@ -85,10 +103,105 @@ fun ChatScreen(
 
     fun sendMessage() {
         val message = draft.trim()
-        if (message.isNotEmpty()) {
-            messages = messages + message
-            draft = ""
+        val activeSocket = socket
+        if (message.isNotEmpty() && activeSocket != null) {
+            val sent = activeSocket.send(
+                buildJsonObject {
+                    put("type", "message")
+                    put("clientMessageId", UUID.randomUUID().toString())
+                    put("text", message)
+                }.toString()
+            )
+            if (sent) {
+                errorMessage = null
+                draft = ""
+            } else {
+                errorMessage = "Message could not be sent. Reconnecting…"
+            }
+        } else if (message.isNotEmpty()) {
+            errorMessage = "Not connected. Your message was not sent."
         }
+    }
+
+    LaunchedEffect(conversation.id) {
+        currentUserId = chatApi.currentUserId()
+    }
+
+    LaunchedEffect(conversation.id) {
+        var retryDelay = 1_000L
+        while (isActive) {
+            val disconnected = CompletableDeferred<Unit>()
+            try {
+                connectionStatus = "Connecting"
+                val activeSocket = chatApi.connect(conversation.id) { event ->
+                    when (event) {
+                        ChatSocketEvent.Connected -> {
+                            connectionStatus = "Connected"
+                            errorMessage = null
+                            retryDelay = 1_000L
+                        }
+                        is ChatSocketEvent.Message -> {
+                            messages = (messages + event.value)
+                                .distinctBy(ChatMessage::id)
+                                .sortedBy(ChatMessage::createdAt)
+                        }
+                        is ChatSocketEvent.PresenceSnapshot -> {
+                            isPeerOnline = conversation.participant.id in event.onlineUserIds
+                        }
+                        is ChatSocketEvent.Presence -> {
+                            if (event.userId == conversation.participant.id) {
+                                isPeerOnline = event.online
+                                if (!event.online) isPeerTyping = false
+                            }
+                        }
+                        is ChatSocketEvent.Typing -> {
+                            if (event.userId == conversation.participant.id) {
+                                isPeerTyping = event.isTyping
+                            }
+                        }
+                        is ChatSocketEvent.Error -> errorMessage = event.message
+                        is ChatSocketEvent.Disconnected -> {
+                            connectionStatus = "Reconnecting"
+                            errorMessage = event.message
+                            disconnected.complete(Unit)
+                        }
+                    }
+                }
+                socket = activeSocket
+                val history = chatApi.getMessages(conversation.id)
+                messages = (messages + history)
+                    .distinctBy(ChatMessage::id)
+                    .sortedBy(ChatMessage::createdAt)
+                disconnected.await()
+            } catch (error: Exception) {
+                connectionStatus = "Reconnecting"
+                errorMessage = error.message ?: "Chat connection failed"
+            } finally {
+                socket?.close(1000, "Chat screen closed")
+                socket = null
+            }
+            delay(retryDelay)
+            retryDelay = (retryDelay * 2).coerceAtMost(15_000L)
+        }
+    }
+
+    LaunchedEffect(draft, socket) {
+        val activeSocket = socket ?: return@LaunchedEffect
+        if (draft.isNotBlank()) {
+            activeSocket.send(
+                buildJsonObject {
+                    put("type", "typing")
+                    put("isTyping", true)
+                }.toString()
+            )
+            delay(900)
+        }
+        activeSocket.send(
+            buildJsonObject {
+                put("type", "typing")
+                put("isTyping", false)
+            }.toString()
+        )
     }
 
     LaunchedEffect(messages.size) {
@@ -138,11 +251,12 @@ fun ChatScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = contactName
+                        text = conversation.participant.displayName
                             .split(' ')
                             .take(2)
                             .mapNotNull { it.firstOrNull() }
-                            .joinToString(""),
+                            .joinToString("")
+                            .ifBlank { "@" },
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         style = MaterialTheme.typography.titleSmall
                     )
@@ -150,11 +264,16 @@ fun ChatScreen(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = contactName,
+                        text = conversation.participant.displayName,
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        text = stringResource(R.string.chat_status),
+                        text = when {
+                            isPeerTyping -> "Typing…"
+                            isPeerOnline -> "Online"
+                            connectionStatus == "Connected" -> "@${conversation.participant.username}"
+                            else -> connectionStatus
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -162,9 +281,21 @@ fun ChatScreen(
                 IconButton(onClick = {}) {
                     Icon(
                         painter = painterResource(R.drawable.ic_three_dot),
-                        contentDescription = stringResource(R.string.chat_call, contactName)
+                        contentDescription = stringResource(
+                            R.string.chat_call,
+                            conversation.participant.displayName
+                        )
                     )
                 }
+            }
+
+            errorMessage?.let { message ->
+                Text(
+                    text = message,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
 
             if (messages.isEmpty()) {
@@ -176,7 +307,10 @@ fun ChatScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = stringResource(R.string.chat_start_message, contactName),
+                        text = stringResource(
+                            R.string.chat_start_message,
+                            conversation.participant.displayName
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -192,29 +326,38 @@ fun ChatScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    itemsIndexed(messages) { _, message ->
+                    itemsIndexed(messages, key = { _, message -> message.id }) { _, message ->
+                        val isMine = message.senderId == currentUserId
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
+                            horizontalArrangement = if (isMine) {
+                                Arrangement.End
+                            } else {
+                                Arrangement.Start
+                            }
                         ) {
                             Text(
-                                text = message,
+                                text = message.text,
                                 modifier = Modifier
                                     .clip(
                                         RoundedCornerShape(
                                             topStart = 20.dp,
                                             topEnd = 20.dp,
-                                            bottomStart = 20.dp,
-                                            bottomEnd = 4.dp
+                                            bottomStart = if (isMine) 20.dp else 4.dp,
+                                            bottomEnd = if (isMine) 4.dp else 20.dp
                                         )
                                     )
-                                    .background(MaterialTheme.colorScheme.primary)
+                                    .background(
+                                        if (isMine) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    )
                                     .padding(horizontal = 16.dp, vertical = 11.dp),
-                                color = Color.White
+                                color = if (isMine) Color.White
+                                else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                    }
+                }
             }
 
             Row(
@@ -250,7 +393,7 @@ fun ChatScreen(
                 ) {
                     BasicTextField(
                         value = draft,
-                        onValueChange = { draft = it },
+                        onValueChange = { draft = it.take(4000) },
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
@@ -276,10 +419,7 @@ fun ChatScreen(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { sendMessage() })
                     )
-                    IconButton(
-                        onClick = {},
-                        modifier = Modifier.size(40.dp)
-                    ) {
+                    IconButton(onClick = {}, modifier = Modifier.size(40.dp)) {
                         if (pingletLogo != null) {
                             Image(
                                 bitmap = pingletLogo,
@@ -319,7 +459,7 @@ fun ChatScreen(
                     )
                 }
             }
-    }
+        }
 
         PingMascot(
             state = PingState.Idle,

@@ -1,6 +1,9 @@
 package live.pinglet.app.ui.screens
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,19 +22,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -44,32 +49,77 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import android.graphics.BitmapFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import live.pinglet.app.R
+import live.pinglet.app.chat.ChatApi
+import live.pinglet.app.chat.ChatConversation
+import live.pinglet.app.chat.ChatUser
 import live.pinglet.app.ui.components.PingletText
 import live.pinglet.app.ui.theme.PingletTextStyles
 import live.pinglet.app.ui.theme.PingletViolet
 
 @Composable
 fun ChatsScreen(
+    chatApi: ChatApi?,
     modifier: Modifier = Modifier,
     searchMode: Boolean = false,
+    noticeMessage: String? = null,
     onProfileClick: () -> Unit = {},
     onSearchClick: () -> Unit = {},
-    onChatClick: (String) -> Unit = {}
+    onChatClick: (ChatConversation) -> Unit = {}
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    val visibleChats = if (searchMode) {
-        fakeChats.filter { chat ->
-            chat.name.contains(searchQuery, ignoreCase = true) ||
-                chat.message.contains(searchQuery, ignoreCase = true)
-        }
-    } else {
-        fakeChats
-    }
+    var conversations by remember { mutableStateOf<List<ChatConversation>>(emptyList()) }
+    var users by remember { mutableStateOf<List<ChatUser>>(emptyList()) }
+    var isLoadingChats by remember { mutableStateOf(true) }
+    var isSearching by remember { mutableStateOf(false) }
+    var openingUsername by remember { mutableStateOf<String?>(null) }
+    var chatsError by remember { mutableStateOf<String?>(null) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     val navBarInset = WindowInsets.navigationBars
         .asPaddingValues()
         .calculateBottomPadding()
+
+    LaunchedEffect(chatApi) {
+        if (chatApi == null) {
+            chatsError = "Chat service is unavailable"
+            isLoadingChats = false
+            return@LaunchedEffect
+        }
+        try {
+            conversations = chatApi.getConversations()
+            chatsError = null
+        } catch (error: Exception) {
+            chatsError = error.message ?: "Could not load your chats"
+        } finally {
+            isLoadingChats = false
+        }
+    }
+
+    LaunchedEffect(searchMode, searchQuery, chatApi) {
+        val query = searchQuery.trim().removePrefix("@").lowercase()
+        users = emptyList()
+        searchError = null
+        if (!searchMode || query.length < MIN_SEARCH_LENGTH || chatApi == null) {
+            isSearching = false
+            return@LaunchedEffect
+        }
+
+        delay(300)
+        isSearching = true
+        try {
+            users = chatApi.searchUsers(query)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            searchError = error.message ?: "Could not search usernames"
+        } finally {
+            isSearching = false
+        }
+    }
 
     LazyColumn(
         modifier = modifier
@@ -84,6 +134,7 @@ fun ChatsScreen(
     ) {
         item {
             ChatsAppBar(
+                searchMode = searchMode,
                 onProfileClick = onProfileClick,
                 onSearchClick = onSearchClick
             )
@@ -91,14 +142,14 @@ fun ChatsScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
                     value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                    onValueChange = { searchQuery = it.take(30) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     placeholder = { Text(stringResource(R.string.search_chats_hint)) },
                     leadingIcon = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_tab_search),
-                            contentDescription = null
+                        Text(
+                            text = "@",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
                     shape = CircleShape,
@@ -107,27 +158,97 @@ fun ChatsScreen(
                         focusedContainerColor = MaterialTheme.colorScheme.surface
                     )
                 )
+                Text(
+                    text = if (searchQuery.trim().removePrefix("@").length < MIN_SEARCH_LENGTH) {
+                        stringResource(R.string.search_username_minimum)
+                    } else {
+                        stringResource(R.string.search_username_hint)
+                    },
+                    modifier = Modifier.padding(start = 16.dp, top = 4.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
             Spacer(modifier = Modifier.height(16.dp))
+            noticeMessage?.let { message -> ErrorMessage(message) }
         }
 
-        items(visibleChats, key = { it.name }) { chat ->
-            ChatRow(chat, onClick = { onChatClick(chat.name) })
-            HorizontalDivider(
-                modifier = Modifier.padding(start = 60.dp),
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
-            )
-        }
-
-        if (searchMode && visibleChats.isEmpty()) {
-            item {
-                Text(
-                    text = stringResource(R.string.search_no_results),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 32.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        if (searchMode) {
+            when {
+                searchError != null -> item {
+                    ErrorMessage(searchError.orEmpty())
+                }
+                isSearching -> item {
+                    LoadingMessage()
+                }
+                searchQuery.trim().removePrefix("@").length >= MIN_SEARCH_LENGTH &&
+                    users.isEmpty() -> item {
+                    EmptyMessage(stringResource(R.string.search_no_users))
+                }
+                else -> items(users, key = { it.id }) { user ->
+                    UserRow(
+                        user = user,
+                        isOpening = openingUsername == user.username,
+                        onClick = {
+                            val api = chatApi ?: return@UserRow
+                            if (openingUsername != null) return@UserRow
+                            scope.launch {
+                                openingUsername = user.username
+                                try {
+                                    val conversation = api.openDirectChat(user.username)
+                                    conversations = (
+                                        listOf(conversation) +
+                                            conversations.filterNot { it.id == conversation.id }
+                                        ).take(50)
+                                    onChatClick(conversation)
+                                } catch (error: Exception) {
+                                    searchError =
+                                        error.message ?: "Could not open this conversation"
+                                } finally {
+                                    openingUsername = null
+                                }
+                            }
+                        }
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 60.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
+                    )
+                }
+            }
+        } else {
+            when {
+                chatsError != null -> item {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        ErrorMessage(chatsError.orEmpty())
+                        TextButton(onClick = {
+                            scope.launch {
+                                isLoadingChats = true
+                                try {
+                                    conversations = chatApi?.getConversations().orEmpty()
+                                    chatsError = null
+                                } catch (error: Exception) {
+                                    chatsError = error.message ?: "Could not load your chats"
+                                } finally {
+                                    isLoadingChats = false
+                                }
+                            }
+                        }) {
+                            Text(stringResource(R.string.retry))
+                        }
+                    }
+                }
+                isLoadingChats -> item { LoadingMessage() }
+                conversations.isEmpty() -> item {
+                    EmptyMessage(stringResource(R.string.chats_empty))
+                }
+                else -> items(conversations, key = { it.id }) { conversation ->
+                    ConversationRow(conversation) { onChatClick(conversation) }
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 60.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
+                    )
+                }
             }
         }
     }
@@ -135,6 +256,7 @@ fun ChatsScreen(
 
 @Composable
 private fun ChatsAppBar(
+    searchMode: Boolean,
     modifier: Modifier = Modifier,
     onProfileClick: () -> Unit,
     onSearchClick: () -> Unit
@@ -155,11 +277,7 @@ private fun ChatsAppBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (logo != null) {
-            Image(
-                bitmap = logo,
-                contentDescription = "Pinglet",
-                modifier = Modifier.size(50.dp)
-            )
+            Image(bitmap = logo, contentDescription = "Pinglet", modifier = Modifier.size(50.dp))
         } else {
             Box(
                 modifier = Modifier
@@ -177,21 +295,19 @@ private fun ChatsAppBar(
             modifier = Modifier.weight(1f)
         )
 
-        IconButton(
-            onClick = onSearchClick,
-            modifier = Modifier.size(42.dp)
-        ) {
+        IconButton(onClick = onSearchClick, modifier = Modifier.size(42.dp)) {
             Icon(
-                painter = painterResource(R.drawable.ic_tab_search),
-                contentDescription = stringResource(R.string.tab_search),
+                painter = painterResource(
+                    if (searchMode) R.drawable.ic_arrow_back else R.drawable.ic_tab_search
+                ),
+                contentDescription = stringResource(
+                    if (searchMode) R.string.navigate_back else R.string.search_users
+                ),
                 tint = MaterialTheme.colorScheme.onBackground
             )
         }
 
-        IconButton(
-            onClick = {},
-            modifier = Modifier.size(42.dp)
-        ) {
+        IconButton(onClick = {}, modifier = Modifier.size(42.dp)) {
             Icon(
                 painter = painterResource(R.drawable.ic_notifications),
                 contentDescription = "Notifications",
@@ -200,10 +316,7 @@ private fun ChatsAppBar(
         }
 
         Spacer(modifier = Modifier.width(4.dp))
-        IconButton(
-            onClick = onProfileClick,
-            modifier = Modifier.size(42.dp)
-        ) {
+        IconButton(onClick = onProfileClick, modifier = Modifier.size(42.dp)) {
             Box(
                 modifier = Modifier
                     .size(42.dp)
@@ -223,7 +336,36 @@ private fun ChatsAppBar(
 }
 
 @Composable
-private fun ChatRow(chat: FakeChat, onClick: () -> Unit) {
+private fun ConversationRow(conversation: ChatConversation, onClick: () -> Unit) {
+    ChatRow(
+        title = conversation.participant.displayName,
+        subtitle = "@${conversation.participant.username}",
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun UserRow(user: ChatUser, isOpening: Boolean, onClick: () -> Unit) {
+    ChatRow(
+        title = user.displayName,
+        subtitle = "@${user.username}",
+        onClick = onClick,
+        trailing = if (isOpening) {
+            { CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp) }
+        } else {
+            null
+        }
+    )
+}
+
+@Composable
+private fun ChatRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    val initials = title.split(' ').take(2).mapNotNull { it.firstOrNull() }.joinToString("")
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -235,194 +377,69 @@ private fun ChatRow(chat: FakeChat, onClick: () -> Unit) {
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
-                .background(chat.avatarColor),
+                .background(PingletViolet),
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = chat.initials,
+                text = initials.ifBlank { "@" },
                 style = MaterialTheme.typography.labelLarge,
                 color = Color.White
             )
         }
 
         Spacer(modifier = Modifier.width(12.dp))
-
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PingletText(
-                    text = chat.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = chat.time,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PingletText(
-                    text = chat.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (chat.unreadCount > 0) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    UnreadCountBadge(chat.unreadCount)
-                }
-            }
+            PingletText(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
+        trailing?.invoke()
     }
 }
 
 @Composable
-private fun UnreadCountBadge(count: Int) {
+private fun LoadingMessage() {
     Box(
         modifier = Modifier
-            .size(18.dp)
-            .clip(CircleShape)
-            .background(PingletViolet),
+            .fillMaxWidth()
+            .padding(vertical = 32.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = count.toString(),
-            style = PingletTextStyles.unreadBadge,
-            color = Color.White
-        )
+        CircularProgressIndicator()
     }
 }
 
-private data class FakeChat(
-    val name: String,
-    val message: String,
-    val time: String,
-    val avatarColor: Color,
-    val unreadCount: Int = 0
-) {
-    val initials: String
-        get() = name
-            .split(' ')
-            .take(2)
-            .mapNotNull { it.firstOrNull() }
-            .joinToString("")
+@Composable
+private fun ErrorMessage(message: String) {
+    Text(
+        text = message,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 24.dp),
+        color = MaterialTheme.colorScheme.error
+    )
 }
 
-private val fakeChats = listOf(
-    FakeChat(
-        name = "Maya Patel",
-        message = "That works for me — see you at 6!",
-        time = "9:41",
-        avatarColor = Color(0xFF6C4AB6),
-        unreadCount = 2
-    ),
-    FakeChat(
-        name = "Arjun Mehta",
-        message = "Sent the design files over.",
-        time = "9:18",
-        avatarColor = Color(0xFF2E7D6F),
-        unreadCount = 1
-    ),
-    FakeChat(
-        name = "Sofia Rossi",
-        message = "The photos look amazing 😍",
-        time = "8:52",
-        avatarColor = Color(0xFFB04A5A)
-    ),
-    FakeChat(
-        name = "Liam Chen",
-        message = "Can you send the invite again?",
-        time = "8:30",
-        avatarColor = Color(0xFF3C6E9E)
-    ),
-    FakeChat(
-        name = "Priya Nair",
-        message = "कल लंच करें? See you at 1 😊",
-        time = "Yesterday",
-        avatarColor = Color(0xFF8A5A2B)
-    ),
-    FakeChat(
-        name = "Noah Williams",
-        message = "Haha, that was a good one.",
-        time = "Yesterday",
-        avatarColor = Color(0xFF5E6B3A)
-    ),
-    FakeChat(
-        name = "Emma Garcia",
-        message = "I'll call you after the meeting.",
-        time = "Yesterday",
-        avatarColor = Color(0xFF7A3E8C)
-    ),
-    FakeChat(
-        name = "Rohan Kapoor",
-        message = "Thanks for the help earlier!",
-        time = "Mon",
-        avatarColor = Color(0xFF2F5D8A)
-    ),
-    FakeChat(
-        name = "Olivia Brown",
-        message = "New playlist is live 🎧",
-        time = "Mon",
-        avatarColor = Color(0xFFA34A7A)
-    ),
-    FakeChat(
-        name = "Kenji Tanaka",
-        message = "See you at the studio.",
-        time = "Mon",
-        avatarColor = Color(0xFF4B6B5A)
-    ),
-    FakeChat(
-        name = "Aisha Khan",
-        message = "Just landed. Will text soon.",
-        time = "Sun",
-        avatarColor = Color(0xFF8A4B4B)
-    ),
-    FakeChat(
-        name = "Lucas Silva",
-        message = "The build passed on the first try!",
-        time = "Sun",
-        avatarColor = Color(0xFF4A5B8C)
-    ),
-    FakeChat(
-        name = "Nina Petrova",
-        message = "Sending the notes now.",
-        time = "Sun",
-        avatarColor = Color(0xFF6B4B8A)
-    ),
-    FakeChat(
-        name = "Daniel Kim",
-        message = "Let's catch up next week.",
-        time = "Sat",
-        avatarColor = Color(0xFF2F6B6B)
-    ),
-    FakeChat(
-        name = "Zara Ali",
-        message = "Happy birthday! 🎉",
-        time = "Sat",
-        avatarColor = Color(0xFF9A5A3A)
-    ),
-    FakeChat(
-        name = "Mateo Lopez",
-        message = "The coffee place is closed today.",
-        time = "Fri",
-        avatarColor = Color(0xFF5A5A8C)
-    ),
-    FakeChat(
-        name = "Grace Lee",
-        message = "Got the tickets!",
-        time = "Fri",
-        avatarColor = Color(0xFF3A6B4A)
-    ),
-    FakeChat(
-        name = "Ethan Wright",
-        message = "Sounds like a plan.",
-        time = "Thu",
-        avatarColor = Color(0xFF6B3A4A)
+@Composable
+private fun EmptyMessage(message: String) {
+    Text(
+        text = message,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 32.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
-)
+}
+
+private const val MIN_SEARCH_LENGTH = 3

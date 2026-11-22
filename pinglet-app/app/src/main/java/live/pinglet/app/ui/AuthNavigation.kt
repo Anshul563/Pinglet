@@ -4,6 +4,7 @@ import android.Manifest
 import android.net.Uri
 import android.os.Build
 import java.io.IOException
+import live.pinglet.app.chat.ChatApi
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -79,6 +80,7 @@ object SessionRuntime {
 private data class AuthDependencies(
     val repository: AuthRepository,
     val tokenStore: TokenStore,
+    val chatApi: ChatApi,
     val sessionManager: SessionManager
 )
 
@@ -94,6 +96,7 @@ fun AuthNavigation(
         AuthDependencies(
             repository = repository,
             tokenStore = tokenStore,
+            chatApi = ChatApi(tokenStore),
             sessionManager = SessionManager(context.applicationContext, tokenStore, repository)
         )
     }
@@ -311,7 +314,8 @@ fun AuthNavigation(
                             pendingInvite = invite,
                             username = profile?.username,
                             displayName = profile?.displayName,
-                            email = profile?.email
+                            email = profile?.email,
+                            chatApi = dependencies.chatApi
                         )
                     }
                 }

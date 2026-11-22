@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import live.pinglet.app.R
+import live.pinglet.app.chat.ChatApi
+import live.pinglet.app.chat.ChatConversation
 import live.pinglet.app.ui.components.PingletBottomBar
 import live.pinglet.app.ui.components.PingletTab
 import live.pinglet.app.ui.screens.ChatScreen
@@ -42,17 +44,27 @@ fun PingletApp(
     pendingInvite: String? = null,
     username: String? = null,
     displayName: String? = null,
-    email: String? = null
+    email: String? = null,
+    chatApi: ChatApi? = null
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(PingletTab.Pings) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var showQrCode by rememberSaveable { mutableStateOf(false) }
     var showNewNoteScreen by rememberSaveable { mutableStateOf(false) }
     var selectedNote by remember { mutableStateOf<Note?>(null) }
-    var selectedChat by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedChat by remember { mutableStateOf<ChatConversation?>(null) }
+    var searchingUsers by rememberSaveable { mutableStateOf(false) }
+    var pendingInviteError by remember { mutableStateOf<String?>(null) }
     val notes = remember { mutableStateListOf<Note>() }
-    androidx.compose.runtime.LaunchedEffect(pendingInvite) {
-        if (pendingInvite != null) selectedChat = pendingInvite
+    androidx.compose.runtime.LaunchedEffect(pendingInvite, chatApi) {
+        if (pendingInvite != null && chatApi != null) {
+            pendingInviteError = null
+            try {
+                selectedChat = chatApi.openDirectChat(pendingInvite)
+            } catch (error: Exception) {
+                pendingInviteError = error.message ?: "Could not open this invitation"
+            }
+        }
     }
 
     Surface(
@@ -62,9 +74,14 @@ fun PingletApp(
     ) {
         BackHandler(
             enabled = showProfile || showQrCode || showNewNoteScreen ||
-                selectedNote != null || selectedChat != null || selectedTab == PingletTab.Search
+                selectedNote != null || selectedChat != null || searchingUsers ||
+                selectedTab == PingletTab.Search
         ) {
-            if (showProfile) {
+            if (selectedChat != null) {
+                selectedChat = null
+            } else if (searchingUsers) {
+                searchingUsers = false
+            } else if (showProfile) {
                 showProfile = false
             } else if (showQrCode) {
                 showQrCode = false
@@ -109,15 +126,22 @@ fun PingletApp(
                     }
                 )
             } else if (selectedChat != null) {
-                ChatScreen(
-                    contactName = selectedChat.orEmpty(),
-                    onBackClick = { selectedChat = null }
-                )
+                val conversation = selectedChat
+                if (conversation != null && chatApi != null) {
+                    ChatScreen(
+                        conversation = conversation,
+                        chatApi = chatApi,
+                        onBackClick = { selectedChat = null }
+                    )
+                }
             } else {
                 when (selectedTab) {
                     PingletTab.Pings -> ChatsScreen(
+                        chatApi = chatApi,
+                        searchMode = searchingUsers,
+                        noticeMessage = pendingInviteError,
                         onProfileClick = { showProfile = true },
-                        onSearchClick = { selectedTab = PingletTab.Search },
+                        onSearchClick = { searchingUsers = !searchingUsers },
                         onChatClick = { selectedChat = it }
                     )
                     PingletTab.Notes -> NotesScreen(
