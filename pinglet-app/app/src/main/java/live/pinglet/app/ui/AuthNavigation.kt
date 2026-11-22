@@ -39,8 +39,9 @@ import live.pinglet.app.auth.AuthEvent
 import live.pinglet.app.auth.AuthRoute
 import live.pinglet.app.auth.AuthViewModel
 import live.pinglet.app.auth.AuthRepository
+import live.pinglet.app.auth.SessionProfile
+import live.pinglet.app.auth.ApiAuthRepository
 import live.pinglet.app.auth.EncryptedTokenStore
-import live.pinglet.app.auth.FakeAuthRepository
 import live.pinglet.app.auth.SessionManager
 import live.pinglet.app.auth.SessionState
 import live.pinglet.app.auth.TokenStore
@@ -88,8 +89,8 @@ fun AuthNavigation(
 ) {
     val context = LocalContext.current
     val dependencies = remember(context) {
-        val repository = FakeAuthRepository()
         val tokenStore = EncryptedTokenStore(context.applicationContext)
+        val repository = ApiAuthRepository(tokenStore)
         AuthDependencies(
             repository = repository,
             tokenStore = tokenStore,
@@ -197,6 +198,11 @@ fun AuthNavigation(
                         CreateAccountScreen(
                             state = state,
                             onBack = { viewModel.navigate(AuthRoute.Login) },
+                            onPreviousStep = viewModel::previousSignUpStep,
+                            onNextStep = viewModel::nextSignUpStep,
+                            onFirstNameChange = viewModel::updateFirstName,
+                            onLastNameChange = viewModel::updateLastName,
+                            onAgeChange = viewModel::updateAge,
                             onEmailChange = viewModel::updateEmail,
                             onPasswordChange = viewModel::updatePassword,
                             onPasswordFocus = viewModel::passwordFocused,
@@ -296,10 +302,17 @@ fun AuthNavigation(
                 navigation<MainGraph>(startDestination = HomeRoute) {
                     composable<HomeRoute> {
                         var invite by remember { mutableStateOf<String?>(null) }
+                        var profile by remember { mutableStateOf<SessionProfile?>(null) }
                         LaunchedEffect(Unit) {
                             invite = dependencies.sessionManager.consumePendingInvite()
+                            profile = dependencies.sessionManager.readProfile()
                         }
-                        PingletApp(pendingInvite = invite)
+                        PingletApp(
+                            pendingInvite = invite,
+                            username = profile?.username,
+                            displayName = profile?.displayName,
+                            email = profile?.email
+                        )
                     }
                 }
             }

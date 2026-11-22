@@ -4,8 +4,11 @@ enum class PasswordStrength { Weak, Okay, Strong }
 
 object Validators {
     private val emailPattern = Regex("^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$")
-    private val usernamePattern = Regex("^[a-z0-9](?:[a-z0-9_.]{1,18}[a-z0-9])?$")
-    private val reservedUsernames = setOf("admin", "support", "pinglet", "help", "root", "api")
+    private val usernamePattern = Regex("^(?!.*__)[a-z][a-z0-9_]{1,28}[a-z0-9]$")
+    private val reservedUsernames = setOf(
+        "admin", "administrator", "api", "help", "me", "moderator",
+        "official", "pinglet", "root", "support", "system", "team"
+    )
 
     fun normalizeEmail(value: String): String = value.trim().lowercase()
 
@@ -50,10 +53,10 @@ object Validators {
     fun usernameError(value: String): String? {
         val username = value.removePrefix("@")
         return when {
-            username.length !in 3..20 -> "Use 3–20 characters"
+            username.length !in 3..30 -> "Use 3–30 characters"
             username in reservedUsernames -> "That username is reserved"
             !usernamePattern.matches(username) ->
-                "Use lowercase letters, numbers, dots, or underscores; start and end with a letter or number"
+                "Use lowercase letters, numbers, or single underscores; start with a letter and end with a letter or number"
             else -> null
         }
     }

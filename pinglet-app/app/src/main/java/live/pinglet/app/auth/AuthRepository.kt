@@ -6,6 +6,7 @@ import kotlin.random.Random
 sealed interface AuthError {
     data object InvalidCredentials : AuthError
     data object EmailTaken : AuthError
+    data object UsernameTaken : AuthError
     data object CodeInvalid : AuthError
     data object CodeExpired : AuthError
     data class RateLimited(val retryAfterSeconds: Long) : AuthError
@@ -22,13 +23,24 @@ data class SessionProfile(
     val emailVerified: Boolean = true,
     val username: String? = null,
     val displayName: String? = null,
+    val email: String? = null,
     val notificationPromptComplete: Boolean = false
 )
 
-data class AuthTokens(val accessToken: String, val refreshToken: String)
+data class AuthTokens(
+    val accessToken: String,
+    val refreshToken: String,
+    val profile: SessionProfile? = null
+)
 
 interface AuthRepository {
-    suspend fun signUp(email: String, password: String): AuthResult<AuthTokens>
+    suspend fun signUp(
+        firstName: String,
+        lastName: String,
+        age: Int,
+        email: String,
+        password: String
+    ): AuthResult<Unit>
     suspend fun verifyEmail(email: String, code: String): AuthResult<Unit>
     suspend fun resendCode(email: String): AuthResult<Unit>
     suspend fun checkUsername(username: String): AuthResult<List<String>?>
@@ -38,7 +50,7 @@ interface AuthRepository {
     suspend fun requestPasswordReset(email: String): AuthResult<Unit>
     suspend fun verifyResetCode(email: String, code: String): AuthResult<Unit>
     suspend fun resetPassword(email: String, password: String): AuthResult<Unit>
-    suspend fun refreshSession(refreshToken: String): AuthResult<SessionProfile>
+    suspend fun refreshSession(refreshToken: String): AuthResult<AuthTokens>
     suspend fun signOut(): AuthResult<Unit>
 }
 
@@ -54,8 +66,13 @@ class FakeAuthRepository : AuthRepository {
         return AuthResult.Success(value)
     }
 
-    override suspend fun signUp(email: String, password: String) =
-        result(AuthTokens("fake-onboarding-access-token", "fake-onboarding-refresh-token"))
+    override suspend fun signUp(
+        firstName: String,
+        lastName: String,
+        age: Int,
+        email: String,
+        password: String
+    ) = result(Unit)
     override suspend fun verifyEmail(email: String, code: String) =
         if (code == "123456") result(Unit) else resultFailure(AuthError.CodeInvalid)
     override suspend fun resendCode(email: String) = result(Unit)
@@ -63,7 +80,7 @@ class FakeAuthRepository : AuthRepository {
         delay(Random.nextLong(400, 901))
         failureCase?.let { return AuthResult.Failure(it) }
         return AuthResult.Success(
-            if (username in takenUsernames) listOf("${username}_1", "${username}.chat") else null
+            if (username in takenUsernames) listOf("${username}_1") else null
         )
     }
     override suspend fun setUsername(username: String) = result(Unit)
@@ -75,7 +92,8 @@ class FakeAuthRepository : AuthRepository {
     override suspend fun verifyResetCode(email: String, code: String) =
         if (code == "123456") result(Unit) else resultFailure(AuthError.CodeInvalid)
     override suspend fun resetPassword(email: String, password: String) = result(Unit)
-    override suspend fun refreshSession(refreshToken: String) = result(SessionProfile())
+    override suspend fun refreshSession(refreshToken: String) =
+        result(AuthTokens("fake-access-token", "fake-refresh-token", SessionProfile()))
     override suspend fun signOut() = result(Unit)
 
     private suspend fun <T> resultFailure(error: AuthError): AuthResult<T> {

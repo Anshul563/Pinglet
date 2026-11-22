@@ -37,7 +37,13 @@ import live.pinglet.app.ui.model.Note
 import live.pinglet.app.ui.model.NoteAction
 
 @Composable
-fun PingletApp(modifier: Modifier = Modifier, pendingInvite: String? = null) {
+fun PingletApp(
+    modifier: Modifier = Modifier,
+    pendingInvite: String? = null,
+    username: String? = null,
+    displayName: String? = null,
+    email: String? = null
+) {
     var selectedTab by rememberSaveable { mutableStateOf(PingletTab.Pings) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var showQrCode by rememberSaveable { mutableStateOf(false) }
@@ -74,7 +80,12 @@ fun PingletApp(modifier: Modifier = Modifier, pendingInvite: String? = null) {
 
         Box(modifier = Modifier.fillMaxSize()) {
             if (showProfile) {
-                ProfileScreen(onBackClick = { showProfile = false })
+                ProfileScreen(
+                    username = username,
+                    displayName = displayName,
+                    email = email,
+                    onBackClick = { showProfile = false }
+                )
             } else if (showQrCode) {
                 QrCodeScreen(onBackClick = { showQrCode = false })
             } else if (selectedNote != null) {

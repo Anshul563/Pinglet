@@ -11,4 +11,13 @@ export const RegisterSchema = z.object({
   password: z.string().min(8).max(128)
 });
 
+export const LoginSchema = z.object({
+  identifier: z.string().trim().min(1).max(254),
+  password: z.string().min(1).max(128)
+});
+
+export const RefreshSchema = z.object({
+  refreshToken: z.string().min(1)
+});
+
 export type RegisterInput = z.infer<typeof RegisterSchema>;

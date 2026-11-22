@@ -85,6 +85,8 @@ that are not lowercase or not 3–30 characters.
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
 | `POST` | `/api/auth/register` | No | Create an account |
+| `POST` | `/api/auth/login` | No | Sign in with email or username |
+| `POST` | `/api/auth/refresh` | No | Validate a refresh token and return the current profile |
 
 `POST /api/auth/register` accepts:
 
@@ -103,6 +105,15 @@ trimmed and lowercased, and passwords must be 8–128 characters. Success
 returns `201` with the created user's public fields (`id`, `firstName`,
 `lastName`, `age`, and `email`). Password hashes are never returned. Invalid
 input returns `422`; a duplicate email returns `409`.
+
+`POST /api/auth/login` accepts `identifier` (email or username) and
+`password`. Successful login returns a 15-minute access token, a 7-day refresh
+token, and the user's public profile. Incorrect credentials return `401` with
+a generic message. `POST /api/auth/refresh` accepts `{ "refreshToken": "..." }`
+and returns a renewed token pair and the current public profile if the token is valid. Both tokens are
+signed with the Worker `JWT_ACCESS_SECRET`; configure this secret before
+deploying. Use a random value of at least 32 characters and configure it with
+`wrangler secret put JWT_ACCESS_SECRET`. Email OTP is not part of this flow.
 
 Apply the checked-in Drizzle migrations to the target D1 database before using
 these APIs.

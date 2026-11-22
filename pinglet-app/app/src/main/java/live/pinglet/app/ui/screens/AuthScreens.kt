@@ -372,6 +372,11 @@ private fun TermsAndPrivacyLinks(onTermsClick: () -> Unit, onPrivacyClick: () ->
 fun CreateAccountScreen(
     state: AuthUiState,
     onBack: () -> Unit,
+    onPreviousStep: () -> Unit,
+    onNextStep: () -> Unit,
+    onFirstNameChange: (String) -> Unit,
+    onLastNameChange: (String) -> Unit,
+    onAgeChange: (String) -> Unit,
     onEmailChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onPasswordFocus: (Boolean) -> Unit,
@@ -406,16 +411,23 @@ fun CreateAccountScreen(
             state.passwordFocused -> PingState.Shy
             else -> PingState.Idle
         },
-        onBack = onBack,
+        onBack = if (state.signUpStep == 1) onBack else onPreviousStep,
         headerContent = {
-            SignUpStepIndicator(1, 4, Modifier.padding(top = 10.dp, bottom = 16.dp))
+            SignUpStepIndicator(state.signUpStep, 2, Modifier.padding(top = 10.dp, bottom = 16.dp))
         },
         footer = {
             AuthEntrance(delayMillis = 160) {
                 PrimaryButton(
-                    "Create account",
-                    onClick = { focusManager.clearFocus(); onSubmit() },
-                    enabled = state.email.isNotBlank() && state.password.isNotBlank() && !state.loading,
+                    if (state.signUpStep == 1) "Next" else "Create account",
+                    onClick = {
+                        focusManager.clearFocus()
+                        if (state.signUpStep == 1) onNextStep() else onSubmit()
+                    },
+                    enabled = !state.loading && if (state.signUpStep == 1) {
+                        state.firstName.isNotBlank() && state.lastName.isNotBlank() && state.age.isNotBlank()
+                    } else {
+                        state.email.isNotBlank() && state.password.isNotBlank()
+                    },
                     loading = state.loading,
                     pill = true
                 )
@@ -433,89 +445,130 @@ fun CreateAccountScreen(
             }
         }
     ) {
-        AuthEntrance(delayMillis = 80) {
-            PingletTextField(
-                value = state.email,
-                onValueChange = {
-                    emailTouched = false
-                    onEmailChange(it)
-                },
-                label = "Email",
-                placeholder = "you@example.com",
-                leading = {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_auth_envelope),
-                        contentDescription = "Email address",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                trailing = if (state.email.isNotBlank() &&
-                    emailError == null && Validators.emailError(state.email) == null
-                ) {
-                    {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_auth_check),
-                            contentDescription = "Email looks valid",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                } else null,
-                isError = emailError != null,
-                errorText = emailError,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-                keyboardActions = KeyboardActions(onNext = { passwordFocusRequester.requestFocus() }),
-                modifier = Modifier
-                    .focusRequester(emailFocusRequester)
-                    .semantics { contentType = ContentType.EmailAddress },
-                onFocusChanged = { focused ->
-                    if (focused) emailHadFocus = true
-                    else if (emailHadFocus) emailTouched = true
-                }
-            )
-        }
-        if (emailTaken) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                InlineLink("Log in", onLogin)
+        if (state.signUpStep == 1) {
+            AuthEntrance(delayMillis = 80) {
+                PingletTextField(
+                    value = state.firstName,
+                    onValueChange = onFirstNameChange,
+                    label = "First name",
+                    placeholder = "Your first name",
+                    isError = state.firstNameError != null,
+                    errorText = state.firstNameError,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+                )
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        AuthEntrance(delayMillis = 120) {
-            PasswordField(
-                value = state.password,
-                onValueChange = {
-                    passwordTouched = false
-                    onPasswordChange(it)
-                },
-                visible = state.showPassword,
-                onVisibilityChange = onTogglePassword,
-                error = passwordError,
-                newPassword = true,
-                modifier = Modifier.focusRequester(passwordFocusRequester),
-                imeAction = ImeAction.Done,
-                onImeAction = { focusManager.clearFocus(); onSubmit() },
-                initiallyFocused = state.passwordFocused,
-                onFocusChanged = { focused ->
-                    if (focused) passwordHadFocus = true
-                    else if (passwordHadFocus) passwordTouched = true
-                    onPasswordFocus(focused)
+            Spacer(Modifier.height(12.dp))
+            AuthEntrance(delayMillis = 120) {
+                PingletTextField(
+                    value = state.lastName,
+                    onValueChange = onLastNameChange,
+                    label = "Last name",
+                    placeholder = "Your last name",
+                    isError = state.lastNameError != null,
+                    errorText = state.lastNameError,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            AuthEntrance(delayMillis = 160) {
+                PingletTextField(
+                    value = state.age,
+                    onValueChange = onAgeChange,
+                    label = "Age",
+                    placeholder = "13 or older",
+                    isError = state.ageError != null,
+                    errorText = state.ageError,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    )
+                )
+            }
+        } else {
+            AuthEntrance(delayMillis = 80) {
+                PingletTextField(
+                    value = state.email,
+                    onValueChange = {
+                        emailTouched = false
+                        onEmailChange(it)
+                    },
+                    label = "Email",
+                    placeholder = "you@example.com",
+                    leading = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_auth_envelope),
+                            contentDescription = "Email address",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    trailing = if (state.email.isNotBlank() &&
+                        emailError == null && Validators.emailError(state.email) == null
+                    ) {
+                        {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_auth_check),
+                                contentDescription = "Email looks valid",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    } else null,
+                    isError = emailError != null,
+                    errorText = emailError,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { passwordFocusRequester.requestFocus() }),
+                    modifier = Modifier
+                        .focusRequester(emailFocusRequester)
+                        .semantics { contentType = ContentType.EmailAddress },
+                    onFocusChanged = { focused ->
+                        if (focused) emailHadFocus = true
+                        else if (emailHadFocus) emailTouched = true
+                    }
+                )
+            }
+            if (emailTaken) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    InlineLink("Log in", onLogin)
                 }
+            }
+            Spacer(Modifier.height(12.dp))
+            AuthEntrance(delayMillis = 120) {
+                PasswordField(
+                    value = state.password,
+                    onValueChange = {
+                        passwordTouched = false
+                        onPasswordChange(it)
+                    },
+                    visible = state.showPassword,
+                    onVisibilityChange = onTogglePassword,
+                    error = passwordError,
+                    newPassword = true,
+                    modifier = Modifier.focusRequester(passwordFocusRequester),
+                    imeAction = ImeAction.Done,
+                    onImeAction = { focusManager.clearFocus(); onSubmit() },
+                    initiallyFocused = state.passwordFocused,
+                    onFocusChanged = { focused ->
+                        if (focused) passwordHadFocus = true
+                        else if (passwordHadFocus) passwordTouched = true
+                        onPasswordFocus(focused)
+                    }
+                )
+            }
+            PasswordStrengthMeter(
+                passwordStrength,
+                when (passwordStrength) {
+                    PasswordStrength.Weak -> "Use 8 or more characters"
+                    PasswordStrength.Okay -> "Good start — add a little more variety"
+                    PasswordStrength.Strong -> "Strong password"
+                },
+                Modifier.padding(top = 10.dp)
             )
-        }
-        PasswordStrengthMeter(
-            passwordStrength,
-            when (passwordStrength) {
-                PasswordStrength.Weak -> "Use 8 or more characters"
-                PasswordStrength.Okay -> "Good start — add a little more variety"
-                PasswordStrength.Strong -> "Strong password"
-            },
-            Modifier.padding(top = 10.dp)
-        )
-        AuthEntrance(delayMillis = 140) {
-            TermsAndPrivacyLinks(onTermsClick, onPrivacyClick)
+            AuthEntrance(delayMillis = 140) {
+                TermsAndPrivacyLinks(onTermsClick, onPrivacyClick)
+            }
         }
         FieldError(state.error)
     }
@@ -895,6 +948,11 @@ private fun AuthEntryPreview(
             CreateAccountScreen(
                 state = state,
                 onBack = {},
+                onPreviousStep = {},
+                onNextStep = {},
+                onFirstNameChange = {},
+                onLastNameChange = {},
+                onAgeChange = {},
                 onEmailChange = {},
                 onPasswordChange = {},
                 onPasswordFocus = {},

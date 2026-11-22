@@ -47,4 +47,37 @@ class LaunchDecisionTest {
 
         assertEquals(SessionState.Authenticated, result)
     }
+
+    @Test
+    fun temporaryRefreshFailureKeepsCachedSessionOpen() {
+        val result = LaunchDecision.afterRefreshFailure(
+            AuthError.Network,
+            LaunchSnapshot(
+                hasSession = true,
+                isFirstLaunch = false,
+                cachedProfile = SessionProfile(
+                    emailVerified = true,
+                    username = "alex",
+                    displayName = "Alex Morgan",
+                    email = "alex@example.com",
+                    notificationPromptComplete = true
+                )
+            )
+        )
+
+        assertEquals(SessionState.Authenticated, result)
+    }
+
+    @Test
+    fun rejectedRefreshTokenRequiresLogin() {
+        val result = LaunchDecision.afterRefreshFailure(
+            AuthError.InvalidCredentials,
+            LaunchSnapshot(hasSession = true, isFirstLaunch = false)
+        )
+
+        assertEquals(
+            SessionState.Unauthenticated(isFirstLaunch = false, banner = "Please sign in again"),
+            result
+        )
+    }
 }

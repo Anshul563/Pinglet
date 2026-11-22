@@ -24,6 +24,10 @@ sealed interface AuthEvent {
 enum class UsernameAvailability { Idle, Checking, Available, Taken, Invalid }
 
 data class AuthUiState(
+    val firstName: String = "",
+    val lastName: String = "",
+    val age: String = "",
+    val signUpStep: Int = 1,
     val email: String = "",
     val identifier: String = "",
     val password: String = "",
@@ -36,6 +40,9 @@ data class AuthUiState(
     val error: String? = null,
     val banner: String? = null,
     val successMessage: String? = null,
+    val firstNameError: String? = null,
+    val lastNameError: String? = null,
+    val ageError: String? = null,
     val emailError: String? = null,
     val passwordError: String? = null,
     val usernameError: String? = null,
@@ -61,6 +68,15 @@ class AuthViewModel(
     val events = eventChannel.receiveAsFlow()
     private var usernameCheck: kotlinx.coroutines.Job? = null
 
+    fun updateFirstName(value: String) = mutableState.update {
+        it.copy(firstName = value.take(80), firstNameError = null)
+    }
+    fun updateLastName(value: String) = mutableState.update {
+        it.copy(lastName = value.take(80), lastNameError = null)
+    }
+    fun updateAge(value: String) = mutableState.update {
+        it.copy(age = value.filter(Char::isDigit).take(3), ageError = null)
+    }
     fun updateEmail(value: String) = mutableState.update { it.copy(email = value, emailError = null, error = null) }
     fun updateIdentifier(value: String) = mutableState.update { it.copy(identifier = value, error = null) }
     fun updatePassword(value: String) = mutableState.update { it.copy(password = value, passwordError = null, error = null) }
@@ -75,6 +91,31 @@ class AuthViewModel(
     fun togglePassword() = mutableState.update { it.copy(showPassword = !it.showPassword) }
     fun toggleConfirmPassword() = mutableState.update { it.copy(showConfirmPassword = !it.showConfirmPassword) }
     fun passwordFocused(focused: Boolean) = mutableState.update { it.copy(passwordFocused = focused) }
+
+    fun nextSignUpStep() {
+        val current = state.value
+        val age = current.age.toIntOrNull()
+        val firstNameError = if (current.firstName.isBlank()) "Enter your first name" else null
+        val lastNameError = if (current.lastName.isBlank()) "Enter your last name" else null
+        val ageError = when {
+            age == null -> "Enter your age"
+            age < 13 -> "You must be at least 13 years old"
+            age > 120 -> "Enter a valid age"
+            else -> null
+        }
+        mutableState.update {
+            it.copy(
+                firstNameError = firstNameError,
+                lastNameError = lastNameError,
+                ageError = ageError,
+                signUpStep = if (firstNameError == null && lastNameError == null && ageError == null) 2 else 1
+            )
+        }
+    }
+
+    fun previousSignUpStep() = mutableState.update {
+        it.copy(signUpStep = 1, error = null, passwordFocused = false)
+    }
 
     fun updateUsername(value: String) {
         val username = value.removePrefix("@").lowercase()
@@ -124,17 +165,36 @@ class AuthViewModel(
         val current = state.value
         val emailError = Validators.emailError(current.email)
         val passwordError = Validators.passwordError(current.password, current.email)
-        if (emailError != null || passwordError != null) {
+        val age = current.age.toIntOrNull()
+        if (
+            current.firstName.isBlank() || current.lastName.isBlank() ||
+            age == null || age !in 13..120 ||
+            emailError != null || passwordError != null
+        ) {
             mutableState.update { it.copy(emailError = emailError, passwordError = passwordError) }
             return@action
         }
-        when (val result = repository.signUp(Validators.normalizeEmail(current.email), current.password)) {
+        when (
+            val result = repository.signUp(
+                current.firstName.trim(),
+                current.lastName.trim(),
+                age,
+                Validators.normalizeEmail(current.email),
+                current.password
+            )
+        ) {
             is AuthResult.Success -> {
-                sessionManager.saveTokens(result.value)
-                sessionManager.savePendingEmail(Validators.normalizeEmail(current.email))
-                mutableState.update { it.copy(email = Validators.normalizeEmail(current.email), code = "") }
-                eventChannel.send(AuthEvent.Navigate(AuthRoute.VerifyEmail))
-                startResendTimer()
+                val email = Validators.normalizeEmail(current.email)
+                mutableState.update {
+                    it.copy(
+                        email = email,
+                        identifier = email,
+                        password = "",
+                        signUpStep = 1,
+                        banner = "Account created. Log in to continue."
+                    )
+                }
+                eventChannel.send(AuthEvent.Navigate(AuthRoute.Login))
             }
             is AuthResult.Failure -> showError(result.error)
         }
@@ -238,15 +298,14 @@ class AuthViewModel(
         when (val result = repository.login(current.identifier.trim(), current.password)) {
             is AuthResult.Success -> {
                 sessionManager.saveTokens(result.value)
-                sessionManager.saveProgress(
-                    SessionProfile(
-                        username = "pingfriend",
-                        displayName = "Pinglet User",
-                        notificationPromptComplete = true
-                    )
+                val profile = result.value.profile ?: SessionProfile(
+                    username = "pingfriend",
+                    displayName = "Pinglet User",
+                    notificationPromptComplete = true
                 )
+                sessionManager.saveLoginProfile(profile)
                 mutableState.update { it.copy(error = null, banner = null, successMessage = "You're back!") }
-                eventChannel.send(AuthEvent.Navigate(AuthRoute.Home))
+                eventChannel.send(AuthEvent.Navigate(profile.nextRoute()))
             }
             is AuthResult.Failure -> showError(result.error, login = true)
         }
@@ -342,6 +401,12 @@ class AuthViewModel(
                 }
             }
             AuthError.EmailTaken -> mutableState.update { it.copy(emailError = "An account already uses this email") }
+            AuthError.UsernameTaken -> mutableState.update {
+                it.copy(
+                    usernameError = "That username is already taken",
+                    usernameAvailability = UsernameAvailability.Taken
+                )
+            }
             AuthError.CodeInvalid -> mutableState.update { it.copy(error = "That code is incorrect. Try again.") }
             AuthError.CodeExpired -> mutableState.update { it.copy(error = "That code has expired. Request a new one.") }
             AuthError.Network -> mutableState.update { it.copy(error = "You’re offline. Check your connection and try again.") }
@@ -359,9 +424,18 @@ class AuthViewModel(
         }
     }
 
+    private fun SessionProfile.nextRoute(): AuthRoute = when {
+        !emailVerified -> AuthRoute.VerifyEmail
+        username.isNullOrBlank() -> AuthRoute.ChooseUsername
+        displayName.isNullOrBlank() -> AuthRoute.ProfileSetup
+        !notificationPromptComplete -> AuthRoute.Notifications
+        else -> AuthRoute.Home
+    }
+
     private fun AuthError.message(): String = when (this) {
         AuthError.InvalidCredentials -> "Incorrect email, username, or password"
         AuthError.EmailTaken -> "That username or email is already in use"
+        AuthError.UsernameTaken -> "That username is already taken"
         AuthError.CodeInvalid -> "That code is incorrect"
         AuthError.CodeExpired -> "That code has expired"
         is AuthError.RateLimited -> "Too many attempts"

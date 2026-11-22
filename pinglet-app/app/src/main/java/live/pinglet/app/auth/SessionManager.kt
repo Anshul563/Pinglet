@@ -48,6 +48,16 @@ object LaunchDecision {
             else -> SessionState.Authenticated
         }
     }
+
+    fun afterRefreshFailure(
+        error: AuthError,
+        snapshot: LaunchSnapshot
+    ): SessionState = when (error) {
+        AuthError.InvalidCredentials -> decide(
+            snapshot.copy(hasSession = false, refreshRejected = true, offline = false)
+        )
+        else -> decide(snapshot.copy(hasSession = true, offline = true))
+    }
 }
 
 private val Context.sessionDataStore by preferencesDataStore(name = "session_progress")
@@ -75,36 +85,38 @@ class SessionManager(
         }
         return when (val refreshed = repository.refreshSession(tokens.refreshToken)) {
             is AuthResult.Success -> {
+                tokenStore.save(refreshed.value)
                 val cached = prefs.toCachedProfile()
+                val serverProfile = refreshed.value.profile
+                val profile = serverProfile?.copy(
+                    emailVerified = cached.emailVerified,
+                    username = serverProfile.username ?: cached.username,
+                    displayName = serverProfile.displayName ?: cached.displayName,
+                    email = serverProfile.email ?: cached.email,
+                    notificationPromptComplete = cached.notificationPromptComplete
+                ) ?: cached
+                saveLoginProfile(profile)
                 LaunchDecision.decide(
                     LaunchSnapshot(
                         true,
                         false,
-                        cachedProfile = refreshed.value.copy(
-                            emailVerified = cached.emailVerified,
-                            username = cached.username,
-                            displayName = cached.displayName,
-                            notificationPromptComplete = cached.notificationPromptComplete
-                        ),
+                        cachedProfile = profile,
                         pendingEmail = pendingEmail
                     )
                 )
             }
-            is AuthResult.Failure -> when (refreshed.error) {
-                AuthError.Network -> LaunchDecision.decide(
-                    LaunchSnapshot(true, false, offline = true, cachedProfile = prefs.toCachedProfile())
-                )
-                else -> {
-                    if (refreshed.error == AuthError.InvalidCredentials) tokenStore.clear()
-                    LaunchDecision.decide(
-                        LaunchSnapshot(
-                            hasSession = false,
-                            isFirstLaunch = firstLaunch,
-                            refreshRejected = true,
-                            onboardingSeen = onboardingSeen
-                        )
+            is AuthResult.Failure -> {
+                if (refreshed.error == AuthError.InvalidCredentials) tokenStore.clear()
+                LaunchDecision.afterRefreshFailure(
+                    refreshed.error,
+                    LaunchSnapshot(
+                        hasSession = true,
+                        isFirstLaunch = false,
+                        cachedProfile = prefs.toCachedProfile(),
+                        pendingEmail = pendingEmail,
+                        onboardingSeen = onboardingSeen
                     )
-                }
+                )
             }
         }
     }
@@ -130,9 +142,28 @@ class SessionManager(
             it[booleanPreferencesKey("email_verified")] = profile.emailVerified
             profile.username?.let { value -> it[stringPreferencesKey("username")] = value }
             profile.displayName?.let { value -> it[stringPreferencesKey("display_name")] = value }
+            profile.email?.let { value -> it[stringPreferencesKey("email")] = value }
             it[booleanPreferencesKey("notification_complete")] = profile.notificationPromptComplete
         }
     }
+
+    suspend fun saveLoginProfile(profile: SessionProfile) {
+        context.sessionDataStore.edit {
+            it.remove(booleanPreferencesKey("email_verified"))
+            it.remove(stringPreferencesKey("username"))
+            it.remove(stringPreferencesKey("display_name"))
+            it.remove(stringPreferencesKey("email"))
+            it.remove(booleanPreferencesKey("notification_complete"))
+            it[booleanPreferencesKey("email_verified")] = profile.emailVerified
+            profile.username?.let { value -> it[stringPreferencesKey("username")] = value }
+            profile.displayName?.let { value -> it[stringPreferencesKey("display_name")] = value }
+            profile.email?.let { value -> it[stringPreferencesKey("email")] = value }
+            it[booleanPreferencesKey("notification_complete")] = profile.notificationPromptComplete
+        }
+    }
+
+    suspend fun readProfile(): SessionProfile =
+        context.sessionDataStore.data.first().toCachedProfile()
 
     suspend fun savePendingInvite(username: String?) {
         context.sessionDataStore.edit {
@@ -160,6 +191,7 @@ class SessionManager(
             emailVerified = this[booleanPreferencesKey("email_verified")] ?: false,
             username = this[stringPreferencesKey("username")],
             displayName = this[stringPreferencesKey("display_name")],
+            email = this[stringPreferencesKey("email")],
             notificationPromptComplete = this[booleanPreferencesKey("notification_complete")] ?: false
         )
 }

@@ -1,10 +1,10 @@
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
-import { hashPassword } from "../helpers/auth.helpers";
-import { usersTable } from "../db/schema";
+import { createAuthTokens, hashPassword, verifyPassword, verifyRefreshToken } from "../helpers/auth.helpers";
+import { usersTable, usernamesTable } from "../db/schema";
 import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
-import { RegisterSchema } from "../validators/auth";
+import { LoginSchema, RefreshSchema, RegisterSchema } from "../validators/auth";
 
 export const authRoutes = new Hono<AppEnv>();
 
@@ -69,6 +69,128 @@ authRoutes.post("/register", async (c) => {
     }
     throw error;
   }
+});
+
+authRoutes.post("/login", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = LoginSchema.safeParse(body);
+
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(c, "Invalid login details", parsed.error.issues);
+  }
+
+  const secret = c.env.JWT_ACCESS_SECRET;
+  if (!secret || secret.length < 32) {
+    return ApiResponse.Error(c, "Authentication is not configured");
+  }
+
+  const { identifier, password } = parsed.data;
+  const db = c.get("db");
+  const isEmail = identifier.includes("@") && !identifier.startsWith("@");
+  const [user] = isEmail
+    ? await db
+        .select({
+          id: usersTable.id,
+          first_name: usersTable.first_name,
+          last_name: usersTable.last_name,
+          age: usersTable.age,
+          email: usersTable.email,
+          password_hash: usersTable.password_hash
+        })
+        .from(usersTable)
+        .where(eq(usersTable.email, identifier.toLowerCase()))
+        .limit(1)
+    : await db
+        .select({
+          id: usersTable.id,
+          first_name: usersTable.first_name,
+          last_name: usersTable.last_name,
+          age: usersTable.age,
+          email: usersTable.email,
+          password_hash: usersTable.password_hash,
+          username: usernamesTable.username
+        })
+        .from(usersTable)
+        .innerJoin(usernamesTable, eq(usernamesTable.user_id, usersTable.id))
+        .where(eq(usernamesTable.username, identifier.replace(/^@/, "").toLowerCase()))
+        .limit(1);
+
+  if (!user || !(await verifyPassword(password, user.password_hash))) {
+    return ApiResponse.unauthorized(c, "Incorrect email, username, or password");
+  }
+
+  const tokens = await createAuthTokens(user.id, secret);
+  const [username] = await db
+    .select({ username: usernamesTable.username })
+    .from(usernamesTable)
+    .where(eq(usernamesTable.user_id, user.id))
+    .limit(1);
+
+  return ApiResponse.ok(c, "Signed in", {
+    ...tokens,
+    user: {
+      id: user.id,
+      firstName: user.first_name,
+      lastName: user.last_name,
+      age: user.age,
+      email: user.email,
+      username: username?.username ?? null
+    }
+  });
+});
+
+authRoutes.post("/refresh", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = RefreshSchema.safeParse(body);
+
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(c, "Invalid refresh request", parsed.error.issues);
+  }
+
+  const secret = c.env.JWT_ACCESS_SECRET;
+  if (!secret || secret.length < 32) {
+    return ApiResponse.Error(c, "Authentication is not configured");
+  }
+
+  const userId = await verifyRefreshToken(parsed.data.refreshToken, secret);
+  if (!userId) {
+    return ApiResponse.unauthorized(c, "Invalid or expired refresh token");
+  }
+
+  const db = c.get("db");
+  const [user] = await db
+    .select({
+      id: usersTable.id,
+      first_name: usersTable.first_name,
+      last_name: usersTable.last_name,
+      age: usersTable.age,
+      email: usersTable.email
+    })
+    .from(usersTable)
+    .where(eq(usersTable.id, userId))
+    .limit(1);
+
+  if (!user) {
+    return ApiResponse.unauthorized(c, "Invalid or expired refresh token");
+  }
+
+  const [username] = await db
+    .select({ username: usernamesTable.username })
+    .from(usernamesTable)
+    .where(eq(usernamesTable.user_id, user.id))
+    .limit(1);
+
+  return ApiResponse.ok(c, "Session refreshed", {
+    ...await createAuthTokens(user.id, secret),
+    user: {
+      id: user.id,
+      firstName: user.first_name,
+      lastName: user.last_name,
+      age: user.age,
+      email: user.email,
+      username: username?.username ?? null
+    }
+  });
 });
 
 function isEmailUniqueViolation(error: unknown): boolean {
