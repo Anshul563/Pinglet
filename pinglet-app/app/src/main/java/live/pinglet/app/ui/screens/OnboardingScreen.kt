@@ -17,32 +17,26 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -56,7 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -64,9 +57,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -85,6 +76,7 @@ import live.pinglet.app.ui.theme.PingletTheme
 
 private const val INTRO_PAGE_COUNT = 3
 private val OnboardingBackground = Color(0xFF0A0A0A)
+private val ScreenHorizontalPadding = 24.dp
 
 enum class OnboardingBackAction { Previous, Exit }
 
@@ -99,7 +91,6 @@ fun OnboardingScreen(
     initialPage: Int = 0
 ) {
     val context = LocalContext.current
-    val backDescription = stringResource(R.string.intro_back)
     val motionEnabled = rememberMotionEnabled(context)
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { INTRO_PAGE_COUNT })
     val scope = rememberCoroutineScope()
@@ -142,21 +133,13 @@ fun OnboardingScreen(
         onSurfaceVariant = Color(0xFFCACACA)
     )
     val scrollState = rememberScrollState()
-    val fontScale = LocalDensity.current.fontScale
 
     MaterialTheme(colorScheme = onboardingColors) {
         Box(
             modifier = modifier
                 .fillMaxSize()
                 .background(OnboardingBackground)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 24.dp, vertical = 14.dp)
         ) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val illustrationHeight = minOf(
-                maxHeight * .55f,
-                maxHeight - 168.dp - 150.dp * fontScale
-            ).coerceIn(130.dp, 350.dp)
             val actionText = stringResource(
                 if (settledPage == INTRO_PAGE_COUNT - 1) R.string.intro_get_started else R.string.intro_next
             )
@@ -170,57 +153,20 @@ fun OnboardingScreen(
                 " " + stringResource(R.string.intro_log_in)
 
             Column(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().statusBarsPadding(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val backAlpha by androidx.compose.animation.core.animateFloatAsState(
-                        targetValue = if (settledPage > 0) 1f else 0f,
-                        animationSpec = if (motionEnabled) tween(220) else tween(0),
-                        label = "onboarding back fade"
-                    )
-                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                        if (settledPage > 0) {
-                            IconButton(
-                                onClick = {
-                                    scope.launch {
-                                        if (motionEnabled) pagerState.animateScrollToPage(settledPage - 1)
-                                        else pagerState.scrollToPage(settledPage - 1)
-                                    }
-                                },
-                                modifier = Modifier.size(48.dp).alpha(backAlpha)
-                                    .semantics { contentDescription = backDescription }
-                            ) {
-                                Surface(
-                                    modifier = Modifier.size(40.dp),
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surface
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_auth_arrow_left),
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    OnboardingProgress(
-                        page = settledPage,
-                        motionEnabled = motionEnabled,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
                 Spacer(Modifier.height(12.dp))
+                OnboardingProgress(
+                    page = settledPage,
+                    motionEnabled = motionEnabled,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenHorizontalPadding)
+                )
+                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(40.dp))
                 HorizontalPager(
                     state = pagerState,
-                    modifier = Modifier.fillMaxWidth().height(illustrationHeight),
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = 24.dp),
                     flingBehavior = PagerDefaults.flingBehavior(
                         state = pagerState,
                         snapAnimationSpec = if (motionEnabled) spring() else tween(durationMillis = 0)
@@ -237,119 +183,131 @@ fun OnboardingScreen(
                             pingBounce.snapTo(1f)
                         }
                     }
-                    when (page) {
-                        0 -> IntroIllustrationChat(
-                            Modifier.fillMaxSize(),
-                            parallax,
-                            motionEnabled,
-                            pingBounce.value
-                        )
-                        1 -> IntroIllustrationNotes(
-                            Modifier.fillMaxSize(),
-                            parallax,
-                            motionEnabled,
-                            pingBounce.value
-                        )
-                        else -> IntroIllustrationFriends(
-                            Modifier.fillMaxSize(),
-                            parallax,
-                            motionEnabled
-                        )
-                    }
-                }
-
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    val textBlockEstimate = 150.dp * fontScale
-                    val topSpace = ((maxHeight - textBlockEstimate) / 2).coerceAtLeast(0.dp)
                     Column(
-                        modifier = Modifier.fillMaxSize().verticalScroll(scrollState),
+                        modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Spacer(Modifier.height(topSpace))
-                        AnimatedVisibility(
-                            visible = settledPage == pagerState.currentPage,
-                            enter = if (motionEnabled) fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 6 }
-                            else EnterTransition.None
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                            when (page) {
+                                0 -> IntroIllustrationChat(
+                                    Modifier.fillMaxSize(),
+                                    parallax,
+                                    motionEnabled,
+                                    pingBounce.value
+                                )
+                                1 -> IntroIllustrationNotes(
+                                    Modifier.fillMaxSize(),
+                                    parallax,
+                                    motionEnabled,
+                                    pingBounce.value
+                                )
+                                else -> IntroIllustrationFriends(
+                                    Modifier.fillMaxSize(),
+                                    parallax,
+                                    motionEnabled
+                                )
+                            }
+                        }
+                        Column(
+                            modifier = Modifier.fillMaxWidth().verticalScroll(scrollState)
+                                .padding(horizontal = ScreenHorizontalPadding),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            AnimatedVisibility(
+                                visible = settledPage == pagerState.currentPage,
+                                enter = if (motionEnabled) fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 6 }
+                                else EnterTransition.None
                             ) {
-                                Text(
-                                    text = stringResource(
-                                        when (settledPage) {
-                                            0 -> R.string.intro_chat_title
-                                            1 -> R.string.intro_notes_title
-                                            else -> R.string.intro_friends_title
-                                        }
-                                    ),
+                                Column(
                                     modifier = Modifier.fillMaxWidth(),
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2
-                                )
-                                Text(
-                                    text = stringResource(
-                                        when (settledPage) {
-                                            0 -> R.string.intro_chat_subtitle
-                                            1 -> R.string.intro_notes_subtitle
-                                            else -> R.string.intro_friends_subtitle
-                                        }
-                                    ),
-                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 3
-                                )
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            when (page) {
+                                                0 -> R.string.intro_chat_title
+                                                1 -> R.string.intro_notes_title
+                                                else -> R.string.intro_friends_title
+                                            }
+                                        ),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            when (page) {
+                                                0 -> R.string.intro_chat_subtitle
+                                                1 -> R.string.intro_notes_subtitle
+                                                else -> R.string.intro_friends_subtitle
+                                            }
+                                        ),
+                                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                                        textAlign = TextAlign.Center,
+                                        minLines = 2,
+                                        maxLines = 3
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                Spacer(Modifier.height(8.dp))
-                PrimaryButton(
-                    text = actionText,
-                    onClick = {
-                        if (settledPage == INTRO_PAGE_COUNT - 1) {
-                            onGetStarted()
-                        } else {
-                            scope.launch {
-                                if (motionEnabled) pagerState.animateScrollToPage(settledPage + 1)
-                                else pagerState.scrollToPage(settledPage + 1)
-                            }
-                        }
-                    },
-                    contentDescription = actionDescription,
-                    trailingIcon = {
-                        ArrowRight(Modifier.graphicsLayer { translationX = arrowNudge.value })
-                    },
-                    pill = true
-                )
-                TextButton(
-                    onClick = onLogin,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                        .semantics { contentDescription = loginDescription }
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = ScreenHorizontalPadding)
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        buildAnnotatedString {
-                            append(stringResource(R.string.intro_existing_account))
-                            append(" ")
-                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
-                                append(stringResource(R.string.intro_log_in))
+                    PrimaryButton(
+                        text = actionText,
+                        onClick = {
+                            if (settledPage == INTRO_PAGE_COUNT - 1) {
+                                onGetStarted()
+                            } else {
+                                scope.launch {
+                                    if (motionEnabled) pagerState.animateScrollToPage(settledPage + 1)
+                                    else pagerState.scrollToPage(settledPage + 1)
+                                }
                             }
                         },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center
+                        contentDescription = actionDescription,
+                        trailingIcon = {
+                            ArrowRight(Modifier.graphicsLayer { translationX = arrowNudge.value })
+                        },
+                        pill = true
                     )
+                    Spacer(Modifier.height(16.dp))
+                    TextButton(
+                        onClick = onLogin,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .semantics { contentDescription = loginDescription }
+                    ) {
+                        Text(
+                            buildAnnotatedString {
+                                append(stringResource(R.string.intro_existing_account))
+                                append(" ")
+                                withStyle(SpanStyle(color = MaterialTheme.colorScheme.primary)) {
+                                    append(stringResource(R.string.intro_log_in))
+                                }
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
-
         }
     }
-}
 }
 
 @Composable
@@ -357,9 +315,9 @@ fun OnboardingProgress(page: Int, motionEnabled: Boolean, modifier: Modifier = M
     val progressDescription = stringResource(R.string.intro_page_progress, page + 1, INTRO_PAGE_COUNT)
     Row(
         modifier = modifier
-            .height(48.dp)
+            .height(6.dp)
             .semantics { contentDescription = progressDescription },
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         repeat(INTRO_PAGE_COUNT) { segment ->
@@ -475,5 +433,23 @@ private fun OnboardingSlideThreeDarkPreview() {
 @Preview(name = "Onboarding small phone", showBackground = true, widthDp = 360, heightDp = 640)
 @Composable
 private fun OnboardingSmallPreview() {
+    PingletTheme { OnboardingScreen({}, {}, initialPage = 0) }
+}
+
+@Preview(name = "Onboarding phone - 411x891", showBackground = true, widthDp = 411, heightDp = 891)
+@Composable
+private fun OnboardingLargePhonePreview() {
+    PingletTheme { OnboardingScreen({}, {}, initialPage = 0) }
+}
+
+@Preview(name = "Onboarding tablet", showBackground = true, widthDp = 800, heightDp = 1280)
+@Composable
+private fun OnboardingTabletPreview() {
+    PingletTheme { OnboardingScreen({}, {}, initialPage = 0) }
+}
+
+@Preview(name = "Onboarding 200% font scale", showBackground = true, widthDp = 360, heightDp = 640, fontScale = 2f)
+@Composable
+private fun OnboardingLargeFontPreview() {
     PingletTheme { OnboardingScreen({}, {}, initialPage = 0) }
 }

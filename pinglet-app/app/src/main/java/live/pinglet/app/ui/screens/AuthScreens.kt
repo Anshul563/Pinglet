@@ -5,20 +5,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -29,18 +27,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -48,6 +45,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
@@ -58,12 +57,19 @@ import live.pinglet.app.auth.PasswordStrength
 import live.pinglet.app.auth.UsernameAvailability
 import live.pinglet.app.auth.Validators
 import live.pinglet.app.ui.components.AuthBackButton
+import live.pinglet.app.ui.components.AuthEntrance
+import live.pinglet.app.ui.components.AuthGlyph
+import live.pinglet.app.ui.components.AuthGlyphIcon
+import live.pinglet.app.ui.components.AuthMotionProvider
 import live.pinglet.app.ui.components.CodeInput
 import live.pinglet.app.ui.components.PasswordStrengthMeter
 import live.pinglet.app.ui.components.PingMascot
 import live.pinglet.app.ui.components.PingletTextField
 import live.pinglet.app.ui.components.PingState
 import live.pinglet.app.ui.components.PrimaryButton
+import live.pinglet.app.ui.components.ScreenHorizontalPadding
+import live.pinglet.app.ui.components.SignUpStepIndicator
+import live.pinglet.app.ui.components.rememberAuthMotionEnabled
 import live.pinglet.app.ui.theme.PingletTheme
 
 @Composable
@@ -81,7 +87,7 @@ private fun AuthPage(
             .imePadding()
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .padding(horizontal = ScreenHorizontalPadding, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         if (onBack != null) {
@@ -121,59 +127,130 @@ fun AuthScaffold(
     subtitle: String,
     mascot: PingState,
     onBack: (() -> Unit)? = null,
-    content: @Composable () -> Unit
+    headerContent: (@Composable () -> Unit)? = null,
+    mascotModifier: Modifier = Modifier,
+    footer: (@Composable () -> Unit)? = null,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
-    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
-    val tint = if (dark) Color(0xFF2A1B42) else MaterialTheme.colorScheme.primary.copy(alpha = .12f)
-    val background = if (dark) Color(0xFF140B22) else MaterialTheme.colorScheme.background
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(tint, background)))
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .navigationBarsPadding()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        if (onBack != null) {
-            Box(Modifier.fillMaxWidth()) { AuthBackButton(onBack) }
-        } else {
-            Spacer(Modifier.height(8.dp))
+    val motionEnabled = rememberAuthMotionEnabled()
+    val imeVisible = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(
+        androidx.compose.ui.platform.LocalDensity.current
+    ) > 0
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    AuthMotionProvider(motionEnabled) {
+        Box(
+            modifier = Modifier.fillMaxSize()
+                .imePadding()
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            val compactHeader = imeVisible || maxHeight < 560.dp
+            val showMascot = maxHeight >= 420.dp && !(fontScale >= 1.8f && maxHeight < 720.dp)
+            val mascotSize by androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (compactHeader) 56.dp else 100.dp,
+                animationSpec = androidx.compose.animation.core.tween(if (motionEnabled) 220 else 0),
+                label = "auth mascot size"
+            )
+            Column(
+                modifier = Modifier.fillMaxSize().statusBarsPadding(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenHorizontalPadding),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(Modifier.fillMaxWidth().height(if (onBack == null) 8.dp else 40.dp)) {
+                        if (onBack != null) AuthBackButton(onBack, Modifier.align(Alignment.CenterStart))
+                    }
+                    headerContent?.let {
+                        AuthEntrance(delayMillis = 40) {
+                            Column(Modifier.fillMaxWidth()) { it() }
+                        }
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showMascot,
+                        enter = if (motionEnabled) {
+                            androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically()
+                        } else androidx.compose.animation.EnterTransition.None,
+                        exit = if (motionEnabled) {
+                            androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()
+                        } else androidx.compose.animation.ExitTransition.None
+                    ) {
+                        PingMascot(
+                            state = mascot,
+                            modifier = mascotModifier.size(mascotSize),
+                            size = mascotSize
+                        )
+                    }
+                    AuthEntrance {
+                        Text(
+                            title,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    AuthEntrance(delayMillis = 40) {
+                        Text(
+                            subtitle,
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                            textAlign = TextAlign.Center,
+                            maxLines = if (fontScale >= 1.4f) 2 else 1
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = ScreenHorizontalPadding),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    content = content
+                )
+                if (footer != null) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = ScreenHorizontalPadding)
+                            .navigationBarsPadding()
+                            .padding(bottom = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        footer()
+                    }
+                }
+            }
+            }
         }
-        PingMascot(state = mascot, size = 120.dp)
-        Spacer(Modifier.height(12.dp))
-        Text(
-            title,
-            color = MaterialTheme.colorScheme.onBackground,
-            style = MaterialTheme.typography.headlineMedium,
-            textAlign = TextAlign.Center
-        )
-        Text(
-            subtitle,
-            modifier = Modifier.padding(top = 8.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(24.dp))
-        content()
-        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
 private fun FieldError(text: String?) {
-    if (!text.isNullOrBlank()) {
-        Text(
-            text = text,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 4.dp, top = 8.dp),
-            color = MaterialTheme.colorScheme.error,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp)
-        )
+    val motionEnabled = rememberAuthMotionEnabled()
+    androidx.compose.animation.AnimatedVisibility(
+        visible = !text.isNullOrBlank(),
+        enter = if (motionEnabled) {
+            androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn()
+        } else androidx.compose.animation.EnterTransition.None,
+        exit = if (motionEnabled) {
+            androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+        } else androidx.compose.animation.ExitTransition.None
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            AuthGlyphIcon(AuthGlyph.Error, "Error", MaterialTheme.colorScheme.error, 16.dp)
+            Text(
+                text = text.orEmpty(),
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
     }
 }
 
@@ -189,6 +266,7 @@ private fun PasswordField(
     onFocusChanged: (Boolean) -> Unit = {},
     imeAction: ImeAction = ImeAction.Done,
     onImeAction: () -> Unit = {},
+    initiallyFocused: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     PingletTextField(
@@ -209,15 +287,29 @@ private fun PasswordField(
         modifier = modifier.semantics {
             contentType = if (newPassword) ContentType.NewPassword else ContentType.Password
         },
+        leading = {
+            AuthGlyphIcon(AuthGlyph.Lock, "Password", MaterialTheme.colorScheme.onSurfaceVariant)
+        },
         trailing = {
-            IconButton(onClick = onVisibilityChange, modifier = Modifier.size(48.dp)) {
-                Icon(
-                    painter = painterResource(if (visible) R.drawable.ic_auth_eye_slash else R.drawable.ic_auth_eye),
-                    contentDescription = if (visible) "Hide password" else "Show password",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (value.isNotEmpty() && error == null && Validators.passwordError(value) == null) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_auth_check),
+                        contentDescription = "Password looks valid",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(end = 4.dp).size(22.dp)
+                    )
+                }
+                IconButton(onClick = onVisibilityChange, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        painter = painterResource(if (visible) R.drawable.ic_auth_eye_slash else R.drawable.ic_auth_eye),
+                        contentDescription = if (visible) "Hide password" else "Show password",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         },
+        initiallyFocused = initiallyFocused,
         onFocusChanged = onFocusChanged
     )
 }
@@ -228,8 +320,52 @@ private fun InlineLink(text: String, onClick: () -> Unit) {
         onClick = onClick,
         modifier = Modifier.heightIn(min = 48.dp)
     ) {
-        Text(text, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+        Text(
+            text,
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.titleSmall
+        )
     }
+}
+
+@Composable
+private fun TermsAndPrivacyLinks(onTermsClick: () -> Unit, onPrivacyClick: () -> Unit) {
+    val linkColor = MaterialTheme.colorScheme.primary
+    val annotatedText = androidx.compose.ui.text.buildAnnotatedString {
+        append("By creating an account, you agree to our ")
+        withLink(
+            androidx.compose.ui.text.LinkAnnotation.Clickable(
+                tag = "terms",
+                linkInteractionListener = { onTermsClick() }
+            )
+        ) {
+            withStyle(androidx.compose.ui.text.SpanStyle(color = linkColor)) {
+                append("Terms")
+            }
+        }
+        append(" and ")
+        withLink(
+            androidx.compose.ui.text.LinkAnnotation.Clickable(
+                tag = "privacy",
+                linkInteractionListener = { onPrivacyClick() }
+            )
+        ) {
+            withStyle(androidx.compose.ui.text.SpanStyle(color = linkColor)) {
+                append("Privacy Policy")
+            }
+        }
+        append(".")
+    }
+    Text(
+        text = annotatedText,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .padding(vertical = 12.dp),
+        style = MaterialTheme.typography.bodySmall.copy(
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+    )
 }
 
 @Composable
@@ -241,78 +377,147 @@ fun CreateAccountScreen(
     onPasswordFocus: (Boolean) -> Unit,
     onTogglePassword: () -> Unit,
     onSubmit: () -> Unit,
-    onLogin: () -> Unit
+    onLogin: () -> Unit,
+    onTermsClick: () -> Unit = {},
+    onPrivacyClick: () -> Unit = {}
 ) {
     val focusManager = LocalFocusManager.current
     val passwordFocusRequester = androidx.compose.runtime.remember { FocusRequester() }
+    val emailFocusRequester = androidx.compose.runtime.remember { FocusRequester() }
+    var emailTouched by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var passwordTouched by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var emailHadFocus by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var passwordHadFocus by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val emailTaken = state.emailError == "An account already uses this email"
+    val emailError = when {
+        emailTaken -> "That email already has an account"
+        state.emailError != null -> state.emailError
+        emailTouched -> Validators.emailError(state.email)
+        else -> null
+    }
+    val passwordError = state.passwordError
+        ?: if (passwordTouched) Validators.passwordError(state.password, state.email) else null
+    val passwordStrength = Validators.passwordStrength(state.password)
     AuthScaffold(
-        title = stringResource(R.string.auth_join_pinglet),
-        subtitle = stringResource(R.string.auth_create_subtitle),
+        title = "Join Pinglet",
+        subtitle = "Create your account in under a minute.",
         mascot = when {
             state.successMessage != null -> PingState.Happy
             state.passwordFocused -> PingState.Shy
             else -> PingState.Idle
         },
-        onBack = onBack
-    ) {
-        PingletTextField(
-            value = state.email,
-            onValueChange = onEmailChange,
-            label = "Email",
-            placeholder = "you@example.com",
-            leading = {
-                Icon(
-                    painter = painterResource(R.drawable.ic_auth_envelope),
-                    contentDescription = "Email",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+        onBack = onBack,
+        headerContent = {
+            SignUpStepIndicator(1, 4, Modifier.padding(top = 10.dp, bottom = 16.dp))
+        },
+        footer = {
+            AuthEntrance(delayMillis = 160) {
+                PrimaryButton(
+                    "Create account",
+                    onClick = { focusManager.clearFocus(); onSubmit() },
+                    enabled = state.email.isNotBlank() && state.password.isNotBlank() && !state.loading,
+                    loading = state.loading,
+                    pill = true
                 )
-            },
-            isError = state.emailError != null,
-            errorText = state.emailError,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-            keyboardActions = KeyboardActions(onNext = { passwordFocusRequester.requestFocus() }),
-            modifier = Modifier.semantics { contentType = ContentType.EmailAddress }
-        )
-        Spacer(Modifier.height(16.dp))
-        PasswordField(
-            value = state.password,
-            onValueChange = onPasswordChange,
-            visible = state.showPassword,
-            onVisibilityChange = onTogglePassword,
-            error = state.passwordError,
-            newPassword = true,
-            modifier = Modifier.focusRequester(passwordFocusRequester),
-            imeAction = ImeAction.Done,
-            onImeAction = { focusManager.clearFocus(); onSubmit() },
-            onFocusChanged = onPasswordFocus
-        )
-        if (state.password.isNotEmpty()) {
-            PasswordStrengthMeter(
-                Validators.passwordStrength(state.password),
-                when (Validators.passwordStrength(state.password)) {
-                    PasswordStrength.Weak -> "Use a longer password with more variety"
-                    PasswordStrength.Okay -> "Good start — a little more variety helps"
-                    PasswordStrength.Strong -> "Strong password"
+            }
+            AuthEntrance(delayMillis = 200) {
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Already have an account?", style = MaterialTheme.typography.bodyMedium)
+                    InlineLink("Log in", onLogin)
+                }
+            }
+        }
+    ) {
+        AuthEntrance(delayMillis = 80) {
+            PingletTextField(
+                value = state.email,
+                onValueChange = {
+                    emailTouched = false
+                    onEmailChange(it)
                 },
-                Modifier.padding(top = 12.dp)
+                label = "Email",
+                placeholder = "you@example.com",
+                leading = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_auth_envelope),
+                        contentDescription = "Email address",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                trailing = if (state.email.isNotBlank() &&
+                    emailError == null && Validators.emailError(state.email) == null
+                ) {
+                    {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_auth_check),
+                            contentDescription = "Email looks valid",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                } else null,
+                isError = emailError != null,
+                errorText = emailError,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { passwordFocusRequester.requestFocus() }),
+                modifier = Modifier
+                    .focusRequester(emailFocusRequester)
+                    .semantics { contentType = ContentType.EmailAddress },
+                onFocusChanged = { focused ->
+                    if (focused) emailHadFocus = true
+                    else if (emailHadFocus) emailTouched = true
+                }
             )
         }
-        Text(
-            "By creating an account, you agree to our Terms and Privacy Policy.",
-            modifier = Modifier.padding(vertical = 12.dp),
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center
-        )
-        FieldError(state.error)
-        PrimaryButton("Create account", onSubmit, enabled = !state.loading, loading = state.loading)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Already have an account?", style = MaterialTheme.typography.bodyMedium)
-            InlineLink("Log in", onLogin)
+        if (emailTaken) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                InlineLink("Log in", onLogin)
+            }
         }
+        Spacer(Modifier.height(12.dp))
+        AuthEntrance(delayMillis = 120) {
+            PasswordField(
+                value = state.password,
+                onValueChange = {
+                    passwordTouched = false
+                    onPasswordChange(it)
+                },
+                visible = state.showPassword,
+                onVisibilityChange = onTogglePassword,
+                error = passwordError,
+                newPassword = true,
+                modifier = Modifier.focusRequester(passwordFocusRequester),
+                imeAction = ImeAction.Done,
+                onImeAction = { focusManager.clearFocus(); onSubmit() },
+                initiallyFocused = state.passwordFocused,
+                onFocusChanged = { focused ->
+                    if (focused) passwordHadFocus = true
+                    else if (passwordHadFocus) passwordTouched = true
+                    onPasswordFocus(focused)
+                }
+            )
+        }
+        PasswordStrengthMeter(
+            passwordStrength,
+            when (passwordStrength) {
+                PasswordStrength.Weak -> "Use 8 or more characters"
+                PasswordStrength.Okay -> "Good start — add a little more variety"
+                PasswordStrength.Strong -> "Strong password"
+            },
+            Modifier.padding(top = 10.dp)
+        )
+        AuthEntrance(delayMillis = 140) {
+            TermsAndPrivacyLinks(onTermsClick, onPrivacyClick)
+        }
+        FieldError(state.error)
     }
 }
 
@@ -371,7 +576,11 @@ fun ChooseUsernameScreen(
                     UsernameAvailability.Checking -> androidx.compose.material3.CircularProgressIndicator(
                         Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp
                     )
-                    UsernameAvailability.Available -> StatusIcon(R.drawable.ic_auth_check, "Username available", Color(0xFF2EAA6B))
+                    UsernameAvailability.Available -> StatusIcon(
+                        R.drawable.ic_auth_check,
+                        "Username available",
+                        MaterialTheme.colorScheme.primary
+                    )
                     UsernameAvailability.Taken -> StatusIcon(R.drawable.ic_auth_x, "Username taken", MaterialTheme.colorScheme.error)
                     else -> Unit
                 }
@@ -480,64 +689,172 @@ fun LoginScreen(
     onCreateAccount: () -> Unit
 ) {
     val focusManager = LocalFocusManager.current
+    val passwordFocusRequester = androidx.compose.runtime.remember { FocusRequester() }
+    val identifierFocusRequester = androidx.compose.runtime.remember { FocusRequester() }
+    var identifierTouched by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var passwordTouched by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var identifierHadFocus by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var passwordHadFocus by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val motionEnabled = rememberAuthMotionEnabled()
+    val shake = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    val invalidCredentials = state.error == "Incorrect email, username, or password"
+    val identifierError = when {
+        state.error == "Enter your email or username" -> state.error
+        identifierTouched && state.identifier.isBlank() -> "Enter your email or username"
+        identifierTouched && state.identifier.contains("@") -> Validators.emailError(state.identifier)
+        identifierTouched -> Validators.usernameError(state.identifier.trim().removePrefix("@").lowercase())
+        else -> null
+    }
+    val loginPasswordError = when {
+        state.error == "Use at least 8 characters" -> state.error
+        passwordTouched -> Validators.passwordError(state.password)
+        else -> null
+    }
+    val identifierLooksValid = state.identifier.isNotBlank() && if (state.identifier.contains("@")) {
+        Validators.emailError(state.identifier) == null
+    } else {
+        Validators.usernameError(state.identifier.trim().removePrefix("@").lowercase()) == null
+    }
+    val retryLabel = if (state.loginRetrySeconds > 0) {
+        val minutes = state.loginRetrySeconds / 60
+        val seconds = state.loginRetrySeconds % 60
+        "Try again in %d:%02d".format(java.util.Locale.ROOT, minutes, seconds)
+    } else "Log in"
+    androidx.compose.runtime.LaunchedEffect(state.error, motionEnabled) {
+        shake.snapTo(0f)
+        if (invalidCredentials && motionEnabled) {
+            listOf(-7f, 7f, -5f, 5f, 0f).forEach { angle ->
+                shake.animateTo(angle, androidx.compose.animation.core.tween(45))
+            }
+        }
+    }
     AuthScaffold(
         title = stringResource(R.string.auth_login_title),
-        subtitle = "Log in to your Pinglet account",
+        subtitle = "Log in to see what your friends are pinging.",
         mascot = when {
             state.successMessage != null -> PingState.Happy
             state.passwordFocused -> PingState.Shy
             else -> PingState.Idle
+        },
+        mascotModifier = Modifier.graphicsLayer { rotationZ = shake.value },
+        footer = {
+            AuthEntrance(delayMillis = 160) {
+                PrimaryButton(
+                    retryLabel,
+                    onClick = { focusManager.clearFocus(); onLogin() },
+                    enabled = state.identifier.isNotBlank() && state.password.isNotBlank() &&
+                        state.loginRetrySeconds == 0 && !state.loading,
+                    loading = state.loading,
+                    pill = true
+                )
+            }
+            AuthEntrance(delayMillis = 200) {
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("New here?", style = MaterialTheme.typography.bodyMedium)
+                    InlineLink("Create account", onCreateAccount)
+                }
+            }
         }
     ) {
-        if (banner != null) {
-            Text(
-                banner,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium
+        val sessionBanner = banner ?: state.banner
+        if (sessionBanner != null) {
+            AuthEntrance(delayMillis = 80) {
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(bottom = 12.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.tertiary.copy(alpha = .22f))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AuthGlyphIcon(AuthGlyph.Info, "Information", MaterialTheme.colorScheme.onTertiary)
+                    Text(
+                        sessionBanner,
+                        color = MaterialTheme.colorScheme.onTertiary,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+        AuthEntrance(delayMillis = 120) {
+            PingletTextField(
+                value = state.identifier,
+                onValueChange = {
+                    identifierTouched = false
+                    onIdentifierChange(it)
+                },
+                label = "Email or username",
+                placeholder = "name@example.com or @username",
+                leading = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_auth_at),
+                        contentDescription = "Email or username",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                trailing = if (identifierLooksValid && identifierError == null) {
+                    {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_auth_check),
+                            contentDescription = "Identifier looks valid",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                } else null,
+                isError = identifierError != null,
+                errorText = identifierError,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(onNext = { passwordFocusRequester.requestFocus() }),
+                modifier = Modifier
+                    .focusRequester(identifierFocusRequester)
+                    .semantics { contentType = ContentType.Username + ContentType.EmailAddress },
+                onFocusChanged = { focused ->
+                    if (focused) identifierHadFocus = true
+                    else if (identifierHadFocus) identifierTouched = true
+                }
             )
         }
-
-        val passwordFocusRequester = androidx.compose.runtime.remember { FocusRequester() }
-        PingletTextField(
-            value = state.identifier,
-            onValueChange = onIdentifierChange,
-            label = "Email or username",
-            isError = state.error?.contains("email or username") == true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-            keyboardActions = KeyboardActions(onNext = { passwordFocusRequester.requestFocus() }),
-            modifier = Modifier.semantics {
-                contentType = ContentType.Username + ContentType.EmailAddress
-            }
-        )
-        Spacer(Modifier.height(16.dp))
-        PasswordField(
-            value = state.password,
-            onValueChange = onPasswordChange,
-            visible = state.showPassword,
-            onVisibilityChange = onTogglePassword,
-            error = null,
-            modifier = Modifier.focusRequester(passwordFocusRequester),
-            onFocusChanged = onPasswordFocus,
-            onImeAction = { focusManager.clearFocus(); onLogin() }
-        )
-        FieldError(state.error)
+        Spacer(Modifier.height(12.dp))
+        AuthEntrance(delayMillis = 160) {
+            PasswordField(
+                value = state.password,
+                onValueChange = {
+                    passwordTouched = false
+                    onPasswordChange(it)
+                },
+                visible = state.showPassword,
+                onVisibilityChange = onTogglePassword,
+                error = loginPasswordError,
+                modifier = Modifier.focusRequester(passwordFocusRequester),
+                initiallyFocused = state.passwordFocused,
+                onFocusChanged = { focused ->
+                    if (focused) passwordHadFocus = true
+                    else if (passwordHadFocus) passwordTouched = true
+                    onPasswordFocus(focused)
+                },
+                onImeAction = { focusManager.clearFocus(); onLogin() }
+            )
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             InlineLink("Forgot password?", onForgotPassword)
         }
-        PrimaryButton(
-            if (state.loginRetrySeconds > 0) "Try again in ${state.loginRetrySeconds}s" else "Log in",
-            onLogin,
-            enabled = state.loginRetrySeconds == 0 && !state.loading,
-            loading = state.loading
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+        if (!invalidCredentials && state.loginRetrySeconds == 0 &&
+            state.error != "Enter your email or username" &&
+            state.error != "Use at least 8 characters"
         ) {
-            Text("New here?", style = MaterialTheme.typography.bodyMedium)
-            InlineLink("Create account", onCreateAccount)
+            FieldError(state.error)
+        } else if (invalidCredentials) {
+            FieldError("Incorrect email, username, or password")
         }
     }
 }
@@ -545,37 +862,256 @@ fun LoginScreen(
 @Preview(name = "Create account - Pinglet scaffold", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun CreateAccountScaffoldPreview() {
-    PingletTheme {
-        CreateAccountScreen(
-            state = AuthUiState(),
-            onBack = {},
-            onEmailChange = {},
-            onPasswordChange = {},
-            onPasswordFocus = {},
-            onTogglePassword = {},
-            onSubmit = {},
-            onLogin = {}
-        )
-    }
+    AuthEntryPreview(dark = false, login = false, state = AuthUiState())
 }
 
 @Preview(name = "Login - Pinglet scaffold", showBackground = true, widthDp = 393, heightDp = 852)
 @Composable
 private fun LoginScaffoldPreview() {
-    PingletTheme {
-        LoginScreen(
-            state = AuthUiState(),
-            banner = null,
-            onIdentifierChange = {},
-            onPasswordChange = {},
-            onPasswordFocus = {},
-            onTogglePassword = {},
-            onLogin = {},
-            onForgotPassword = {},
-            onCreateAccount = {}
-        )
+    AuthEntryPreview(dark = false, login = true, state = AuthUiState())
+}
+
+@Composable
+private fun AuthEntryPreview(
+    dark: Boolean,
+    login: Boolean,
+    state: AuthUiState,
+    banner: String? = null
+) {
+    PingletTheme(darkTheme = dark) {
+        if (login) {
+            LoginScreen(
+                state = state,
+                banner = banner,
+                onIdentifierChange = {},
+                onPasswordChange = {},
+                onPasswordFocus = {},
+                onTogglePassword = {},
+                onLogin = {},
+                onForgotPassword = {},
+                onCreateAccount = {}
+            )
+        } else {
+            CreateAccountScreen(
+                state = state,
+                onBack = {},
+                onEmailChange = {},
+                onPasswordChange = {},
+                onPasswordFocus = {},
+                onTogglePassword = {},
+                onSubmit = {},
+                onLogin = {}
+            )
+        }
     }
 }
+
+@Preview(name = "Login empty - Light", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun LoginEmptyLightPreview() = AuthEntryPreview(false, true, AuthUiState())
+
+@Preview(name = "Login empty - Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun LoginEmptyDarkPreview() = AuthEntryPreview(true, true, AuthUiState())
+
+@Preview(name = "Login focused - Light", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun LoginFocusedLightPreview() = AuthEntryPreview(
+    false, true, AuthUiState(identifier = "alex@example.com", password = "Password1", passwordFocused = true)
+)
+
+@Preview(name = "Login focused - Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun LoginFocusedDarkPreview() = AuthEntryPreview(
+    true, true, AuthUiState(identifier = "alex@example.com", password = "Password1", passwordFocused = true)
+)
+
+@Preview(name = "Login wrong credentials - Light", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun LoginWrongCredentialsLightPreview() = AuthEntryPreview(
+    false, true,
+    AuthUiState(identifier = "alex@example.com", password = "Password1", error = "Incorrect email, username, or password")
+)
+
+@Preview(name = "Login wrong credentials - Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun LoginWrongCredentialsDarkPreview() = AuthEntryPreview(
+    true, true,
+    AuthUiState(identifier = "alex@example.com", password = "Password1", error = "Incorrect email, username, or password")
+)
+
+@Preview(name = "Login rate limited - Light", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun LoginRateLimitedLightPreview() = AuthEntryPreview(
+    false, true, AuthUiState(identifier = "alex@example.com", password = "Password1", loginRetrySeconds = 42)
+)
+
+@Preview(name = "Login rate limited - Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun LoginRateLimitedDarkPreview() = AuthEntryPreview(
+    true, true, AuthUiState(identifier = "alex@example.com", password = "Password1", loginRetrySeconds = 42)
+)
+
+@Preview(name = "Login session expired - Light", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun LoginSessionExpiredLightPreview() = AuthEntryPreview(
+    false, true, AuthUiState(), banner = "Please sign in again"
+)
+
+@Preview(name = "Login session expired - Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun LoginSessionExpiredDarkPreview() = AuthEntryPreview(
+    true, true, AuthUiState(), banner = "Please sign in again"
+)
+
+@Preview(name = "Create account empty - Light", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateAccountEmptyLightPreview() = AuthEntryPreview(false, false, AuthUiState())
+
+@Preview(name = "Create account empty - Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateAccountEmptyDarkPreview() = AuthEntryPreview(true, false, AuthUiState())
+
+@Preview(name = "Create account weak password - Light", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateAccountWeakLightPreview() = AuthEntryPreview(
+    false, false, AuthUiState(email = "alex@example.com", password = "abc")
+)
+
+@Preview(name = "Create account weak password - Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateAccountWeakDarkPreview() = AuthEntryPreview(
+    true, false, AuthUiState(email = "alex@example.com", password = "abc")
+)
+
+@Preview(name = "Create account okay password - Light", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateAccountOkayLightPreview() = AuthEntryPreview(
+    false, false, AuthUiState(email = "alex@example.com", password = "Password1")
+)
+
+@Preview(name = "Create account okay password - Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateAccountOkayDarkPreview() = AuthEntryPreview(
+    true, false, AuthUiState(email = "alex@example.com", password = "Password1")
+)
+
+@Preview(name = "Create account strong password - Light", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateAccountStrongLightPreview() = AuthEntryPreview(
+    false, false, AuthUiState(email = "alex@example.com", password = "StrongerPass123!")
+)
+
+@Preview(name = "Create account strong password - Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateAccountStrongDarkPreview() = AuthEntryPreview(
+    true, false, AuthUiState(email = "alex@example.com", password = "StrongerPass123!")
+)
+
+@Preview(name = "Create account email taken - Light", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateAccountEmailTakenLightPreview() = AuthEntryPreview(
+    false, false, AuthUiState(email = "alex@example.com", emailError = "An account already uses this email")
+)
+
+@Preview(name = "Create account email taken - Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateAccountEmailTakenDarkPreview() = AuthEntryPreview(
+    true, false, AuthUiState(email = "alex@example.com", emailError = "An account already uses this email")
+)
+
+@Preview(name = "Create account loading - Light", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateAccountLoadingLightPreview() = AuthEntryPreview(
+    false, false, AuthUiState(email = "alex@example.com", password = "StrongerPass123!", loading = true)
+)
+
+@Preview(name = "Create account loading - Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateAccountLoadingDarkPreview() = AuthEntryPreview(
+    true, false, AuthUiState(email = "alex@example.com", password = "StrongerPass123!", loading = true)
+)
+
+@Preview(name = "Login loading - Light", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun LoginLoadingLightPreview() = AuthEntryPreview(
+    false, true, AuthUiState(identifier = "alex@example.com", password = "Password1", loading = true)
+)
+
+@Preview(name = "Login loading - Dark", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun LoginLoadingDarkPreview() = AuthEntryPreview(
+    true, true, AuthUiState(identifier = "alex@example.com", password = "Password1", loading = true)
+)
+
+@Composable
+private fun LoginKeyboardPreview(dark: Boolean) {
+    PingletTheme(darkTheme = dark) {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                LoginScreen(
+                    state = AuthUiState(
+                        identifier = "alex@example.com",
+                        password = "Password1",
+                        passwordFocused = true
+                    ),
+                    banner = null,
+                    onIdentifierChange = {},
+                    onPasswordChange = {},
+                    onPasswordFocus = {},
+                    onTogglePassword = {},
+                    onLogin = {},
+                    onForgotPassword = {},
+                    onCreateAccount = {}
+                )
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .height(260.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Keyboard open",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall
+                )
+                KeyboardPreviewRow(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"))
+                KeyboardPreviewRow(listOf("q", "w", "e", "r", "t", "y", "u", "i", "o", "p"))
+                KeyboardPreviewRow(listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"))
+                KeyboardPreviewRow(listOf("⇧", "z", "x", "c", "v", "b", "n", "m", "⌫"))
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeyboardPreviewRow(keys: List<String>) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        keys.forEach { key ->
+            Box(
+                modifier = Modifier.weight(1f).height(36.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(key, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Preview(name = "Keyboard open - small phone - Light", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun KeyboardOpenSmallPhoneLightPreview() = LoginKeyboardPreview(dark = false)
+
+@Preview(name = "Keyboard open - small phone - Dark", showBackground = true, widthDp = 360, heightDp = 640)
+@Composable
+private fun KeyboardOpenSmallPhoneDarkPreview() = LoginKeyboardPreview(dark = true)
 
 @Composable
 fun ForgotPasswordScreen(
