@@ -37,7 +37,7 @@ import live.pinglet.app.ui.model.Note
 import live.pinglet.app.ui.model.NoteAction
 
 @Composable
-fun PingletApp(modifier: Modifier = Modifier) {
+fun PingletApp(modifier: Modifier = Modifier, pendingInvite: String? = null) {
     var selectedTab by rememberSaveable { mutableStateOf(PingletTab.Pings) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var showQrCode by rememberSaveable { mutableStateOf(false) }
@@ -45,6 +45,9 @@ fun PingletApp(modifier: Modifier = Modifier) {
     var selectedNote by remember { mutableStateOf<Note?>(null) }
     var selectedChat by rememberSaveable { mutableStateOf<String?>(null) }
     val notes = remember { mutableStateListOf<Note>() }
+    androidx.compose.runtime.LaunchedEffect(pendingInvite) {
+        if (pendingInvite != null) selectedChat = pendingInvite
+    }
 
     Surface(
         modifier = modifier.fillMaxSize(),

@@ -16,28 +16,30 @@ private val LightColorScheme = lightColorScheme(
     onSecondary = Color.White,
     background = PingletLightBackground,
     onBackground = PingletLightText,
-    surface = PingletLightBackground,
+    surface = Color(0xFFF0E6FA),
     onSurface = PingletLightText,
     surfaceVariant = Color(0xFFF0E6FA),
     onSurfaceVariant = PingletLightMuted,
-    outline = Color(0xFF8A7899)
+    outline = Color(0xFF8A7899),
+    error = Color(0xFFD6264A)
 )
 
 private val DarkColorScheme = darkColorScheme(
     // The lighter violet keeps the selected tab above 4.5:1 on the dark glass.
-    primary = PingletVioletLight,
-    onPrimary = Color(0xFF2B0A45),
+    primary = PingletViolet,
+    onPrimary = Color.White,
     primaryContainer = Color(0xFF3D1B5C),
     onPrimaryContainer = Color(0xFFF0D9FF),
-    secondary = PingletVioletLight,
-    onSecondary = Color(0xFF2B0A45),
+    secondary = Color(0xFFFFD84D),
+    onSecondary = Color(0xFF1B1030),
     background = PingletDarkBackground,
     onBackground = PingletDarkText,
     surface = PingletDarkSurface,
     onSurface = PingletDarkText,
-    surfaceVariant = Color(0xFF242426),
+    surfaceVariant = Color(0xFF2A1B42),
     onSurfaceVariant = PingletDarkMuted,
-    outline = Color(0xFF6E6E73)
+    outline = Color(0xFF9B83B6),
+    error = Color(0xFFFF5C7A)
 )
 
 @Composable

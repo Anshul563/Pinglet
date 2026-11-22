@@ -57,7 +57,8 @@ enum class PingState {
     Happy,
     Typing,
     Sleeping,
-    Wave
+    Wave,
+    Shy
 }
 
 private val PingBody = Color(0xFFA828F5)
@@ -342,7 +343,8 @@ fun PingMascot(
             drawBelly(bellyBrush)
             drawCheeks(cheekBrush)
             drawEyes(
-                closure = max(eyeClosure.value, blink.value),
+                closure = if (currentState == PingState.Shy) 1f
+                    else max(eyeClosure.value, blink.value),
                 gazeX = gazeX.value,
                 gazeY = gazeY.value,
                 sleeping = currentState == PingState.Sleeping,
@@ -358,10 +360,26 @@ fun PingMascot(
             when (currentState) {
                 PingState.Typing -> drawTypingDots(phaseValue, side)
                 PingState.Sleeping -> drawSleepZs(phaseValue, zPaint, side)
+                PingState.Shy -> drawShyHands(side)
                 else -> Unit
             }
         }
     }
+}
+
+private fun DrawScope.drawShyHands(side: Float) {
+    val handRadius = side * 0.095f
+    val centerY = size.height * 0.46f
+    drawCircle(
+        color = PingBelly,
+        radius = handRadius,
+        center = Offset(size.width * 0.39f, centerY)
+    )
+    drawCircle(
+        color = PingBelly,
+        radius = handRadius,
+        center = Offset(size.width * 0.61f, centerY)
+    )
 }
 
 private fun readSystemAnimationsEnabled(context: android.content.Context): Boolean =

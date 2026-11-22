@@ -1,0 +1,145 @@
+package live.pinglet.app.auth
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.first
+
+sealed interface SessionState {
+    data object Loading : SessionState
+    data class Unauthenticated(val isFirstLaunch: Boolean, val banner: String? = null) : SessionState
+    data class NeedsEmailVerification(val email: String) : SessionState
+    data object NeedsUsername : SessionState
+    data object NeedsProfile : SessionState
+    data object NeedsNotificationPrompt : SessionState
+    data object Authenticated : SessionState
+}
+
+data class LaunchSnapshot(
+    val hasSession: Boolean,
+    val isFirstLaunch: Boolean,
+    val refreshRejected: Boolean = false,
+    val offline: Boolean = false,
+    val cachedProfile: SessionProfile? = null,
+    val pendingEmail: String? = null
+)
+
+object LaunchDecision {
+    fun decide(snapshot: LaunchSnapshot): SessionState {
+        if (!snapshot.hasSession) {
+            return SessionState.Unauthenticated(
+                isFirstLaunch = snapshot.isFirstLaunch,
+                banner = if (snapshot.refreshRejected) "Please sign in again" else null
+            )
+        }
+        if (snapshot.offline) return SessionState.Authenticated
+        snapshot.pendingEmail?.let { return SessionState.NeedsEmailVerification(it) }
+        val profile = snapshot.cachedProfile ?: SessionProfile()
+        return when {
+            !profile.emailVerified -> SessionState.NeedsEmailVerification(snapshot.pendingEmail.orEmpty())
+            profile.username.isNullOrBlank() -> SessionState.NeedsUsername
+            profile.displayName.isNullOrBlank() -> SessionState.NeedsProfile
+            !profile.notificationPromptComplete -> SessionState.NeedsNotificationPrompt
+            else -> SessionState.Authenticated
+        }
+    }
+}
+
+private val Context.sessionDataStore by preferencesDataStore(name = "session_progress")
+
+class SessionManager(
+    private val context: Context,
+    private val tokenStore: TokenStore,
+    private val repository: AuthRepository
+) {
+    suspend fun checkSession(): SessionState {
+        val prefs = context.sessionDataStore.data.first()
+        val firstLaunch = prefs[booleanPreferencesKey("first_launch")] ?: true
+        val pendingEmail = prefs[stringPreferencesKey("pending_email")]
+        val tokens = tokenStore.read()
+        if (tokens == null) {
+            context.sessionDataStore.edit { it[booleanPreferencesKey("first_launch")] = false }
+            return LaunchDecision.decide(
+                LaunchSnapshot(hasSession = false, isFirstLaunch = firstLaunch, pendingEmail = pendingEmail)
+            )
+        }
+        return when (val refreshed = repository.refreshSession(tokens.refreshToken)) {
+            is AuthResult.Success -> {
+                val cached = prefs.toCachedProfile()
+                LaunchDecision.decide(
+                    LaunchSnapshot(
+                        true,
+                        false,
+                        cachedProfile = refreshed.value.copy(
+                            emailVerified = cached.emailVerified,
+                            username = cached.username,
+                            displayName = cached.displayName,
+                            notificationPromptComplete = cached.notificationPromptComplete
+                        ),
+                        pendingEmail = pendingEmail
+                    )
+                )
+            }
+            is AuthResult.Failure -> when (refreshed.error) {
+                AuthError.Network -> LaunchDecision.decide(
+                    LaunchSnapshot(true, false, offline = true, cachedProfile = prefs.toCachedProfile())
+                )
+                else -> {
+                    if (refreshed.error == AuthError.InvalidCredentials) tokenStore.clear()
+                    LaunchDecision.decide(
+                        LaunchSnapshot(false, false, refreshRejected = true)
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun saveTokens(tokens: AuthTokens) = tokenStore.save(tokens)
+
+    suspend fun savePendingEmail(email: String?) {
+        context.sessionDataStore.edit {
+            if (email == null) it.remove(stringPreferencesKey("pending_email"))
+            else it[stringPreferencesKey("pending_email")] = email
+        }
+    }
+
+    suspend fun saveProgress(profile: SessionProfile) {
+        context.sessionDataStore.edit {
+            it[booleanPreferencesKey("email_verified")] = profile.emailVerified
+            profile.username?.let { value -> it[stringPreferencesKey("username")] = value }
+            profile.displayName?.let { value -> it[stringPreferencesKey("display_name")] = value }
+            it[booleanPreferencesKey("notification_complete")] = profile.notificationPromptComplete
+        }
+    }
+
+    suspend fun savePendingInvite(username: String?) {
+        context.sessionDataStore.edit {
+            if (username == null) it.remove(stringPreferencesKey("pending_invite"))
+            else it[stringPreferencesKey("pending_invite")] = username
+        }
+    }
+
+    suspend fun consumePendingInvite(): String? {
+        var username: String? = null
+        context.sessionDataStore.edit {
+            username = it[stringPreferencesKey("pending_invite")]
+            it.remove(stringPreferencesKey("pending_invite"))
+        }
+        return username
+    }
+
+    suspend fun signOut() {
+        tokenStore.clear()
+        repository.signOut()
+    }
+
+    private fun androidx.datastore.preferences.core.Preferences.toCachedProfile() =
+        SessionProfile(
+            emailVerified = this[booleanPreferencesKey("email_verified")] ?: false,
+            username = this[stringPreferencesKey("username")],
+            displayName = this[stringPreferencesKey("display_name")],
+            notificationPromptComplete = this[booleanPreferencesKey("notification_complete")] ?: false
+        )
+}
