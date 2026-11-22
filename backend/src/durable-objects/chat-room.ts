@@ -1,0 +1,356 @@
+import { DurableObject } from "cloudflare:workers";
+
+type ChatRoomMessage = {
+  id: string;
+  senderId: string;
+  clientMessageId: string;
+  text: string;
+  createdAt: number;
+};
+
+type StoredMessage = {
+  id: string;
+  sender_id: string;
+  client_message_id: string;
+  body: string;
+  created_at: number;
+};
+
+type ChatSocketAttachment = {
+  userId: string;
+};
+
+type MessagePageRequest = {
+  limit: number;
+  cursor?: string;
+};
+
+type ChatRoomEnvironment = Record<string, never>;
+
+export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
+  constructor(ctx: DurableObjectState, env: ChatRoomEnvironment) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS messages (
+          id TEXT PRIMARY KEY NOT NULL,
+          sender_id TEXT NOT NULL,
+          client_message_id TEXT NOT NULL,
+          body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 4000),
+          created_at INTEGER NOT NULL,
+          UNIQUE (sender_id, client_message_id)
+        )
+      `);
+      ctx.storage.sql.exec(
+        "CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(created_at DESC, id DESC)"
+      );
+    });
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const userId = request.headers.get("X-Chat-User");
+    const upgrade = request.headers.get("Upgrade")?.toLowerCase();
+    if (!userId || upgrade !== "websocket") {
+      return new Response("WebSocket upgrade required", { status: 426 });
+    }
+
+    const connectedSockets = this.ctx.getWebSockets();
+    const onlineUserIds = [
+      ...new Set(
+        connectedSockets
+          .map(getSocketUserId)
+          .filter((connectedUserId): connectedUserId is string =>
+            Boolean(connectedUserId && connectedUserId !== userId)
+          )
+      )
+    ];
+    const userWasOnline = connectedSockets.some(
+      (socket) => getSocketUserId(socket) === userId
+    );
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ userId } satisfies ChatSocketAttachment);
+
+    sendEvent(server, { type: "presence", onlineUserIds }, "presence");
+    if (!userWasOnline) {
+      for (const connectedSocket of connectedSockets) {
+        sendEvent(
+          connectedSocket,
+          { type: "presence", userId, status: "online" },
+          "presence"
+        );
+      }
+    }
+
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  getMessages({ limit, cursor }: MessagePageRequest): {
+    messages: ChatRoomMessage[];
+    nextCursor: string | null;
+  } {
+    const cursorParts = cursor?.split(":");
+    const beforeCreatedAt = cursorParts ? Number(cursorParts[0]) : null;
+    const beforeId = cursorParts?.slice(1).join(":") || null;
+
+    if (
+      cursorParts &&
+      (!Number.isSafeInteger(beforeCreatedAt) ||
+        beforeCreatedAt === null ||
+        !beforeId ||
+        beforeId.length > 64)
+    ) {
+      throw new Error("Invalid message cursor");
+    }
+
+    const rows = cursorParts
+      ? this.ctx.storage.sql
+          .exec<StoredMessage>(
+            `SELECT id, sender_id, client_message_id, body, created_at
+             FROM messages
+             WHERE created_at < ? OR (created_at = ? AND id < ?)
+             ORDER BY created_at DESC, id DESC
+             LIMIT ?`,
+            beforeCreatedAt,
+            beforeCreatedAt,
+            beforeId,
+            limit
+          )
+          .toArray()
+      : this.ctx.storage.sql
+          .exec<StoredMessage>(
+            `SELECT id, sender_id, client_message_id, body, created_at
+             FROM messages
+             ORDER BY created_at DESC, id DESC
+             LIMIT ?`,
+            limit
+          )
+          .toArray();
+
+    const messages = rows.reverse().map(toPublicMessage);
+    const oldest = messages[0];
+
+    return {
+      messages,
+      nextCursor:
+        rows.length === limit && oldest
+          ? `${oldest.createdAt}:${oldest.id}`
+          : null
+    };
+  }
+
+  async webSocketMessage(
+    socket: WebSocket,
+    data: string | ArrayBuffer
+  ): Promise<void> {
+    const userId = getSocketUserId(socket);
+    if (!userId) {
+      socket.close(1008, "Invalid socket session");
+      return;
+    }
+
+    const raw = typeof data === "string" ? data : new TextDecoder().decode(data);
+    if (raw.length > 8192) {
+      sendError(socket, "message_too_large", "Message payload is too large");
+      return;
+    }
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(raw);
+    } catch {
+      sendError(socket, "invalid_json", "Send a valid JSON message");
+      return;
+    }
+
+    if (!isChatMessage(payload)) {
+      if (isTypingEvent(payload)) {
+        for (const connectedSocket of this.ctx.getWebSockets()) {
+          if (getSocketUserId(connectedSocket) !== userId) {
+            sendEvent(
+              connectedSocket,
+              { type: "typing", userId, isTyping: payload.isTyping },
+              "typing update"
+            );
+          }
+        }
+        return;
+      }
+
+      sendError(
+        socket,
+        "invalid_message",
+        "Send a message with clientMessageId and text, or a typing event with isTyping"
+      );
+      return;
+    }
+
+    const duplicate = this.ctx.storage.sql
+      .exec<StoredMessage>(
+        `SELECT id, sender_id, client_message_id, body, created_at
+         FROM messages WHERE sender_id = ? AND client_message_id = ? LIMIT 1`,
+        userId,
+        payload.clientMessageId
+      )
+      .toArray()[0];
+
+    if (duplicate) {
+      sendMessage(socket, toPublicMessage(duplicate), true);
+      return;
+    }
+
+    const stored: StoredMessage = {
+      id: crypto.randomUUID(),
+      sender_id: userId,
+      client_message_id: payload.clientMessageId,
+      body: payload.text,
+      created_at: Date.now()
+    };
+    this.ctx.storage.sql.exec(
+      `INSERT INTO messages (id, sender_id, client_message_id, body, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+      stored.id,
+      stored.sender_id,
+      stored.client_message_id,
+      stored.body,
+      stored.created_at
+    );
+
+    const message = toPublicMessage(stored);
+    for (const connectedSocket of this.ctx.getWebSockets()) {
+      sendMessage(connectedSocket, message);
+    }
+  }
+
+  async webSocketClose(
+    socket: WebSocket,
+    code: number,
+    reason: string,
+    wasClean: boolean
+  ): Promise<void> {
+    console.info("Chat socket closed", { code, reason, wasClean });
+    const userId = getSocketUserId(socket);
+    const connectedSockets = this.ctx.getWebSockets();
+    if (
+      userId &&
+      !connectedSockets.some(
+        (connectedSocket) =>
+          connectedSocket !== socket &&
+          getSocketUserId(connectedSocket) === userId
+      )
+    ) {
+      for (const connectedSocket of connectedSockets) {
+        if (getSocketUserId(connectedSocket) !== userId) {
+          sendEvent(
+            connectedSocket,
+            { type: "presence", userId, status: "offline" },
+            "presence"
+          );
+          sendEvent(
+            connectedSocket,
+            { type: "typing", userId, isTyping: false },
+            "typing update"
+          );
+        }
+      }
+    }
+
+    try {
+      if (
+        code >= 1000 &&
+        code < 5000 &&
+        ![1004, 1005, 1006, 1015].includes(code)
+      ) {
+        socket.close(code, reason);
+      } else {
+        socket.close();
+      }
+    } catch (error) {
+      console.warn("Could not complete the chat socket close handshake", error);
+    }
+  }
+
+  async webSocketError(socket: WebSocket, error: unknown): Promise<void> {
+    console.error("Chat socket error", error);
+    socket.close(1011, "WebSocket error");
+  }
+}
+
+function isChatMessage(
+  value: unknown
+): value is { type: "message"; clientMessageId: string; text: string } {
+  if (typeof value !== "object" || value === null) return false;
+  const message = value as Record<string, unknown>;
+  return (
+    message.type === "message" &&
+    typeof message.clientMessageId === "string" &&
+    message.clientMessageId.length > 0 &&
+    message.clientMessageId.length <= 64 &&
+    typeof message.text === "string" &&
+    message.text.trim().length > 0 &&
+    message.text.length <= 4000
+  );
+}
+
+function isTypingEvent(value: unknown): value is {
+  type: "typing";
+  isTyping: boolean;
+} {
+  if (typeof value !== "object" || value === null) return false;
+  const event = value as Record<string, unknown>;
+  return event.type === "typing" && typeof event.isTyping === "boolean";
+}
+
+function getSocketUserId(socket: WebSocket): string | null {
+  const attachment = socket.deserializeAttachment() as
+    | ChatSocketAttachment
+    | null;
+  return attachment && typeof attachment.userId === "string"
+    ? attachment.userId
+    : null;
+}
+
+function toPublicMessage(row: StoredMessage): ChatRoomMessage {
+  return {
+    id: row.id,
+    senderId: row.sender_id,
+    clientMessageId: row.client_message_id,
+    text: row.body,
+    createdAt: row.created_at
+  };
+}
+
+function sendMessage(
+  socket: WebSocket,
+  message: ChatRoomMessage,
+  duplicate = false
+): void {
+  sendEvent(
+    socket,
+    {
+      type: "message",
+      message,
+      ...(duplicate && { duplicate: true })
+    },
+    "chat message"
+  );
+}
+
+function sendError(socket: WebSocket, code: string, message: string): void {
+  sendEvent(socket, { type: "error", code, message }, "chat error");
+}
+
+function sendEvent(
+  socket: WebSocket,
+  event: Record<string, unknown>,
+  eventName: string
+): void {
+  try {
+    socket.send(JSON.stringify(event));
+  } catch (error) {
+    console.warn(`Could not deliver ${eventName} to a socket`, error);
+    socket.close(1011, "Message delivery failed");
+  }
+}

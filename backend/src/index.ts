@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { createDb } from "./db";
 import { authRoutes } from "./routes/auth";
+import { chatRoutes } from "./routes/chats";
 import { usernameRoutes } from "./routes/usernames";
 import type { AppEnv } from "./types";
 import { ApiResponse } from "./utils/api-response";
@@ -18,6 +19,7 @@ app.get("/message", (c) => {
 
 app.route("/api/usernames", usernameRoutes);
 app.route("/api/auth", authRoutes);
+app.route("/api/chats", chatRoutes);
 
 app.notFound((c) => ApiResponse.notFound(c, "Route not found"));
 
@@ -27,3 +29,4 @@ app.onError((error, c) => {
 });
 
 export default app;
+export { ChatRoom } from "./durable-objects/chat-room";

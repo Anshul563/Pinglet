@@ -61,6 +61,22 @@ export const friendshipsTable = sqliteTable("friendships", {
   index("idx_friendships_friend").on(table.friend_id)
 ]);
 
+export const chatConversationsTable = sqliteTable("chat_conversations", {
+  id: text().primaryKey(),
+  direct_key: text().notNull().unique(),
+  created_by: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  created_at: int().notNull()
+});
+
+export const chatParticipantsTable = sqliteTable("chat_participants", {
+  conversation_id: text().notNull().references(() => chatConversationsTable.id, { onDelete: "cascade" }),
+  user_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  joined_at: int().notNull()
+}, (table) => [
+  primaryKey({ columns: [table.conversation_id, table.user_id] }),
+  index("idx_chat_participants_user").on(table.user_id, table.conversation_id)
+]);
+
 export const blocksTable = sqliteTable("blocks", {
   blocker_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
   blocked_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),

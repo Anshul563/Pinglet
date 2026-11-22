@@ -20,6 +20,20 @@
 			"database_id": "8e5add54-26bf-4a79-b54c-f68ac4b850a3"
 		}
 	],
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "CHAT_ROOMS",
+				"class_name": "ChatRoom"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1-chat-room",
+			"new_sqlite_classes": ["ChatRoom"]
+		}
+	],
 	"observability": {
 		"enabled": true
 	},

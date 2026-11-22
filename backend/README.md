@@ -117,3 +117,49 @@ deploying. Use a random value of at least 32 characters and configure it with
 
 Apply the checked-in Drizzle migrations to the target D1 database before using
 these APIs.
+
+## Real-time chat API
+
+Chat endpoints require `Authorization: Bearer <access-token>`. Apply the
+checked-in chat D1 migration before using the endpoints. Direct chats are created
+by username; blocked users cannot start, list, read, or connect to a chat.
+Starting a chat with a private account requires a mutual friendship.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/api/chats` | List the caller's direct chats |
+| `POST` | `/api/chats/direct` | Find or create a direct chat |
+| `GET` | `/api/chats/:conversationId/messages?limit=50&before=...` | Read message history |
+| `GET` | `/api/chats/:conversationId/ws` | Upgrade to a real-time WebSocket |
+
+`POST /api/chats/direct` accepts `{ "username": "alice" }` and returns the
+conversation ID and participant. History pages contain up to 100 messages,
+ordered oldest-to-newest. Pass the returned `nextCursor` as the `before`
+query parameter to read an older page.
+
+Connect to `/api/chats/:conversationId/ws` with the access token in the
+`Authorization` header. Send each message as JSON with a unique, client-
+generated ID so retries are idempotent:
+
+```json
+{
+  "type": "message",
+  "clientMessageId": "client-generated-id",
+  "text": "Hey!"
+}
+```
+
+The server broadcasts `{ "type": "message", "message": { ... } }` to every
+connected participant. Message text is limited to 4,000 characters. Clients
+can send `{ "type": "typing", "isTyping": true }` (or `false`) for ephemeral
+typing updates. On connection, the server sends
+`{ "type": "presence", "onlineUserIds": ["..."] }`; other clients receive
+`{ "type": "presence", "userId": "...", "status": "online" }` and the
+corresponding `"offline"` event when the user's last connection closes. A
+typing event is also cleared when the sender goes offline. Invalid payloads
+receive `{ "type": "error", "code": "...", "message": "..." }`.
+
+A Durable Object with SQLite-backed message history is assigned to each
+conversation; hibernatable WebSockets keep inactive rooms inexpensive. Deploy
+the D1 migration and Worker Durable Object migration together before enabling
+this API in production.
