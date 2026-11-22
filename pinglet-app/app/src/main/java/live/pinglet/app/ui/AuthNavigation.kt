@@ -3,6 +3,7 @@ package live.pinglet.app.ui
 import android.Manifest
 import android.net.Uri
 import android.os.Build
+import java.io.IOException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
@@ -27,10 +29,12 @@ import androidx.navigation.NavOptionsBuilder
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Scaffold
 import kotlinx.serialization.Serializable
+import kotlinx.coroutines.launch
 import live.pinglet.app.auth.AuthEvent
 import live.pinglet.app.auth.AuthRoute
 import live.pinglet.app.auth.AuthViewModel
@@ -49,12 +53,12 @@ import live.pinglet.app.ui.screens.NotificationsScreen
 import live.pinglet.app.ui.screens.ProfileSetupScreen
 import live.pinglet.app.ui.screens.ResetCodeScreen
 import live.pinglet.app.ui.screens.VerifyEmailScreen
-import live.pinglet.app.ui.screens.WelcomeScreen
+import live.pinglet.app.ui.screens.OnboardingScreen
 
 @Serializable private data object RootRoute
 @Serializable private data object AuthGraph
 @Serializable private data object MainGraph
-@Serializable private data object WelcomeRoute
+@Serializable private data object OnboardingRoute
 @Serializable private data object CreateAccountRoute
 @Serializable private data object VerifyEmailRoute
 @Serializable private data object ChooseUsernameRoute
@@ -98,6 +102,33 @@ fun AuthNavigation(
     val state by viewModel.state.collectAsState()
     val navController = rememberNavController()
     val snackbarHost = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val onSlideLogin: () -> Unit = {
+        scope.launch {
+            try {
+                dependencies.sessionManager.markOnboardingSeen()
+                navController.navigateAuth(AuthRoute.Login) {
+                    popUpTo<OnboardingRoute> { inclusive = true }
+                    launchSingleTop = true
+                }
+            } catch (_: IOException) {
+                snackbarHost.showSnackbar("Could not save your onboarding choice. Please try again.")
+            }
+        }
+    }
+    val onSlideGetStarted: () -> Unit = {
+        scope.launch {
+            try {
+                dependencies.sessionManager.markOnboardingSeen()
+                navController.navigateAuth(AuthRoute.CreateAccount) {
+                    popUpTo<OnboardingRoute> { inclusive = true }
+                    launchSingleTop = true
+                }
+            } catch (_: IOException) {
+                snackbarHost.showSnackbar("Could not save your onboarding choice. Please try again.")
+            }
+        }
+    }
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri -> viewModel.updateAvatar(uri?.toString()) }
@@ -123,7 +154,7 @@ fun AuthNavigation(
             NavHost(
                 navController = navController,
                 startDestination = RootRoute,
-                modifier = Modifier.padding(padding)
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding)
             ) {
                 composable<RootRoute> {
                     LaunchedEffect(launchUri) {
@@ -155,17 +186,17 @@ fun AuthNavigation(
                         SessionRuntime.ready = true
                     }
                 }
-                navigation<AuthGraph>(startDestination = WelcomeRoute) {
-                    composable<WelcomeRoute> {
-                        WelcomeScreen(
-                            onCreateAccount = { viewModel.navigate(AuthRoute.CreateAccount) },
-                            onLogin = { viewModel.navigate(AuthRoute.Login) }
+                navigation<AuthGraph>(startDestination = OnboardingRoute) {
+                    composable<OnboardingRoute> {
+                        OnboardingScreen(
+                            onGetStarted = onSlideGetStarted,
+                            onLogin = onSlideLogin
                         )
                     }
                     composable<CreateAccountRoute> {
                         CreateAccountScreen(
                             state = state,
-                            onBack = { viewModel.navigate(AuthRoute.Welcome) },
+                            onBack = { viewModel.navigate(AuthRoute.Login) },
                             onEmailChange = viewModel::updateEmail,
                             onPasswordChange = viewModel::updatePassword,
                             onPasswordFocus = viewModel::passwordFocused,
@@ -225,6 +256,7 @@ fun AuthNavigation(
                             banner = state.banner,
                             onIdentifierChange = viewModel::updateIdentifier,
                             onPasswordChange = viewModel::updatePassword,
+                            onPasswordFocus = viewModel::passwordFocused,
                             onTogglePassword = viewModel::togglePassword,
                             onLogin = viewModel::submitLogin,
                             onForgotPassword = { viewModel.navigate(AuthRoute.ForgotPassword) },
@@ -290,7 +322,7 @@ private fun NavHostController.navigateAuth(
     builder: NavOptionsBuilder.() -> Unit = {}
 ) {
     val destination = when (route) {
-        AuthRoute.Welcome -> WelcomeRoute
+        AuthRoute.Onboarding -> OnboardingRoute
         AuthRoute.CreateAccount -> CreateAccountRoute
         AuthRoute.VerifyEmail -> VerifyEmailRoute
         AuthRoute.ChooseUsername -> ChooseUsernameRoute
@@ -313,7 +345,8 @@ private fun NavHostController.navigateAuth(
 
 private fun SessionState.toAuthRoute(): AuthRoute = when (this) {
     SessionState.Loading -> AuthRoute.Login
-    is SessionState.Unauthenticated -> if (isFirstLaunch) AuthRoute.Welcome else AuthRoute.Login
+    SessionState.NeedsOnboarding -> AuthRoute.Onboarding
+    is SessionState.Unauthenticated -> AuthRoute.Login
     is SessionState.NeedsEmailVerification -> AuthRoute.VerifyEmail
     SessionState.NeedsUsername -> AuthRoute.ChooseUsername
     SessionState.NeedsProfile -> AuthRoute.ProfileSetup

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 
 sealed interface SessionState {
     data object Loading : SessionState
+    data object NeedsOnboarding : SessionState
     data class Unauthenticated(val isFirstLaunch: Boolean, val banner: String? = null) : SessionState
     data class NeedsEmailVerification(val email: String) : SessionState
     data object NeedsUsername : SessionState
@@ -23,12 +24,14 @@ data class LaunchSnapshot(
     val refreshRejected: Boolean = false,
     val offline: Boolean = false,
     val cachedProfile: SessionProfile? = null,
-    val pendingEmail: String? = null
+    val pendingEmail: String? = null,
+    val onboardingSeen: Boolean = false
 )
 
 object LaunchDecision {
     fun decide(snapshot: LaunchSnapshot): SessionState {
         if (!snapshot.hasSession) {
+            if (!snapshot.onboardingSeen && snapshot.isFirstLaunch) return SessionState.NeedsOnboarding
             return SessionState.Unauthenticated(
                 isFirstLaunch = snapshot.isFirstLaunch,
                 banner = if (snapshot.refreshRejected) "Please sign in again" else null
@@ -57,12 +60,17 @@ class SessionManager(
     suspend fun checkSession(): SessionState {
         val prefs = context.sessionDataStore.data.first()
         val firstLaunch = prefs[booleanPreferencesKey("first_launch")] ?: true
+        val onboardingSeen = prefs[booleanPreferencesKey("onboarding_seen")] ?: false
         val pendingEmail = prefs[stringPreferencesKey("pending_email")]
         val tokens = tokenStore.read()
         if (tokens == null) {
-            context.sessionDataStore.edit { it[booleanPreferencesKey("first_launch")] = false }
             return LaunchDecision.decide(
-                LaunchSnapshot(hasSession = false, isFirstLaunch = firstLaunch, pendingEmail = pendingEmail)
+                LaunchSnapshot(
+                    hasSession = false,
+                    isFirstLaunch = firstLaunch,
+                    pendingEmail = pendingEmail,
+                    onboardingSeen = onboardingSeen
+                )
             )
         }
         return when (val refreshed = repository.refreshSession(tokens.refreshToken)) {
@@ -89,7 +97,12 @@ class SessionManager(
                 else -> {
                     if (refreshed.error == AuthError.InvalidCredentials) tokenStore.clear()
                     LaunchDecision.decide(
-                        LaunchSnapshot(false, false, refreshRejected = true)
+                        LaunchSnapshot(
+                            hasSession = false,
+                            isFirstLaunch = firstLaunch,
+                            refreshRejected = true,
+                            onboardingSeen = onboardingSeen
+                        )
                     )
                 }
             }
@@ -97,6 +110,13 @@ class SessionManager(
     }
 
     suspend fun saveTokens(tokens: AuthTokens) = tokenStore.save(tokens)
+
+    suspend fun markOnboardingSeen() {
+        context.sessionDataStore.edit {
+            it[booleanPreferencesKey("onboarding_seen")] = true
+            it[booleanPreferencesKey("first_launch")] = false
+        }
+    }
 
     suspend fun savePendingEmail(email: String?) {
         context.sessionDataStore.edit {

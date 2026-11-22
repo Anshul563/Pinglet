@@ -63,4 +63,29 @@
     <string name="profile_edit">Edit profile</string>
     <string name="profile_settings">Settings</string>
     <string name="profile_logout">Log out</string>
+
+<!-- First-launch onboarding -->
+<string name="intro_chat_title">Chat that feels alive</string>
+<string name="intro_chat_subtitle">Meet Ping, your little chat buddy. It bounces, blinks, and reacts when friends message you.</string>
+<string name="intro_notes_title">Notes, shared</string>
+<string name="intro_notes_subtitle">Write plans, lists, and ideas, then share them with friends in one tap.</string>
+<string name="intro_friends_title">Stay close to your people</string>
+<string name="intro_friends_subtitle">Friends, quick pings, and shared notes in one cozy place.</string>
+<string name="intro_get_started">Get Started</string>
+<string name="intro_next">Next</string>
+<string name="intro_existing_account">Already have an account?</string>
+<string name="intro_log_in">Log in</string>
+<string name="intro_back">Back to previous page</string>
+<string name="intro_page_progress">Page %1$d of %2$d</string>
+<string name="intro_action_accessibility">%1$s, page %2$d of %3$d</string>
+<string name="intro_chat_illustration_description">Ping waving with friends around</string>
+<string name="intro_notes_illustration_description">Ping peeking from behind shared notes</string>
+<string name="intro_friends_illustration_description">Three colorful friends sharing pings and notes</string>
+<string name="intro_chat_bubble_hey">hey!</string>
+<string name="intro_chat_bubble_meet">see you at 6</string>
+<string name="intro_chat_pill">Small pings, big conversations</string>
+<string name="auth_join_pinglet">Join Pinglet</string>
+<string name="auth_login_title">Welcome back</string>
+<string name="auth_create_subtitle">Start your next conversation</string>
+
 </resources>

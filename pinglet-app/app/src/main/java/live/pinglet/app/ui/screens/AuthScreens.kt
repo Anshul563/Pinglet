@@ -5,17 +5,20 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -29,7 +32,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.autofill.ContentType
@@ -45,6 +50,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import live.pinglet.app.R
 import live.pinglet.app.auth.AuthUiState
 import live.pinglet.app.auth.PasswordStrength
@@ -57,6 +64,7 @@ import live.pinglet.app.ui.components.PingMascot
 import live.pinglet.app.ui.components.PingletTextField
 import live.pinglet.app.ui.components.PingState
 import live.pinglet.app.ui.components.PrimaryButton
+import live.pinglet.app.ui.theme.PingletTheme
 
 @Composable
 private fun AuthPage(
@@ -102,6 +110,54 @@ private fun AuthPage(
             )
         }
         Spacer(Modifier.height(28.dp))
+        content()
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+fun AuthScaffold(
+    title: String,
+    subtitle: String,
+    mascot: PingState,
+    onBack: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val dark = MaterialTheme.colorScheme.background.luminance() < .5f
+    val tint = if (dark) Color(0xFF2A1B42) else MaterialTheme.colorScheme.primary.copy(alpha = .12f)
+    val background = if (dark) Color(0xFF140B22) else MaterialTheme.colorScheme.background
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(tint, background)))
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .navigationBarsPadding()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (onBack != null) {
+            Box(Modifier.fillMaxWidth()) { AuthBackButton(onBack) }
+        } else {
+            Spacer(Modifier.height(8.dp))
+        }
+        PingMascot(state = mascot, size = 120.dp)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            title,
+            color = MaterialTheme.colorScheme.onBackground,
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            subtitle,
+            modifier = Modifier.padding(top = 8.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(24.dp))
         content()
         Spacer(Modifier.height(24.dp))
     }
@@ -168,41 +224,11 @@ private fun PasswordField(
 
 @Composable
 private fun InlineLink(text: String, onClick: () -> Unit) {
-    Text(
-        text = text,
-        modifier = Modifier
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
-            .defaultMinSize(minHeight = 48.dp)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-        color = MaterialTheme.colorScheme.primary,
-        style = MaterialTheme.typography.titleSmall
-    )
-}
-
-@Composable
-fun WelcomeScreen(onCreateAccount: () -> Unit, onLogin: () -> Unit) {
-    AuthPage(title = "pinglet", mascot = PingState.Wave) {
-        Text(
-            "Small pings, big conversations",
-            modifier = Modifier.padding(top = 8.dp, bottom = 32.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyLarge
-        )
-        PrimaryButton("Create account", onCreateAccount)
-        Spacer(Modifier.height(12.dp))
-        androidx.compose.material3.OutlinedButton(
-            onClick = onLogin,
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
-        ) { Text("Log in", style = MaterialTheme.typography.labelLarge) }
-        Text(
-            "By continuing, you agree to our Terms and Privacy Policy.",
-            modifier = Modifier.padding(top = 32.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center
-        )
+    androidx.compose.material3.TextButton(
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 48.dp)
+    ) {
+        Text(text, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
     }
 }
 
@@ -219,7 +245,16 @@ fun CreateAccountScreen(
 ) {
     val focusManager = LocalFocusManager.current
     val passwordFocusRequester = androidx.compose.runtime.remember { FocusRequester() }
-    AuthPage("Create account", "Start your next conversation", PingState.Shy.takeIf { state.passwordFocused } ?: PingState.Idle, onBack) {
+    AuthScaffold(
+        title = stringResource(R.string.auth_join_pinglet),
+        subtitle = stringResource(R.string.auth_create_subtitle),
+        mascot = when {
+            state.successMessage != null -> PingState.Happy
+            state.passwordFocused -> PingState.Shy
+            else -> PingState.Idle
+        },
+        onBack = onBack
+    ) {
         PingletTextField(
             value = state.email,
             onValueChange = onEmailChange,
@@ -438,13 +473,22 @@ fun LoginScreen(
     banner: String?,
     onIdentifierChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
+    onPasswordFocus: (Boolean) -> Unit,
     onTogglePassword: () -> Unit,
     onLogin: () -> Unit,
     onForgotPassword: () -> Unit,
     onCreateAccount: () -> Unit
 ) {
     val focusManager = LocalFocusManager.current
-    AuthPage("Welcome back", "Log in to your Pinglet account", PingState.Idle) {
+    AuthScaffold(
+        title = stringResource(R.string.auth_login_title),
+        subtitle = "Log in to your Pinglet account",
+        mascot = when {
+            state.successMessage != null -> PingState.Happy
+            state.passwordFocused -> PingState.Shy
+            else -> PingState.Idle
+        }
+    ) {
         if (banner != null) {
             Text(
                 banner,
@@ -453,6 +497,7 @@ fun LoginScreen(
                 style = MaterialTheme.typography.bodyMedium
             )
         }
+
         val passwordFocusRequester = androidx.compose.runtime.remember { FocusRequester() }
         PingletTextField(
             value = state.identifier,
@@ -473,6 +518,7 @@ fun LoginScreen(
             onVisibilityChange = onTogglePassword,
             error = null,
             modifier = Modifier.focusRequester(passwordFocusRequester),
+            onFocusChanged = onPasswordFocus,
             onImeAction = { focusManager.clearFocus(); onLogin() }
         )
         FieldError(state.error)
@@ -493,6 +539,41 @@ fun LoginScreen(
             Text("New here?", style = MaterialTheme.typography.bodyMedium)
             InlineLink("Create account", onCreateAccount)
         }
+    }
+}
+
+@Preview(name = "Create account - Pinglet scaffold", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun CreateAccountScaffoldPreview() {
+    PingletTheme {
+        CreateAccountScreen(
+            state = AuthUiState(),
+            onBack = {},
+            onEmailChange = {},
+            onPasswordChange = {},
+            onPasswordFocus = {},
+            onTogglePassword = {},
+            onSubmit = {},
+            onLogin = {}
+        )
+    }
+}
+
+@Preview(name = "Login - Pinglet scaffold", showBackground = true, widthDp = 393, heightDp = 852)
+@Composable
+private fun LoginScaffoldPreview() {
+    PingletTheme {
+        LoginScreen(
+            state = AuthUiState(),
+            banner = null,
+            onIdentifierChange = {},
+            onPasswordChange = {},
+            onPasswordFocus = {},
+            onTogglePassword = {},
+            onLogin = {},
+            onForgotPassword = {},
+            onCreateAccount = {}
+        )
     }
 }
 

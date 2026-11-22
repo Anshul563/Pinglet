@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class AuthRoute {
-    Welcome, CreateAccount, VerifyEmail, ChooseUsername, ProfileSetup, Notifications,
+    Onboarding, CreateAccount, VerifyEmail, ChooseUsername, ProfileSetup, Notifications,
     Login, ForgotPassword, ResetCode, NewPassword, Home
 }
 
@@ -245,7 +245,7 @@ class AuthViewModel(
                         notificationPromptComplete = true
                     )
                 )
-                mutableState.update { it.copy(error = null, banner = null) }
+                mutableState.update { it.copy(error = null, banner = null, successMessage = "You're back!") }
                 eventChannel.send(AuthEvent.Navigate(AuthRoute.Home))
             }
             is AuthResult.Failure -> showError(result.error, login = true)
