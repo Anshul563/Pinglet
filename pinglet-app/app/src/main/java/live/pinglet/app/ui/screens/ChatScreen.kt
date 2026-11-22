@@ -1,5 +1,16 @@
 package live.pinglet.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -43,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,6 +63,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -360,6 +374,23 @@ fun ChatScreen(
                 }
             }
 
+            AnimatedVisibility(
+                visible = isPeerTyping,
+                enter = fadeIn(tween(160)) + expandVertically(
+                    animationSpec = tween(200, easing = FastOutSlowInEasing)
+                ),
+                exit = fadeOut(tween(120)) + shrinkVertically(
+                    animationSpec = tween(160, easing = FastOutSlowInEasing)
+                )
+            ) {
+                TypingIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    contactName = conversation.participant.displayName
+                )
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -436,6 +467,7 @@ fun ChatScreen(
                             )
                         }
                     }
+
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
@@ -459,6 +491,7 @@ fun ChatScreen(
                     )
                 }
             }
+
         }
 
         PingMascot(
@@ -484,4 +517,89 @@ fun ChatScreen(
             size = mascotSize
         )
     }
+}
+
+@Composable
+private fun TypingIndicator(
+    contactName: String,
+    modifier: Modifier = Modifier
+) {
+    val dotColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val typingDescription = stringResource(R.string.chat_typing_indicator, contactName)
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(
+                    RoundedCornerShape(
+                        topStart = 20.dp,
+                        topEnd = 20.dp,
+                        bottomStart = 4.dp,
+                        bottomEnd = 20.dp
+                    )
+                )
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(horizontal = 12.dp, vertical = 13.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TypingDot(phase = 0, color = dotColor)
+            TypingDot(phase = 1, color = dotColor)
+            TypingDot(phase = 2, color = dotColor)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = typingDescription,
+            modifier = Modifier.semantics {
+                contentDescription = typingDescription
+            },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall
+        )
+    }
+}
+
+@Composable
+private fun TypingDot(phase: Int, color: Color) {
+    val transition = rememberInfiniteTransition(label = "typing dot $phase")
+    val bounce by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 4f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = 420,
+                delayMillis = phase * 120,
+                easing = FastOutSlowInEasing
+            ),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "typing dot bounce $phase"
+    )
+    val alpha by transition.animateFloat(
+        initialValue = 0.4f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = 420,
+                delayMillis = phase * 120,
+                easing = FastOutSlowInEasing
+            ),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "typing dot alpha $phase"
+    )
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 2.dp)
+            .size(6.dp)
+            .graphicsLayer {
+                translationY = -bounce * density
+                this.alpha = alpha
+            }
+            .clip(CircleShape)
+            .background(color)
+    )
 }

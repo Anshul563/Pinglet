@@ -59,6 +59,7 @@
     <string name="profile_title">Profile</string>
     <string name="navigate_back">Go back</string>
     <string name="chat_status">Pinglet chat</string>
+    <string name="chat_typing_indicator">%1$s is typing</string>
     <string name="chat_call">Call %1$s</string>
     <string name="chat_start_message">Start a conversation with %1$s</string>
     <string name="chat_message_hint">Message</string>
