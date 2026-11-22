@@ -22,26 +22,14 @@ export const envSchema = z.object({
  
   CRYPTO_SECRET: z.string().min(32),
  
-  SMTP_HOST: z.string(),
-  SMTP_PORT: z
-    .string()
-    .regex(/^\d+$/, "SMTP_PORT must be a number")
-    .transform(Number),
-  SMTP_USER: z.string(),
-  SMTP_PASS: z.string(),
+  
   EMAIL_FROM: z.email(),
  
   CLOUDINARY_CLOUD_NAME: z.string(),
   CLOUDINARY_API_KEY: z.string(),
   CLOUDINARY_API_SECRET: z.string(),
  
-  GOOGLE_CLIENT_ID: z.string(),
-  GOOGLE_CLIENT_SECRET: z.string(),
-  GOOGLE_REDIRECT_URI: z.url(),
- 
-  GITHUB_CLIENT_ID: z.string(),
-  GITHUB_CLIENT_SECRET: z.string(),
-  GITHUB_REDIRECT_URI: z.url()
+  RESEND_API_KEY: z.string().min(32),
 });
  
 export type Env = z.infer<typeof envSchema>;

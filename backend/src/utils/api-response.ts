@@ -66,4 +66,63 @@ export class ApiResponse<T = unknown> {
   ) {
     return ApiResponse.Success(c, message, data, STATUS_CODES.CREATED);
   }
+
+  static Error<E extends HonoEnv>(
+    c: Context<E>,
+    message: string,
+    statusCode: ContentfulStatusCode = STATUS_CODES.INTERNAL_SERVER_ERROR,
+    errors?: unknown
+  ): Response {
+    return new ApiResponse({
+      success: false,
+      message,
+      statusCode,
+      errors
+    }).send(c);
+  }
+
+  static badRequest<E extends HonoEnv>(
+    c: Context<E>,
+    message = "Bad request",
+    errors?: unknown
+  ) {
+    return ApiResponse.Error(c, message, STATUS_CODES.BAD_REQUEST, errors);
+  }
+
+  static unauthorized<E extends HonoEnv>(
+    c: Context<E>,
+    message = "Unauthorized",
+    errors?: unknown
+  ) {
+    return ApiResponse.Error(c, message, STATUS_CODES.UNAUTHORIZED, errors);
+  }
+
+  static notFound<E extends HonoEnv>(
+    c: Context<E>,
+    message = "Not found",
+    errors?: unknown
+  ) {
+    return ApiResponse.Error(c, message, STATUS_CODES.NOT_FOUND, errors);
+  }
+
+  static conflict<E extends HonoEnv>(
+    c: Context<E>,
+    message = "Conflict",
+    errors?: unknown
+  ) {
+    return ApiResponse.Error(c, message, STATUS_CODES.CONFLICT, errors);
+  }
+
+  static unprocessable<E extends HonoEnv>(
+    c: Context<E>,
+    message = "Unprocessable entity",
+    errors?: unknown
+  ) {
+    return ApiResponse.Error(
+      c,
+      message,
+      STATUS_CODES.UNPROCESSABLE_ENTITY,
+      errors
+    );
+  }
 }

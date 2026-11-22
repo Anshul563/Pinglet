@@ -15,9 +15,28 @@ export const usersTable = sqliteTable("users", {
   age: int().notNull(),
   email: text().notNull().unique(),
   password_hash: text().notNull(),
-  role: text().notNull().$default(() => "user")
+  role: text().notNull().$default(() => "user"),
+  privacy: text().notNull().default("public")
 }, (table) => [
-  check("users_role_check", sql`${table.role} IN ('user', 'admin')`)
+  check("users_role_check", sql`${table.role} IN ('user', 'admin')`),
+  check("users_privacy_check", sql`${table.privacy} IN ('public', 'private')`)
+]);
+
+export const usernamesTable = sqliteTable("usernames", {
+  username: text().primaryKey().notNull(),
+  user_id: text().notNull().unique().references(() => usersTable.id, { onDelete: "cascade" }),
+  created_at: int().notNull(),
+  updated_at: int().notNull(),
+  update_count: int().notNull().default(0)
+}, (table) => [
+  check("usernames_update_count_check", sql`${table.update_count} >= 0`),
+  // The API lowercases before writing; this keeps direct SQL honest so the
+  // case-sensitive primary key still means case-insensitive uniqueness.
+  check(
+    "usernames_format_check",
+    sql`${table.username} = lower(${table.username})
+      AND length(${table.username}) BETWEEN 3 AND 30`
+  )
 ]);
 
 export const profilesTable = sqliteTable("profiles", {
@@ -30,6 +49,16 @@ export const profilesTable = sqliteTable("profiles", {
   created_at: int().notNull()
 }, (table) => [
   check("profiles_status_check", sql`${table.status} IN ('free', 'busy', 'sleeping')`)
+]);
+
+export const friendshipsTable = sqliteTable("friendships", {
+  user_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  friend_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  created_at: int().notNull()
+}, (table) => [
+  primaryKey({ columns: [table.user_id, table.friend_id] }),
+  check("friendships_no_self_friend", sql`${table.user_id} <> ${table.friend_id}`),
+  index("idx_friendships_friend").on(table.friend_id)
 ]);
 
 export const blocksTable = sqliteTable("blocks", {
@@ -53,4 +82,137 @@ export const attachmentsTable = sqliteTable("attachments", {
   created_at: int().notNull()
 }, (table) => [
   index("idx_attachments_owner").on(table.owner_id)
+]);
+
+// Notes use note-level optimistic concurrency: version is the token the client
+// sends back. body is plain text for 'text' notes and JSON
+// {"items":[{id,text,checked}]} for 'checklist' notes.
+//
+// FTS5 (notes_fts), the friends-only/owner-only share triggers, the 10-image
+// cap, the unpin-on-revoke trigger and messages.note_id are raw-SQL concerns
+// in 0002_notes.sql. Drizzle models tables, checks and indexes here.
+export const notesTable = sqliteTable("notes", {
+  id: text().primaryKey().$defaultFn(() => crypto.randomUUID()),
+  owner_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  title: text(),
+  body: text().notNull().default(""),
+  created_at: int().notNull(),
+  updated_at: int().notNull(),
+  content_type: text().notNull().default("text"),
+  // Denormalised card text so the grid never loads full bodies.
+  preview: text().notNull().default(""),
+  color: text().notNull().default("default"),
+  version: int().notNull().default(1),
+  trashed_at: int(),
+  purge_after: int(),
+  // Plain text extracted from title + body; FTS5 indexes this, not raw JSON.
+  search_text: text().notNull().default(""),
+  last_edited_by: text().references(() => usersTable.id, { onDelete: "set null" })
+}, (table) => [
+  index("idx_notes_owner_updated").on(table.owner_id, table.updated_at),
+  index("idx_notes_purge").on(table.purge_after)
+    .where(sql`${table.purge_after} IS NOT NULL`),
+  check(
+    "notes_content_type_check",
+    sql`${table.content_type} IN ('text', 'checklist')`
+  ),
+  check(
+    "notes_color_check",
+    sql`${table.color} IN ('default', 'yellow', 'green', 'blue', 'pink', 'purple')`
+  ),
+  check("notes_version_check", sql`${table.version} >= 1`),
+  check("notes_preview_len_check", sql`length(${table.preview}) <= 500`),
+  check(
+    "notes_checklist_shape_check",
+    sql`${table.content_type} <> 'checklist' OR (
+      json_valid(${table.body}) = 1
+      AND COALESCE(json_type(${table.body}, '$.items'), '') = 'array'
+    )`
+  ),
+  check(
+    "notes_trash_pair_check",
+    sql`(
+      (${table.trashed_at} IS NULL) = (${table.purge_after} IS NULL)
+      AND (${table.purge_after} IS NULL OR ${table.purge_after} > ${table.trashed_at})
+    )`
+  ),
+  // Leave headroom under D1's 2 MiB per-row limit.
+  check(
+    "notes_row_size_check",
+    sql`length(CAST(${table.body} AS BLOB))
+      + length(CAST(${table.preview} AS BLOB))
+      + length(CAST(${table.search_text} AS BLOB)) <= 1048576`
+  )
+]);
+
+export const noteAttachmentsTable = sqliteTable("note_attachments", {
+  note_id: text().notNull().references(() => notesTable.id, { onDelete: "cascade" }),
+  attachment_id: text().notNull().references(() => attachmentsTable.id, { onDelete: "cascade" }),
+  sort_order: int().notNull().default(0),
+  created_at: int().notNull()
+}, (table) => [
+  primaryKey({ columns: [table.note_id, table.attachment_id] }),
+  index("idx_note_attachments_attachment").on(table.attachment_id),
+  index("idx_note_attachments_order").on(table.note_id, table.sort_order),
+  check("note_attachments_sort_check", sql`${table.sort_order} >= 0`)
+]);
+
+// One effective grant per recipient. Ownership is implicit, so the owner never
+// has a row here. source_chat_id is a conversations(id) FK in the SQL
+// migration; the chat tables are not modelled in this file yet.
+export const noteSharesTable = sqliteTable("note_shares", {
+  note_id: text().notNull().references(() => notesTable.id, { onDelete: "cascade" }),
+  user_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  permission: text().notNull(),
+  source: text().notNull(),
+  source_chat_id: text(),
+  shared_by: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  created_at: int().notNull(),
+  updated_at: int().notNull(),
+  seen_at: int(),
+  hidden_at: int(),
+  revoked_at: int()
+}, (table) => [
+  primaryKey({ columns: [table.note_id, table.user_id] }),
+  index("idx_note_shares_user_updated").on(table.user_id, table.updated_at),
+  index("idx_note_shares_note").on(table.note_id, table.revoked_at),
+  index("idx_note_shares_unseen").on(table.user_id, table.note_id)
+    .where(sql`${table.seen_at} IS NULL
+      AND ${table.hidden_at} IS NULL
+      AND ${table.revoked_at} IS NULL`),
+  check("note_shares_permission_check", sql`${table.permission} IN ('view', 'edit')`),
+  check("note_shares_source_check", sql`${table.source} IN ('direct', 'chat')`),
+  check("note_shares_no_self_share", sql`${table.user_id} <> ${table.shared_by}`)
+]);
+
+// Pins belong to the viewer, not the note.
+export const notePinsTable = sqliteTable("note_pins", {
+  user_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  note_id: text().notNull().references(() => notesTable.id, { onDelete: "cascade" }),
+  pinned_at: int().notNull()
+}, (table) => [
+  primaryKey({ columns: [table.user_id, table.note_id] }),
+  index("idx_note_pins_note").on(table.note_id)
+]);
+
+// Tombstones outlive the note row so offline clients learn about a purge.
+// note_id deliberately has no FK.
+export const noteTombstonesTable = sqliteTable("note_tombstones", {
+  note_id: text().notNull(),
+  user_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  deleted_at: int().notNull()
+}, (table) => [
+  primaryKey({ columns: [table.note_id, table.user_id] }),
+  index("idx_note_tombstones_sync").on(table.user_id, table.deleted_at)
+]);
+
+// Outbox for R2 objects; D1 and R2 cannot share a transaction.
+export const r2DeletionsTable = sqliteTable("r2_deletions", {
+  r2_key: text().primaryKey().notNull(),
+  queued_at: int().notNull(),
+  attempts: int().notNull().default(0),
+  last_error: text()
+}, (table) => [
+  index("idx_r2_deletions_queue").on(table.queued_at),
+  check("r2_deletions_attempts_check", sql`${table.attempts} >= 0`)
 ]);

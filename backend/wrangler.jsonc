@@ -16,7 +16,8 @@
 			"binding": "DB",
 			"database_name": "pinglet-db",
 			"migrations_dir": "drizzle",
-			"migrations_pattern": "drizzle/*/migration.sql"
+			"migrations_pattern": "drizzle/*/migration.sql",
+			"database_id": "8e5add54-26bf-4a79-b54c-f68ac4b850a3"
 		}
 	],
 	"observability": {

@@ -44,3 +44,42 @@ pnpm db:migrate:remote
 To use `pnpm db:push` instead of migrations, copy `.env.example` to `.env` and
 fill in the Cloudflare account ID, D1 database ID, and an API token with D1
 access. Prefer generated migrations for production changes.
+
+## Username API
+
+Copy `.dev.vars.example` to `.dev.vars` and set `JWT_ACCESS_SECRET` before
+`pnpm dev`. It must be the same secret the auth service uses to sign access
+tokens (HS256, `_id` claim, optional `exp`).
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/usernames/check?username=alice` | No | Availability check for the picker |
+| `GET` | `/api/usernames/me` | Bearer | Read the caller's username |
+| `PUT` | `/api/usernames/me` | Bearer | Claim the first username or rename |
+
+`PUT /api/usernames/me` accepts `{ "username": "alice" }`. Usernames are
+trimmed and lowercased before validation and storage: 3–30 characters, start
+with a letter, end with a letter or number, single underscores only, and no
+reserved names (`admin`, `support`, `pinglet`, …). Claims return `201`; renames
+return `200` and bump `update_count`; a handle owned by someone else returns
+`409`.
+
+All responses use the envelope in `src/utils/api-response.ts`:
+
+```json
+{
+  "success": true,
+  "message": "Username is available",
+  "statusCode": 200,
+  "data": { "username": "alice", "available": true }
+}
+```
+
+The `usernames` table has `username` as its primary key and a unique `user_id`,
+so the database itself prevents duplicate handles and gives each account at most
+one row. A `usernames_format_check` constraint also rejects direct SQL writes
+that are not lowercase or not 3–30 characters.
+
+> The checked-in Drizzle migration still reflects the old `users_table`
+> scaffold and does not create `users`/`usernames`. Regenerate a clean baseline
+> before deploying this API to a fresh D1 database.

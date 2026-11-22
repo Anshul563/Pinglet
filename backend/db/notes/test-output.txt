@@ -1,0 +1,160 @@
+migration applied: 0001_init.sql + 0002_notes.sql
+
+==============================================================================
+1. Notes grid, keyset page 1 (limit 2) — user A
+==============================================================================
+
+page 1  (2 rows)
+  id='n-1' | preview='Groceries milk and eggs' | color='yellow' | content_type='text' | updated_at=2000 | version=1 | is_pinned=1 | is_new=0 | author_name='Alice' | avatar_key='avatars/alice.png'
+  id='n-3' | preview='Budget quarterly budget' | color='blue' | content_type='text' | updated_at=4000 | version=1 | is_pinned=0 | is_new=1 | author_name='Bob' | avatar_key='avatars/bob.png'
+
+page 2 (cursor = n-3)  (1 row)
+  id='n-2' | preview='milk, call mom' | color='green' | content_type='checklist' | updated_at=3000 | version=1 | is_pinned=0 | is_new=0 | author_name='Alice' | avatar_key='avatars/alice.png'
+
+==============================================================================
+2. Open note n-2 as B, then mark seen
+==============================================================================
+
+open n-2 (B, view share)  (1 row)
+  id='n-2' | title='Shopping list' | content_type='checklist' | version=1 | trashed_at=None | author_name='Alice' | avatar_key='avatars/alice.png' | access='view' | seen_at=10000 | hidden_at=None
+
+open n-6 as A (should leak nothing)  (0 rows)
+  <none>
+
+==============================================================================
+3. Optimistic-concurrency save
+==============================================================================
+
+owner save n-2, expected version 1  (1 row)
+  version=2 | updated_at=7000
+
+retry n-2 with stale version 1  (0 rows)
+  <none>
+
+conflict detail  (1 row)
+  version=2 | trashed_at=None
+
+A saves shared n-3 with edit permission  (1 row)
+  version=2 | updated_at=7100
+
+B tries to save view-only n-2  (0 rows)
+  <none>
+
+==============================================================================
+4. Share n-1 into chat c-1 (A owns it), then retry
+==============================================================================
+
+shares for n-1 after first share  (2 rows)
+  note_id='n-1' | user_id='u-b' | permission='view' | source='chat' | source_chat_id='c-1'
+  note_id='n-1' | user_id='u-c' | permission='view' | source='chat' | source_chat_id='c-1'
+
+after retry (idempotent)  (1 row)
+  shares=2 | messages=1
+
+==============================================================================
+5. FTS search, access filtered
+==============================================================================
+
+A: 'budget' (n-3 shared edit, n-1/n-2 owned)  (1 row)
+  id='n-3' | title='Budget v2' | rank=-1.9135883280914303
+
+A: 'secret' (n-4 is revoked => leak test)  (0 rows)
+  <none>
+
+B: 'milk' (n-2 direct + n-1 chat share)  (2 rows)
+  id='n-1' | title='Groceries'
+  id='n-2' | title='Shopping list v2'
+
+==============================================================================
+6. Sync since t=1500 — A
+==============================================================================
+
+changed since 1500  (6 rows)
+  note_id='n-3' | version=2 | updated_at=7100 | trashed_at=None | state='shared'
+  note_id='n-2' | version=2 | updated_at=7000 | trashed_at=None | state='owner'
+  note_id='n-5' | version=1 | updated_at=5100 | trashed_at=5000 | state='owner'
+  note_id='n-4' | version=1 | updated_at=2500 | trashed_at=None | state='revoked'
+  note_id='n-7-purged' | version=0 | updated_at=2200 | trashed_at=None | state='deleted'
+  note_id='n-1' | version=1 | updated_at=2000 | trashed_at=None | state='owner'
+
+==============================================================================
+7. Unseen badge counts
+==============================================================================
+
+unseen for A  (1 row)
+  unseen_count=1
+
+unseen for B  (1 row)
+  unseen_count=1
+
+unseen for C  (1 row)
+  unseen_count=1
+
+==============================================================================
+8. Trash purge: n-5 is past purge_after
+==============================================================================
+
+8a expired notes + R2 keys  (1 row)
+  note_id='n-5' | owner_id='u-a' | attachment_id='att-1' | r2_key='r2/note-old.png'
+
+tombstones for n-5  (2 rows)
+  note_id='n-5' | user_id='u-a' | deleted_at=10000
+  note_id='n-5' | user_id='u-c' | deleted_at=10000
+
+R2 cleanup queue  (1 row)
+  r2_key='r2/note-old.png' | queued_at=10000
+
+n-5 still present?  (0 rows)
+  <none>
+
+n-5 FTS still present?  (0 rows)
+  <none>
+
+==============================================================================
+Constraint checks (negative tests)
+==============================================================================
+
+direct share to non-friend D
+  rejected: note_shares_friends_only
+
+non-owner shared_by
+  rejected: note_shares_owner_only
+
+checklist body is not JSON
+  rejected: notes_checklist_shape
+
+trashed without purge_after
+  rejected: notes_trash_pair
+
+11th note_attachment on one note
+
+  11th note_attachment
+  rejected: note_attachments_limit
+
+==============================================================================
+9. Account deletion for B
+==============================================================================
+
+tombstones created for B's notes  (2 rows)
+  note_id='n-3' | user_id='u-a'
+  note_id='n-4' | user_id='u-a'
+
+B's rows after cascade  (1 row)
+  users=0 | notes=0 | links=0 | shares_received=0
+
+R2 cleanup queue  (4 rows)
+  r2_key='avatars/bob.png'
+  r2_key='r2/bob-extra.png'
+  r2_key='r2/note-budget.png'
+  r2_key='r2/note-old.png'
+
+A's sync sees tombstones since 9000  (3 rows)
+  note_id='n-3' | deleted_at=10000
+  note_id='n-4' | deleted_at=10000
+  note_id='n-5' | deleted_at=10000
+
+A can still reach n-2, n-1 (not B-owned)  (2 rows)
+  id='n-1'
+  id='n-2'
+
+all checks complete

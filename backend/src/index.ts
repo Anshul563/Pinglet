@@ -1,10 +1,10 @@
 import { Hono } from "hono";
-import { createDb, type AppDb } from "./db";
+import { createDb } from "./db";
+import { usernameRoutes } from "./routes/usernames";
+import type { AppEnv } from "./types";
+import { ApiResponse } from "./utils/api-response";
 
-const app = new Hono<{
-  Bindings: CloudflareBindings;
-  Variables: { db: AppDb };
-}>();
+const app = new Hono<AppEnv>();
 
 app.use("*", async (c, next) => {
   c.set("db", createDb(c.env.DB));
@@ -13,6 +13,15 @@ app.use("*", async (c, next) => {
 
 app.get("/message", (c) => {
   return c.text("Hello Hono!");
+});
+
+app.route("/api/usernames", usernameRoutes);
+
+app.notFound((c) => ApiResponse.notFound(c, "Route not found"));
+
+app.onError((error, c) => {
+  console.error(error);
+  return ApiResponse.Error(c, "Internal server error");
 });
 
 export default app;
