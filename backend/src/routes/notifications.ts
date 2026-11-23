@@ -1,0 +1,456 @@
+import { Hono, type Context } from "hono";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import {
+  notificationPreferencesTable,
+  notificationRecipientsTable,
+  notificationsTable,
+  usersTable,
+  usernamesTable
+} from "../db/schema";
+import { requireAuth } from "../middleware/auth";
+import type { AppEnv } from "../types";
+import { ApiResponse } from "../utils/api-response";
+import { NotificationService } from "../services/notifications";
+import { getQStash, getQStashReceiver } from "../lib/upstash";
+
+export const notificationRoutes = new Hono<AppEnv>();
+
+/* ============================================================================
+ * Validation schemas
+ * ============================================================================ */
+
+const ListNotificationsSchema = z.object({
+  limit: z
+    .string()
+    .optional()
+    .default("50")
+    .transform((v) => {
+      const n = Number(v);
+      return Number.isInteger(n) && n > 0 && n <= 100 ? n : 50;
+    }),
+  cursor: z.string().optional()
+});
+
+const CreateNotificationSchema = z.object({
+  type: z.enum([
+    "mention",
+    "message",
+    "reaction",
+    "follow",
+    "system",
+    "reminder",
+    "invite"
+  ]),
+  title: z.string().min(1).max(200),
+  body: z.string().max(4000).optional(),
+  actorId: z.string().min(1).max(128).optional(),
+  targetUserId: z.string().min(1).max(128).optional(),
+  targetUserIds: z.array(z.string().min(1).max(128)).max(1000).optional(),
+  targetConversationId: z.string().min(1).max(128).optional(),
+  data: z.record(z.string(), z.unknown()).optional(),
+  priority: z.enum(["low", "normal", "high", "urgent"]).default("normal"),
+  channels: z
+    .array(z.enum(["in_app", "push", "email", "sms"]))
+    .default(["in_app"]),
+  ttlMs: z.number().int().positive().optional()
+});
+
+const MarkReadSchema = z.object({
+  notificationId: z.string().min(1).max(128)
+});
+
+const UpdatePreferencesSchema = z.object({
+  in_app: z.boolean().optional(),
+  push: z.boolean().optional(),
+  email: z.boolean().optional(),
+  sms: z.boolean().optional(),
+  mention: z.boolean().optional(),
+  message: z.boolean().optional(),
+  reaction: z.boolean().optional(),
+  follow: z.boolean().optional(),
+  system: z.boolean().optional(),
+  reminder: z.boolean().optional()
+});
+
+const RegisterDeviceSchema = z.object({
+  token: z.string().min(1).max(256),
+  platform: z.enum(["android", "ios", "web"]).default("android")
+});
+
+const QStashDeliverySchema = z.object({
+  notificationId: z.string().min(1).max(128),
+  userId: z.string().min(1).max(128),
+  channel: z.enum(["in_app", "push", "email", "sms"]),
+  deliveredAt: z.number().int().optional()
+});
+
+/* ============================================================================
+ * QStash callback: reliable cross-channel delivery
+ *
+ * Registered BEFORE the bearer-auth middleware so QStash can call it without a
+ * session token. QStash authenticity is instead established by verifying the
+ * Upstash-Signature (Ed25519) when QSTASH_PUBLIC_KEY is configured.
+ * ============================================================================ */
+
+/**
+ * POST /api/notifications/qstash/deliver
+ *
+ * QStash calls this endpoint to deliver a notification to a single channel for
+ * a single recipient. QStash retries on failure until the message expires, so
+ * transient email/push outages never lose a notification.
+ */
+notificationRoutes.post("/qstash/deliver", async (c) => {
+  const receiver = getQStashReceiver({
+    currentSigningKey: c.env.QSTASH_CURRENT_SIGNING_KEY,
+    nextSigningKey: c.env.QSTASH_NEXT_SIGNING_KEY
+  });
+  const rawBody = await c.req.text();
+  const signature = c.req.header("Upstash-Signature") ?? "";
+
+  if (receiver) {
+    try {
+      await receiver.verify({
+        signature,
+        body: rawBody,
+        // QStash verifies against the URL it published to; build it from our
+        // configured public origin plus the path so it works behind a proxy.
+        url: new URL(
+          "/api/notifications/qstash/deliver",
+          c.env.QSTASH_CALLBACK_URL
+        ).toString()
+      });
+    } catch {
+      return ApiResponse.unauthorized(c, "Invalid QStash signature");
+    }
+  }
+
+  const body = JSON.parse(rawBody || "{}");
+  const parsed = QStashDeliverySchema.safeParse(body);
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "Invalid delivery payload",
+      parsed.error.issues
+    );
+  }
+
+  const { notificationId, userId, channel } = parsed.data;
+  const db = c.get("db");
+
+  const [recipient] = await db
+    .select()
+    .from(notificationRecipientsTable)
+    .where(
+      and(
+        eq(notificationRecipientsTable.notification_id, notificationId),
+        eq(notificationRecipientsTable.user_id, userId)
+      )
+    )
+    .limit(1);
+  if (!recipient) {
+    return ApiResponse.notFound(c, "Notification recipient not found");
+  }
+
+  const deliveredChannels: string[] = Array.isArray(
+    recipient.delivered_channels
+  )
+    ? recipient.delivered_channels
+    : (JSON.parse(String(recipient.delivered_channels ?? "[]")) as string[]);
+
+  if (deliveredChannels.includes(channel)) {
+    return ApiResponse.ok(c, "Channel already delivered", {
+      notificationId,
+      userId,
+      channel
+    });
+  }
+
+  await deliverChannel(c, userId, channel, notificationId);
+
+  const nextDelivered = Array.from(new Set([...deliveredChannels, channel]));
+  await db
+    .update(notificationRecipientsTable)
+    .set({ delivered_channels: JSON.stringify(nextDelivered) })
+    .where(
+      and(
+        eq(notificationRecipientsTable.notification_id, notificationId),
+        eq(notificationRecipientsTable.user_id, userId)
+      )
+    );
+
+  return ApiResponse.ok(c, "Notification delivered", {
+    notificationId,
+    userId,
+    channel
+  });
+});
+
+/* ============================================================================
+ * Authenticated user routes
+ * ============================================================================ */
+
+notificationRoutes.use("*", requireAuth);
+
+/**
+ * GET /api/notifications
+ * List my notifications, newest first, keyset-paginated by cursor.
+ */
+notificationRoutes.get("/", async (c) => {
+  const userId = c.get("userId");
+  const parsed = ListNotificationsSchema.safeParse({
+    limit: c.req.query("limit"),
+    cursor: c.req.query("cursor")
+  });
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "Invalid list params",
+      parsed.error.issues
+    );
+  }
+
+  const { limit, cursor } = parsed.data;
+  const { items, nextCursor } = await new NotificationService(
+    c.get("db"),
+    c.env
+  ).listNotifications(userId, {
+    limit,
+    ...(cursor ? { cursor } : {})
+  });
+
+  return ApiResponse.ok(c, "Notifications retrieved", { items, nextCursor });
+});
+
+/**
+ * GET /api/notifications/unseen-count
+ * Fast unseen count (Redis counter, D1 fallback).
+ */
+notificationRoutes.get("/unseen-count", async (c) => {
+  const userId = c.get("userId");
+  const count = await new NotificationService(
+    c.get("db"),
+    c.env
+  ).getUnseenCount(userId);
+  return ApiResponse.ok(c, "Unseen count retrieved", { count });
+});
+
+/**
+ * POST /api/notifications
+ * Create a notification. A normal user can only create notifications addressed
+ * to themselves unless they are the actor. Target users must exist.
+ */
+notificationRoutes.post("/", async (c) => {
+  const userId = c.get("userId");
+  const db = c.get("db");
+  const body = await c.req.json().catch(() => null);
+  const parsed = CreateNotificationSchema.safeParse(body);
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "Invalid notification",
+      parsed.error.issues
+    );
+  }
+
+  const input = parsed.data;
+  const isActor = input.actorId === userId;
+  if (
+    input.targetUserId &&
+    input.targetUserId !== userId &&
+    !isActor
+  ) {
+    return ApiResponse.forbidden(c, "Cannot notify another user directly");
+  }
+  if (
+    input.targetUserIds?.some((id) => id !== userId && !isActor)
+  ) {
+    return ApiResponse.forbidden(c, "Cannot notify other users directly");
+  }
+
+  // Validate target users exist so the insert never violates the FK.
+  const targets = input.targetUserIds ?? (input.targetUserId ? [input.targetUserId] : []);
+  if (targets.length) {
+    const existing = await db
+      .select({ id: usersTable.id })
+      .from(usersTable)
+      .where(inArray(usersTable.id, targets));
+    if (existing.length !== targets.length) {
+      return ApiResponse.notFound(c, "One or more target users not found");
+    }
+  }
+
+  // A user-initiated notification can only be acted by the caller themselves.
+  if (input.actorId && input.actorId !== userId) {
+    return ApiResponse.forbidden(c, "Cannot act as another user");
+  }
+  if (input.actorId) {
+    const [actor] = await db
+      .select({ id: usersTable.id })
+      .from(usersTable)
+      .where(eq(usersTable.id, input.actorId))
+      .limit(1);
+    if (!actor) {
+      return ApiResponse.notFound(c, "Actor user not found");
+    }
+  }
+
+  const id = await new NotificationService(c.get("db"), c.env).createNotification(
+    input
+  );
+  const { items } = await new NotificationService(
+    c.get("db"),
+    c.env
+  ).listNotifications(userId, { limit: 1 });
+  return ApiResponse.created(c, "Notification created", {
+    id,
+    item: items[0] ?? null
+  });
+});
+
+/**
+ * POST /api/notifications/:notificationId/read
+ * Mark one notification read.
+ */
+notificationRoutes.post("/:notificationId/read", async (c) => {
+  const userId = c.get("userId");
+  const notificationId = c.req.param("notificationId");
+  const parsed = MarkReadSchema.safeParse({ notificationId });
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "Invalid notification id",
+      parsed.error.issues
+    );
+  }
+
+  const ok = await new NotificationService(c.get("db"), c.env).markRead(
+    userId,
+    notificationId
+  );
+  if (!ok) {
+    return ApiResponse.notFound(c, "Notification not found or already read");
+  }
+  return ApiResponse.ok(c, "Notification marked read");
+});
+
+/**
+ * POST /api/notifications/read-all
+ * Mark all my notifications read.
+ */
+notificationRoutes.post("/read-all", async (c) => {
+  const userId = c.get("userId");
+  const changed = await new NotificationService(
+    c.get("db"),
+    c.env
+  ).markAllRead(userId);
+  return ApiResponse.ok(c, "All notifications marked read", { changed });
+});
+
+/**
+ * GET /api/notifications/preferences
+ * Get my notification channel/category preferences.
+ */
+notificationRoutes.get("/preferences", async (c) => {
+  const userId = c.get("userId");
+  const prefs = await new NotificationService(c.get("db"), c.env).getPreferences(
+    userId
+  );
+  return ApiResponse.ok(c, "Preferences retrieved", prefs);
+});
+
+/**
+ * PUT /api/notifications/preferences
+ * Update my notification preferences.
+ */
+notificationRoutes.put("/preferences", async (c) => {
+  const userId = c.get("userId");
+  const body = await c.req.json().catch(() => null);
+  const parsed = UpdatePreferencesSchema.safeParse(body);
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "Invalid preferences",
+      parsed.error.issues
+    );
+  }
+
+  const prefs = await new NotificationService(
+    c.get("db"),
+    c.env
+  ).updatePreferences(userId, parsed.data);
+  return ApiResponse.ok(c, "Preferences updated", prefs);
+});
+
+/* ============================================================================
+ * Channel delivery + signature verification
+ * ============================================================================ */
+
+/**
+ * Perform a single channel delivery.
+ */
+async function deliverChannel(
+  c: Context<AppEnv>,
+  userId: string,
+  channel: string,
+  notificationId: string
+): Promise<void> {
+  const db = c.get("db");
+
+  if (channel === "in_app") {
+    return; // already durable in D1
+  }
+
+  const [notification] = await db
+    .select({
+      title: notificationsTable.title,
+      body: notificationsTable.body
+    })
+    .from(notificationsTable)
+    .where(eq(notificationsTable.id, notificationId))
+    .limit(1);
+
+  if (channel === "email") {
+    const [user] = await db
+      .select({ email: usersTable.email })
+      .from(usersTable)
+      .where(eq(usersTable.id, userId))
+      .limit(1);
+    if (!user?.email) return;
+
+    const resendApiKey = c.env.RESEND_API_KEY;
+    if (!resendApiKey) {
+      throw new Error("RESEND_API_KEY not configured");
+    }
+    const { Resend } = await import("resend");
+    const resend = new Resend(resendApiKey);
+    await resend.emails.send({
+      from: "Pinglet <notifications@pinglet.example>",
+      to: user.email,
+      subject: notification?.title ?? "Pinglet notification",
+      html: `<p>${notification?.body ?? ""}</p>`
+    });
+    return;
+  }
+
+  if (channel === "push") {
+    if (c.env.UPSTASH_REDIS_REST_URL && c.env.UPSTASH_REDIS_REST_TOKEN) {
+      const { Redis } = await import("@upstash/redis");
+      const redis = new Redis({
+        url: c.env.UPSTASH_REDIS_REST_URL,
+        token: c.env.UPSTASH_REDIS_REST_TOKEN
+      });
+      const tokens = (await redis.smembers(
+        `notif:devices:${userId}`
+      )) as string[];
+      // Push provider integration (APNs / FCM) goes here. Tokens are kept so
+      // QStash can retry on transient failure.
+    }
+    return;
+  }
+
+  if (channel === "sms") {
+    // SMS provider integration goes here.
+    return;
+  }
+}

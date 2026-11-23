@@ -6,6 +6,17 @@ import type { ChatRoom } from "./durable-objects/chat-room";
 export type AppBindings = CloudflareBindings & {
   JWT_ACCESS_SECRET: string;
   CHAT_ROOMS: DurableObjectNamespace<ChatRoom>;
+  UPSTASH_REDIS_REST_URL: string;
+  UPSTASH_REDIS_REST_TOKEN: string;
+  QSTASH_URL: string;
+  QSTASH_TOKEN: string;
+  // Public URL QStash calls back to deliver notifications (no trailing slash).
+  QSTASH_CALLBACK_URL: string;
+  // QStash signing key names (sig_...), used to verify callback signatures.
+  QSTASH_CURRENT_SIGNING_KEY: string;
+  QSTASH_NEXT_SIGNING_KEY: string;
+  // Optional: Resend API key for email deliveries triggered by QStash.
+  RESEND_API_KEY?: string;
 };
 
 export type AppEnv = {

@@ -3,6 +3,7 @@ import { createDb } from "./db";
 import { authRoutes } from "./routes/auth";
 import { chatRoutes } from "./routes/chats";
 import { usernameRoutes } from "./routes/usernames";
+import { notificationRoutes } from "./routes/notifications";
 import type { AppEnv } from "./types";
 import { ApiResponse } from "./utils/api-response";
 
@@ -20,6 +21,7 @@ app.get("/message", (c) => {
 app.route("/api/usernames", usernameRoutes);
 app.route("/api/auth", authRoutes);
 app.route("/api/chats", chatRoutes);
+app.route("/api/notifications", notificationRoutes);
 
 app.notFound((c) => ApiResponse.notFound(c, "Route not found"));
 

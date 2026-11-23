@@ -1,1 +1,12 @@
 JWT_ACCESS_SECRET=replace-with-a-random-string-at-least-32-bytes
+# Upstash Redis (HTTP Redis — works from Workers without socket perms)
+UPSTASH_REDIS_REST_URL=https://hopeful-wombat-211402.upstash.io
+UPSTASH_REDIS_REST_TOKEN=<your-rest-token>
+# QStash (reliable delayed delivery + retries)
+QSTASH_URL=https://qstash-eu-central-1.upstash.io
+QSTASH_TOKEN=<your-qstash-token>
+QSTASH_CALLBACK_URL=https://backend.anshulshakya18168.workers.dev
+QSTASH_CURRENT_SIGNING_KEY=sig_...
+QSTASH_NEXT_SIGNING_KEY=sig_...
+# Optional: Resend API key for email deliveries triggered by QStash
+RESEND_API_KEY=<your-resend-key>

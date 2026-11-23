@@ -232,3 +232,67 @@ export const r2DeletionsTable = sqliteTable("r2_deletions", {
   index("idx_r2_deletions_queue").on(table.queued_at),
   check("r2_deletions_attempts_check", sql`${table.attempts} >= 0`)
 ]);
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+
+// A single notification event. One row per event (e.g. one mention, one new
+// direct message, one system announcement). Fan-out to many recipients is
+// modelled in notification_recipients so a broadcast is still one logical row.
+export const notificationsTable = sqliteTable("notifications", {
+  id: text().primaryKey().$defaultFn(() => crypto.randomUUID()),
+  type: text().notNull(),
+  actor_id: text().references(() => usersTable.id, { onDelete: "set null" }),
+  target_conversation_id: text(),
+  title: text().notNull(),
+  body: text(),
+  // Arbitrary JSON metadata (deep link, image, reply-to, etc.).
+  data: text().notNull().default("{}"),
+  priority: text().notNull().default("normal"),
+  created_at: int().notNull(),
+  expires_at: int()
+}, (table) => [
+  index("idx_notifications_type_created").on(table.type, table.created_at),
+  index("idx_notifications_conversation").on(table.target_conversation_id),
+  check(
+    "notifications_type_check",
+    sql`${table.type} IN ('mention', 'message', 'reaction', 'follow', 'system', 'reminder', 'invite')`
+  ),
+  check(
+    "notifications_priority_check",
+    sql`${table.priority} IN ('low', 'normal', 'high', 'urgent')`
+  )
+]);
+
+// Per-recipient delivery and read state. This is what makes notifications
+// addressable per user: each recipient tracks whether they've read it and
+// which channels have already delivered it.
+export const notificationRecipientsTable = sqliteTable("notification_recipients", {
+  notification_id: text().notNull().references(() => notificationsTable.id, { onDelete: "cascade" }),
+  user_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  read_at: int(),
+  // Channels that have successfully delivered for this recipient.
+  delivered_channels: text().notNull().default("[]"),
+  created_at: int().notNull()
+}, (table) => [
+  primaryKey({ columns: [table.notification_id, table.user_id] }),
+  index("idx_notification_recipients_user_read").on(table.user_id, table.read_at),
+  index("idx_notification_recipients_user_created").on(table.user_id, table.created_at)
+]);
+
+// Per-user channel and category opt-in preferences.
+export const notificationPreferencesTable = sqliteTable("notification_preferences", {
+  user_id: text().primaryKey().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  in_app: int().notNull().default(1),
+  push: int().notNull().default(1),
+  email: int().notNull().default(0),
+  sms: int().notNull().default(0),
+  mention: int().notNull().default(1),
+  message: int().notNull().default(1),
+  reaction: int().notNull().default(1),
+  follow: int().notNull().default(1),
+  system: int().notNull().default(1),
+  reminder: int().notNull().default(1),
+  updated_at: int().notNull()
+});

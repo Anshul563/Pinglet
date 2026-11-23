@@ -113,6 +113,14 @@ export class ApiResponse<T = unknown> {
     return ApiResponse.Error(c, message, STATUS_CODES.CONFLICT, errors);
   }
 
+  static forbidden<E extends HonoEnv>(
+    c: Context<E>,
+    message = "Forbidden",
+    errors?: unknown
+  ) {
+    return ApiResponse.Error(c, message, STATUS_CODES.FORBIDDEN, errors);
+  }
+
   static unprocessable<E extends HonoEnv>(
     c: Context<E>,
     message = "Unprocessable entity",
