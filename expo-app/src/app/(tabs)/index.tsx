@@ -3,7 +3,7 @@ import { Text, View, StyleSheet } from "react-native";
 export default function Chats() {
   return (
     <View style={styles.container}>
-      <Text>Chats</Text>
+      <Text style={styles.text}>Chats</Text>
     </View>
   );
 }
@@ -13,5 +13,11 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: "#0A0A0A",
+  },
+  text: {
+    fontSize: 18,
+    fontWeight: "600",
+    color: "#F2F2F2",
   },
 });
