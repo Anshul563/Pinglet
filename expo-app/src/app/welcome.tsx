@@ -1,4 +1,5 @@
 import { StyleSheet, Text, View, TouchableOpacity, FlatList } from "react-native";
+import { useTheme } from "@/context/ThemeContext";
 
 import Welcome1 from "@/components/WelcomeScreens/1";
 import Welcome2 from "@/components/WelcomeScreens/2";
@@ -7,8 +8,9 @@ import Welcome3 from "@/components/WelcomeScreens/3";
 const PAGES = [Welcome1, Welcome2, Welcome3];
 
 export default function Welcome() {
+  const { theme } = useTheme();
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
       <FlatList
         data={PAGES}
         horizontal
@@ -23,11 +25,23 @@ export default function Welcome() {
       />
       <View style={styles.dots}>
         {PAGES.map((_, index) => (
-          <View key={index} style={[styles.dot, index === 0 && styles.activeDot]} />
+          <View
+            key={index}
+            style={[
+              styles.dot,
+              { backgroundColor: theme.muted },
+              index === 0 && styles.activeDot,
+            ]}
+          />
         ))}
       </View>
-      <TouchableOpacity style={styles.button} onPress={() => {}}>
-        <Text style={styles.buttonText}>Get Started</Text>
+      <TouchableOpacity
+        style={[styles.button, { backgroundColor: theme.accent }]}
+        onPress={() => {}}
+      >
+        <Text style={[styles.buttonText, { color: theme.white }]}>
+          Get Started
+        </Text>
       </TouchableOpacity>
     </View>
   );
@@ -36,7 +50,6 @@ export default function Welcome() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#fff",
   },
   slider: {
     flex: 1,
@@ -50,15 +63,12 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: "#ddd",
     marginHorizontal: 4,
   },
   activeDot: {
-    backgroundColor: "#208AEF",
     width: 24,
   },
   button: {
-    backgroundColor: "#208AEF",
     paddingVertical: 16,
     borderRadius: 12,
     marginHorizontal: 24,
@@ -66,7 +76,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   buttonText: {
-    color: "#fff",
     fontSize: 16,
     fontWeight: "600",
   },

@@ -1,16 +1,13 @@
 import { Tabs, router } from "expo-router";
 import { Platform, Pressable, Text, StyleSheet, View } from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import AiChat01Icon from "@hugeicons/core-free-icons/AiChat01Icon";
-import AiFileIcon from "@hugeicons/core-free-icons/AiFileIcon";
+import Message01Icon from "@hugeicons/core-free-icons/Message01Icon";
+import NoteEditIcon from "@hugeicons/core-free-icons/NoteEditIcon";
 import AiSearchIcon from "@hugeicons/core-free-icons/AiSearchIcon";
 import { BlurView } from "expo-blur";
 import { GlassView } from "expo-glass-effect";
-
-const VIOLET = "#A828F5";
-const GLASS_BORDER = "#B8B8B8";
-const SELECTED_BORDER = "#454545";
-const ICON_WHITE = "#F7F7F7";
+import * as Haptics from "expo-haptics";
+import { useTheme } from "@/context/ThemeContext";
 
 type PingletTab = {
   name: string;
@@ -20,9 +17,14 @@ type PingletTab = {
 };
 
 const TABS: PingletTab[] = [
-  { name: "index", label: "Chats", href: "/", icon: AiChat01Icon },
-  { name: "notes", label: "Notes", href: "/(tabs)/notes", icon: AiFileIcon },
-  { name: "search", label: "Search", href: "/(tabs)/search", icon: AiSearchIcon },
+  { name: "index", label: "Chats", href: "/", icon: Message01Icon },
+  { name: "notes", label: "Notes", href: "/(tabs)/notes", icon: NoteEditIcon },
+  {
+    name: "search",
+    label: "Search",
+    href: "/(tabs)/search",
+    icon: AiSearchIcon,
+  },
 ];
 
 function TabButton({
@@ -31,13 +33,20 @@ function TabButton({
   selected,
   onPress,
   circular = false,
+  theme,
+  tabButtonSelectedStyle,
 }: {
   label: string;
   icon: any;
   selected: boolean;
   onPress: () => void;
   circular?: boolean;
+  theme: any;
+  tabButtonSelectedStyle?: any;
 }) {
+  const iconColor = selected ? theme.accent : theme.text;
+  const labelColor = selected ? theme.accent : theme.text;
+
   return (
     <Pressable
       accessibilityRole="tab"
@@ -46,17 +55,20 @@ function TabButton({
       onPress={onPress}
       style={[
         circular ? styles.searchButton : styles.tabButton,
-        selected && (circular ? styles.searchButtonSelected : styles.tabButtonSelected),
+        selected &&
+          (circular
+            ? styles.searchButtonSelected
+            : [styles.tabButtonSelected, tabButtonSelectedStyle]),
       ]}
     >
       <HugeiconsIcon
         icon={icon}
         size={circular ? 24 : 21}
-        color={selected ? VIOLET : ICON_WHITE}
+        color={iconColor}
         strokeWidth={2.5}
       />
       {!circular && (
-        <Text style={styles.tabLabel} numberOfLines={1}>
+        <Text style={[styles.tabLabel, { color: labelColor }]} numberOfLines={1}>
           {label}
         </Text>
       )}
@@ -64,15 +76,15 @@ function TabButton({
   );
 }
 
-function GlassBackground() {
+function GlassBackground({ theme }: { theme: any }) {
   if (Platform.OS === "ios") {
     return (
       <GlassView
         pointerEvents="none"
         style={StyleSheet.absoluteFill}
         glassEffectStyle="regular"
-        tintColor="#202020"
-        colorScheme="dark"
+        tintColor={theme.panel}
+        colorScheme={theme.name}
       />
     );
   }
@@ -82,12 +94,14 @@ function GlassBackground() {
       pointerEvents="none"
       style={StyleSheet.absoluteFill}
       intensity={60}
-      tint="dark"
+      tint={theme.name === "dark" ? "dark" : "light"}
     />
   );
 }
 
 function PingletTabBar({ state, descriptors, insets }: any) {
+  const { theme } = useTheme();
+
   const renderTab = (name: string, circular = false) => {
     const route = state.routes.find((item: any) => item.name === name);
     const tab = TABS.find((item) => item.name === name);
@@ -97,6 +111,9 @@ function PingletTabBar({ state, descriptors, insets }: any) {
 
     const onPress = () => {
       if (!focused) {
+        if (Platform.OS !== "web") {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+        }
         router.push(tab.href as any);
       }
     };
@@ -109,6 +126,11 @@ function PingletTabBar({ state, descriptors, insets }: any) {
         selected={focused}
         onPress={onPress}
         circular={circular}
+        theme={theme}
+        tabButtonSelectedStyle={[
+          styles.tabButtonSelected,
+          { backgroundColor: theme.surface, borderColor: theme.selectedBorder },
+        ]}
       />
     );
   };
@@ -121,15 +143,21 @@ function PingletTabBar({ state, descriptors, insets }: any) {
       ]}
     >
       <View style={styles.barRow}>
-        <View style={styles.glassCapsule}>
-          <GlassBackground />
+        <View style={[
+          styles.glassCapsule,
+          { borderColor: theme.border, backgroundColor: theme.panel },
+        ]}>
+          <GlassBackground theme={theme} />
           <View style={styles.tabsRow}>
             {renderTab("index")}
             {renderTab("notes")}
           </View>
         </View>
-        <View style={styles.glassSearch}>
-          <GlassBackground />
+        <View style={[
+          styles.glassSearch,
+          { borderColor: theme.border, backgroundColor: theme.panel },
+        ]}>
+          <GlassBackground theme={theme} />
           {renderTab("search", true)}
         </View>
       </View>
@@ -173,9 +201,7 @@ const styles = StyleSheet.create({
     height: 58,
     borderRadius: 29,
     overflow: "hidden",
-    borderColor: GLASS_BORDER,
     borderWidth: 1,
-    backgroundColor: "rgba(17, 17, 17, 0.72)",
     padding: 3,
   },
   tabsRow: {
@@ -193,12 +219,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
   },
   tabButtonSelected: {
-    backgroundColor: "rgba(36, 36, 36, 0.82)",
-    borderColor: SELECTED_BORDER,
     borderWidth: 1,
   },
   tabLabel: {
-    color: ICON_WHITE,
     fontSize: 13,
     fontWeight: "600",
     marginTop: 2,
@@ -208,9 +231,7 @@ const styles = StyleSheet.create({
     height: 58,
     borderRadius: 29,
     overflow: "hidden",
-    borderColor: GLASS_BORDER,
     borderWidth: 1,
-    backgroundColor: "rgba(17, 17, 17, 0.72)",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -221,7 +242,6 @@ const styles = StyleSheet.create({
     borderRadius: 29,
   },
   searchButtonSelected: {
-    borderColor: VIOLET,
     borderWidth: 1.5,
   },
 });

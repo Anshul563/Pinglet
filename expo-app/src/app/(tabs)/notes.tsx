@@ -1,9 +1,11 @@
 import { Text, View, StyleSheet } from "react-native";
+import { useTheme } from "@/context/ThemeContext";
 
 export default function Notes() {
+  const { theme } = useTheme();
   return (
-    <View style={styles.container}>
-      <Text style={styles.text}>Notes</Text>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <Text style={[styles.text, { color: theme.text }]}>Notes</Text>
     </View>
   );
 }
@@ -13,11 +15,9 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#0A0A0A",
   },
   text: {
     fontSize: 18,
     fontWeight: "600",
-    color: "#F2F2F2",
   },
 });
