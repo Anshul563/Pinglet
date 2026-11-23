@@ -1,12 +1,17 @@
 import { View, StyleSheet, Text } from "react-native";
 import { Image } from "expo-image";
+import { router } from "expo-router";
 import { useTheme } from "@/context/ThemeContext";
+import { BackButton } from "@/components/BackButton";
 
 export default function ProfileScreen() {
   const { theme } = useTheme();
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <View style={styles.headerRow}>
+        <BackButton onPress={() => router.back()} />
+      </View>
       <View style={styles.header}>
         <Image
           source={require("@/assets/images/Pinglet.png")}
@@ -32,9 +37,13 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  headerRow: {
+    paddingHorizontal: 16,
+    paddingTop: 52,
+    paddingBottom: 8,
+  },
   header: {
     alignItems: "center",
-    paddingTop: 60,
     paddingBottom: 24,
   },
   avatar: {
