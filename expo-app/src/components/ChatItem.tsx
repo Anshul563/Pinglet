@@ -18,7 +18,7 @@ export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void })
     <TouchableOpacity
       style={[
         styles.row,
-        chat.unreadCount,
+        chat.unreadCount > 0 && styles.unreadRow,
       ]}
       onPress={onPress}
       activeOpacity={0.8}
