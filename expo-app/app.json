@@ -26,6 +26,13 @@
     "plugins": [
       "expo-router",
       [
+        "expo-navigation-bar",
+        {
+          "backgroundColor": "#0A0A0A",
+          "barStyle": "light-content"
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#208AEF",

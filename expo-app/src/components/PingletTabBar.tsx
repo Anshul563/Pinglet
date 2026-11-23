@@ -169,7 +169,16 @@ export default function PingletTabs() {
   return (
     <Tabs
       tabBar={(props) => <PingletTabBar {...props} />}
-      screenOptions={{ headerShown: false }}
+      screenOptions={{
+        headerShown: false,
+        tabBarStyle: {
+          position: "absolute",
+          bottom: 0,
+          left: 0,
+          right: 0,
+          backgroundColor: "transparent",
+        },
+      }}
     >
       {TABS.map((tab) => (
         <Tabs.Screen
