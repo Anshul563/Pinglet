@@ -1,5 +1,12 @@
 package live.pinglet.app.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -32,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import live.pinglet.app.R
 import live.pinglet.app.chat.NotificationApi
 import live.pinglet.app.auth.TokenStore
+import live.pinglet.app.fcm.PingletNotificationHelper
 import live.pinglet.app.ui.theme.PingletTheme
 import kotlinx.coroutines.launch
 
@@ -57,6 +66,60 @@ fun ProfileScreen(
     val testNotificationResultState = remember { mutableStateOf<String?>(null) }
     val isSendingState = remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val pendingNotificationAction = remember { mutableStateOf<(() -> Unit)?>(null) }
+    val sendTestNotification: () -> Unit = {
+        notificationApi?.let { api ->
+            scope.launch {
+                isSendingState.value = true
+                testNotificationResultState.value = null
+                try {
+                    testNotificationResultState.value = api.sendTestNotification()
+                } catch (e: Exception) {
+                    testNotificationResultState.value = "Failed: ${e.message}"
+                } finally {
+                    isSendingState.value = false
+                }
+            }
+        }
+    }
+    val showLocalTestNotification: () -> Unit = {
+        PingletNotificationHelper.show(
+            context,
+            context.getString(R.string.profile_local_notification_title),
+            context.getString(R.string.profile_local_notification_body)
+        )
+        testNotificationResultState.value =
+            context.getString(R.string.profile_local_notification_shown)
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingNotificationAction.value
+        pendingNotificationAction.value = null
+        if (granted && NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            action?.invoke()
+        } else {
+            testNotificationResultState.value =
+                context.getString(R.string.profile_notifications_disabled)
+        }
+    }
+    val withNotificationPermission: (() -> Unit) -> Unit = { action ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingNotificationAction.value = action
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            testNotificationResultState.value =
+                context.getString(R.string.profile_notifications_disabled)
+        } else {
+            action()
+        }
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -117,22 +180,8 @@ fun ProfileScreen(
             modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)
         )
         ProfileActionsCard(
-            onTestNotificationClick = {
-                notificationApi?.let { api ->
-                    scope.launch {
-                        isSendingState.value = true
-                        testNotificationResultState.value = null
-                        try {
-                            val result = api.sendTestNotification()
-                            testNotificationResultState.value = result
-                        } catch (e: Exception) {
-                            testNotificationResultState.value = "Failed: ${e.message}"
-                        } finally {
-                            isSendingState.value = false
-                        }
-                    }
-                }
-            },
+            onTestNotificationClick = { withNotificationPermission(sendTestNotification) },
+            onLocalTestNotificationClick = { withNotificationPermission(showLocalTestNotification) },
             testNotificationResult = testNotificationResultState.value,
             isSending = isSendingState.value
         )
@@ -257,6 +306,7 @@ private fun DetailRow(label: String, value: String, icon: Int) {
 @Composable
 private fun ProfileActionsCard(
     onTestNotificationClick: () -> Unit,
+    onLocalTestNotificationClick: () -> Unit,
     testNotificationResult: String?,
     isSending: Boolean
 ) {
@@ -311,7 +361,7 @@ private fun ProfileActionsCard(
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.profile_test_notification),
+                        text = stringResource(R.string.profile_test_notification_backend),
                         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -328,6 +378,38 @@ private fun ProfileActionsCard(
                     color = if (result.startsWith("Failed")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onLocalTestNotificationClick)
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_notifications),
+                        contentDescription = null,
+                        modifier = Modifier.size(21.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    text = stringResource(R.string.profile_test_notification_local),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
         }

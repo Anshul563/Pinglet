@@ -70,7 +70,12 @@
     <string name="profile_edit">Edit profile</string>
     <string name="profile_settings">Settings</string>
     <string name="profile_logout">Log out</string>
-<string name="profile_test_notification">Send Test Notification</string>
+        <string name="profile_test_notification_backend">Test Notification (Backend)</string>
+        <string name="profile_test_notification_local">Test Notification (Local Only)</string>
+        <string name="profile_notifications_disabled">Failed: Enable Pinglet notifications in system settings, then try again.</string>
+        <string name="profile_local_notification_title">Local test notification</string>
+        <string name="profile_local_notification_body">This notification was created on this device without using the backend.</string>
+        <string name="profile_local_notification_shown">Local test notification posted.</string>
 
 <!-- First-launch onboarding -->
 <string name="intro_chat_title">Chat that feels alive</string>
