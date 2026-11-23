@@ -1,5 +1,5 @@
-import PingletTabBar from "@/components/PingletTabBar";
+import PingletTabs from "@/components/PingletTabBar";
 
 export default function TabLayout() {
-  return <PingletTabBar />;
+  return <PingletTabs />;
 }
