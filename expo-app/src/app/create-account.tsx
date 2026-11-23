@@ -80,6 +80,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 16,
     fontSize: 16,
+    fontFamily: "Outfit",
   },
   button: {
     paddingVertical: 16,
@@ -100,10 +101,12 @@ const styles = StyleSheet.create({
   },
   footerText: {
     fontSize: 14,
+    fontFamily: "Outfit",
   },
   link: {},
   linkText: {
     fontSize: 14,
     fontWeight: "600",
+    fontFamily: "OutfitSemiBold",
   },
 });

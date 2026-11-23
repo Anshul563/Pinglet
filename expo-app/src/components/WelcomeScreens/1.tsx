@@ -38,11 +38,13 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 28,
     fontWeight: "bold",
+    fontFamily: "OutfitBold",
     textAlign: "center",
     marginBottom: 12,
   },
   description: {
     fontSize: 16,
+    fontFamily: "Outfit",
     textAlign: "center",
     lineHeight: 24,
   },

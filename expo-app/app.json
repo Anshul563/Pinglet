@@ -39,6 +39,15 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
+      ],
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/Outfit/static/*.ttf",
+            "./assets/fonts/Outfit/Outfit-VariableFont_wght.ttf"
+          ]
+        }
       ]
     ],
     "experiments": {

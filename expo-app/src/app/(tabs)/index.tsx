@@ -31,5 +31,6 @@ const styles = StyleSheet.create({
   text: {
     fontSize: 18,
     fontWeight: "600",
+    fontFamily: "OutfitSemiBold",
   },
 });

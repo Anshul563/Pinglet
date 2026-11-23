@@ -1,7 +1,14 @@
 import { Stack } from "expo-router";
 import { ThemeProvider, useTheme } from "@/context/ThemeContext";
 import { setStyle } from "expo-navigation-bar";
+import { useFonts } from "expo-font";
 import { useEffect } from "react";
+import OutfitRegular from "@/assets/fonts/Outfit/static/Outfit-Regular.ttf";
+import OutfitMedium from "@/assets/fonts/Outfit/static/Outfit-Medium.ttf";
+import OutfitSemiBold from "@/assets/fonts/Outfit/static/Outfit-SemiBold.ttf";
+import OutfitBold from "@/assets/fonts/Outfit/static/Outfit-Bold.ttf";
+import OutfitExtraBold from "@/assets/fonts/Outfit/static/Outfit-ExtraBold.ttf";
+import OutfitBlack from "@/assets/fonts/Outfit/static/Outfit-Black.ttf";
 
 function TabsStack() {
   const { theme } = useTheme();
@@ -25,6 +32,17 @@ function TabsStack() {
 }
 
 export default function RootLayout() {
+  const [loaded] = useFonts({
+    Outfit: OutfitRegular,
+    OutfitMedium: OutfitMedium,
+    OutfitSemiBold: OutfitSemiBold,
+    OutfitBold: OutfitBold,
+    OutfitExtraBold: OutfitExtraBold,
+    OutfitBlack: OutfitBlack,
+  });
+
+  if (!loaded) return null;
+
   return (
     <ThemeProvider>
       <TabsStack />
