@@ -35,7 +35,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Scaffold
 import kotlinx.serialization.Serializable
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import live.pinglet.app.auth.AuthEvent
 import live.pinglet.app.auth.AuthRoute
 import live.pinglet.app.auth.AuthViewModel
@@ -46,6 +49,8 @@ import live.pinglet.app.auth.EncryptedTokenStore
 import live.pinglet.app.auth.SessionManager
 import live.pinglet.app.auth.SessionState
 import live.pinglet.app.auth.TokenStore
+import live.pinglet.app.fcm.NotificationRepository
+import live.pinglet.app.fcm.fcmToken
 import live.pinglet.app.ui.screens.ChooseUsernameScreen
 import live.pinglet.app.ui.screens.CreateAccountScreen
 import live.pinglet.app.ui.screens.ForgotPasswordScreen
@@ -56,6 +61,7 @@ import live.pinglet.app.ui.screens.ProfileSetupScreen
 import live.pinglet.app.ui.screens.ResetCodeScreen
 import live.pinglet.app.ui.screens.VerifyEmailScreen
 import live.pinglet.app.ui.screens.OnboardingScreen
+import com.google.firebase.messaging.FirebaseMessaging
 
 @Serializable private data object RootRoute
 @Serializable private data object AuthGraph
@@ -81,7 +87,8 @@ private data class AuthDependencies(
     val repository: AuthRepository,
     val tokenStore: TokenStore,
     val chatApi: ChatApi,
-    val sessionManager: SessionManager
+    val sessionManager: SessionManager,
+    val notificationRepository: NotificationRepository
 )
 
 @Composable
@@ -97,7 +104,8 @@ fun AuthNavigation(
             repository = repository,
             tokenStore = tokenStore,
             chatApi = ChatApi(tokenStore),
-            sessionManager = SessionManager(context.applicationContext, tokenStore, repository)
+            sessionManager = SessionManager(context.applicationContext, tokenStore, repository),
+            notificationRepository = NotificationRepository(context.applicationContext, tokenStore)
         )
     }
     val viewModel: AuthViewModel = viewModel(
@@ -306,9 +314,22 @@ fun AuthNavigation(
                     composable<HomeRoute> {
                         var invite by remember { mutableStateOf<String?>(null) }
                         var profile by remember { mutableStateOf<SessionProfile?>(null) }
+                        var fcmRegistered by remember { mutableStateOf(false) }
                         LaunchedEffect(Unit) {
                             invite = dependencies.sessionManager.consumePendingInvite()
                             profile = dependencies.sessionManager.readProfile()
+                        }
+                        LaunchedEffect(dependencies.tokenStore) {
+                            if (!fcmRegistered) {
+                                fcmRegistered = true
+                                try {
+                                    val token = context.fcmToken
+                                        ?: getFcmToken()
+                                    dependencies.notificationRepository.registerDevice(token, "android")
+                                } catch (_: Exception) {
+                                    // FCM registration failures are non-fatal
+                                }
+                            }
                         }
                         PingletApp(
                             pendingInvite = invite,
@@ -374,4 +395,11 @@ private fun SessionState.toAuthRoute(): AuthRoute = when (this) {
 private fun Uri.inviteUsername(): String? {
     if (host != "pinglet.live") return null
     return pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }
+}
+
+private suspend fun getFcmToken(): String = withContext(Dispatchers.IO) {
+    val deferred = CompletableDeferred<String>()
+    FirebaseMessaging.getInstance().token.addOnSuccessListener { deferred.complete(it) }
+        .addOnFailureListener { deferred.completeExceptionally(it) }
+    deferred.await()
 }

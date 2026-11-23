@@ -1,13 +1,24 @@
 import { Hono } from "hono";
+import { cors } from "hono/cors";
 import { createDb } from "./db";
 import { authRoutes } from "./routes/auth";
 import { chatRoutes } from "./routes/chats";
 import { usernameRoutes } from "./routes/usernames";
 import { notificationRoutes } from "./routes/notifications";
+import { adminRoutes } from "./routes/admin/notifications";
 import type { AppEnv } from "./types";
 import { ApiResponse } from "./utils/api-response";
 
 const app = new Hono<AppEnv>();
+
+app.use("*", cors({
+  origin: ["http://localhost:3000", "https://admin.anshulshakya18168.workers.dev"],
+  allowHeaders: ["Content-Type", "Authorization"],
+  allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  exposeHeaders: ["Content-Length"],
+  maxAge: 600,
+  credentials: true,
+}));
 
 app.use("*", async (c, next) => {
   c.set("db", createDb(c.env.DB));
@@ -22,6 +33,7 @@ app.route("/api/usernames", usernameRoutes);
 app.route("/api/auth", authRoutes);
 app.route("/api/chats", chatRoutes);
 app.route("/api/notifications", notificationRoutes);
+app.route("/api/admin/notifications", adminRoutes);
 
 app.notFound((c) => ApiResponse.notFound(c, "Route not found"));
 

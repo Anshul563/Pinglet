@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "32763251429",
+    "project_id": "pinglet-514a8",
+    "storage_bucket": "pinglet-514a8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:32763251429:android:65e66058a9e2957bc6620c",
+        "android_client_info": {
+          "package_name": "live.pinglet.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCux8kLo4sJ40EiUugD6rtWmxU0SYjaD3E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

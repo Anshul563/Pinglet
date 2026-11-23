@@ -6,7 +6,8 @@ import {
   notificationRecipientsTable,
   notificationsTable,
   usersTable,
-  usernamesTable
+  usernamesTable,
+  deviceTokensTable
 } from "../db/schema";
 import { requireAuth } from "../middleware/auth";
 import type { AppEnv } from "../types";
@@ -233,6 +234,42 @@ notificationRoutes.get("/unseen-count", async (c) => {
     c.env
   ).getUnseenCount(userId);
   return ApiResponse.ok(c, "Unseen count retrieved", { count });
+});
+
+/**
+ * POST /api/notifications/devices
+ * Register an FCM device token for the current user so push notifications
+ * can be delivered to this device.
+ */
+notificationRoutes.post("/devices", async (c) => {
+  const userId = c.get("userId");
+  const db = c.get("db");
+  const body = await c.req.json().catch(() => null);
+  const parsed = RegisterDeviceSchema.safeParse(body);
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "Invalid device registration",
+      parsed.error.issues
+    );
+  }
+
+  const { token, platform } = parsed.data;
+  const now = Date.now();
+
+  await db
+    .insert(deviceTokensTable)
+    .values({ token, user_id: userId, platform, created_at: now, updated_at: now })
+    .onConflictDoUpdate({
+      target: deviceTokensTable.token,
+      set: {
+        user_id: userId,
+        platform,
+        updated_at: now
+      }
+    });
+
+  return ApiResponse.ok(c, "Device registered", { token });
 });
 
 /**

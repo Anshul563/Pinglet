@@ -296,3 +296,15 @@ export const notificationPreferencesTable = sqliteTable("notification_preference
   reminder: int().notNull().default(1),
   updated_at: int().notNull()
 });
+
+// FCM device tokens per user for push notification delivery.
+export const deviceTokensTable = sqliteTable("device_tokens", {
+  token: text().primaryKey().notNull(),
+  user_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  platform: text().notNull().default("android"),
+  created_at: int().notNull(),
+  updated_at: int().notNull()
+}, (table) => [
+  index("idx_device_tokens_user").on(table.user_id),
+  check("device_tokens_platform_check", sql`${table.platform} IN ('android', 'ios', 'web')`)
+]);
