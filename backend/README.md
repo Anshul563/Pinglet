@@ -164,3 +164,19 @@ A Durable Object with SQLite-backed message history is assigned to each
 conversation; hibernatable WebSockets keep inactive rooms inexpensive. Deploy
 the D1 migration and Worker Durable Object migration together before enabling
 this API in production.
+
+## Push notifications
+
+External notification delivery requires QStash and Firebase Cloud Messaging
+configuration. Set `QSTASH_URL`, `QSTASH_TOKEN`,
+`QSTASH_CURRENT_SIGNING_KEY`, and `QSTASH_NEXT_SIGNING_KEY`, along with
+`FCM_SERVICE_ACCOUNT_KEY` (the Firebase service-account JSON with FCM send
+permission) and `FCM_PROJECT_ID`. `QSTASH_CALLBACK_URL` must be the public
+Worker origin, for example `https://backend.example.workers.dev`; the Worker
+adds `/api/notifications/qstash/deliver` when publishing delivery jobs. Put
+local values in `.dev.vars` and configure production values as Worker variables
+or secrets.
+
+The Android app registers its FCM token after sign-in and whenever Firebase
+refreshes it. Android 13 and later also require the user to grant notification
+permission before notifications can appear in the device panel.

@@ -13,7 +13,7 @@ import { requireAuth } from "../middleware/auth";
 import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
 import { NotificationService } from "../services/notifications";
-import { getQStash, getQStashReceiver } from "../lib/upstash";
+import { getQStashReceiver } from "../lib/upstash";
 
 export const notificationRoutes = new Hono<AppEnv>();
 
@@ -306,7 +306,8 @@ notificationRoutes.post("/", async (c) => {
   }
 
   // Validate target users exist so the insert never violates the FK.
-  const targets = input.targetUserIds ?? (input.targetUserId ? [input.targetUserId] : []);
+  const targets = input.targetUserIds ??
+    (input.targetUserId ? [input.targetUserId] : [userId]);
   if (targets.length) {
     const existing = await db
       .select({ id: usersTable.id })
@@ -332,9 +333,10 @@ notificationRoutes.post("/", async (c) => {
     }
   }
 
-  const id = await new NotificationService(c.get("db"), c.env).createNotification(
-    input
-  );
+  const id = await new NotificationService(c.get("db"), c.env).createNotification({
+    ...input,
+    targetUserIds: targets
+  });
   const { items } = await new NotificationService(
     c.get("db"),
     c.env
@@ -471,18 +473,44 @@ async function deliverChannel(
   }
 
   if (channel === "push") {
-    if (c.env.UPSTASH_REDIS_REST_URL && c.env.UPSTASH_REDIS_REST_TOKEN) {
-      const { Redis } = await import("@upstash/redis");
-      const redis = new Redis({
-        url: c.env.UPSTASH_REDIS_REST_URL,
-        token: c.env.UPSTASH_REDIS_REST_TOKEN
-      });
-      const tokens = (await redis.smembers(
-        `notif:devices:${userId}`
-      )) as string[];
-      // Push provider integration (APNs / FCM) goes here. Tokens are kept so
-      // QStash can retry on transient failure.
+    const serviceAccountKey = c.env.FCM_SERVICE_ACCOUNT_KEY;
+    const projectId = c.env.FCM_PROJECT_ID;
+    if (!serviceAccountKey || !projectId) {
+      throw new Error("FCM_SERVICE_ACCOUNT_KEY and FCM_PROJECT_ID must be configured");
     }
+
+    const deviceTokens = await db
+      .select({ token: deviceTokensTable.token })
+      .from(deviceTokensTable)
+      .where(eq(deviceTokensTable.user_id, userId));
+    if (!deviceTokens.length) return;
+
+    const [notification] = await db
+      .select({
+        title: notificationsTable.title,
+        body: notificationsTable.body,
+        data: notificationsTable.data,
+        type: notificationsTable.type
+      })
+      .from(notificationsTable)
+      .where(eq(notificationsTable.id, notificationId))
+      .limit(1);
+    if (!notification) {
+      throw new Error(`Notification ${notificationId} not found`);
+    }
+
+    await sendFcmPush(
+      serviceAccountKey,
+      projectId,
+      deviceTokens.map((device) => device.token),
+      notification.title,
+      notification.body ?? "",
+      {
+        ...JSON.parse(notification.data ?? "{}"),
+        type: notification.type,
+        notificationId
+      }
+    );
     return;
   }
 
@@ -490,4 +518,118 @@ async function deliverChannel(
     // SMS provider integration goes here.
     return;
   }
+}
+
+/**
+ * Send push notification via FCM HTTP v1 API.
+ * Uses a service account key to mint an OAuth2 access token.
+ */
+async function sendFcmPush(
+  serviceAccountKey: string,
+  projectId: string,
+  tokens: string[],
+  title: string,
+  body: string,
+  data: Record<string, unknown>
+): Promise<void> {
+  const accessToken = await getFcmAccessToken(serviceAccountKey);
+  const url = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
+
+  for (const token of tokens) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        message: {
+          token,
+          data: {
+            title,
+            body,
+            ...Object.fromEntries(
+              Object.entries(data).map(([key, value]) => [
+                key,
+                typeof value === "string" ? value : JSON.stringify(value)
+              ])
+            )
+          },
+          android: { priority: "HIGH" }
+        }
+      })
+    });
+
+    if (!response.ok) {
+      const error = await response.text();
+      throw new Error(`FCM send failed (${response.status}): ${error}`);
+    }
+  }
+}
+
+async function getFcmAccessToken(serviceAccountKey: string): Promise<string | null> {
+  const account = JSON.parse(serviceAccountKey) as {
+    client_email?: string;
+    private_key?: string;
+  };
+  if (!account.client_email || !account.private_key) {
+    throw new Error("FCM service account must include client_email and private_key");
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const header = { alg: "RS256", typ: "JWT" };
+  const claim = {
+    iss: account.client_email,
+    scope: "https://www.googleapis.com/auth/firebase.messaging",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600
+  };
+  const encodedHeader = base64UrlEncode(JSON.stringify(header));
+  const encodedClaim = base64UrlEncode(JSON.stringify(claim));
+  const signingInput = `${encodedHeader}.${encodedClaim}`;
+  const privateKey = await crypto.subtle.importKey(
+    "pkcs8",
+    pemToArrayBuffer(account.private_key),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const signature = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    privateKey,
+    new TextEncoder().encode(signingInput)
+  );
+  const encodedSignature = base64UrlEncode(new Uint8Array(signature));
+  const jwt = `${signingInput}.${encodedSignature}`;
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: jwt
+    })
+  });
+  if (!response.ok) {
+    throw new Error(`FCM OAuth token request failed (${response.status}): ${await response.text()}`);
+  }
+  const result = await response.json<{ access_token?: string }>();
+  if (!result.access_token) {
+    throw new Error("FCM OAuth token response did not contain an access token");
+  }
+  return result.access_token;
+}
+
+function base64UrlEncode(input: string | Uint8Array): string {
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function pemToArrayBuffer(pem: string): ArrayBuffer {
+  const b64 = pem.replace(/-----(BEGIN|END) PRIVATE KEY-----/g, "").replace(/\s/g, "");
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes.buffer;
 }

@@ -24,7 +24,7 @@ export default function NotificationsPage() {
   const [title, setTitle] = useState("")
   const [body, setBody] = useState("")
   const [priority, setPriority] = useState<Priority>("normal")
-  const [channels, setChannels] = useState<Channel[]>(["in_app"])
+  const [channels, setChannels] = useState<Channel[]>(["in_app", "push"])
   const [loading, setLoading] = useState(false)
 
   const isBroadcast = mode === "broadcast"

@@ -22,7 +22,20 @@ interface TokenStore {
 
 private val Context.tokenDataStore by preferencesDataStore(name = "encrypted_tokens")
 
-class EncryptedTokenStore(private val context: Context) : TokenStore {
+class EncryptedTokenStore private constructor(private val context: Context) : TokenStore {
+
+    companion object {
+        @Volatile
+        private var instance: EncryptedTokenStore? = null
+        const val KEY_ALIAS = "pinglet_auth_tokens"
+
+        fun getInstance(context: Context): EncryptedTokenStore {
+            return instance ?: synchronized(this) {
+                instance ?: EncryptedTokenStore(context.applicationContext).also { instance = it }
+            }
+        }
+    }
+
     override suspend fun save(tokens: AuthTokens) {
         val access = encrypt(tokens.accessToken)
         val refresh = encrypt(tokens.refreshToken)
@@ -34,9 +47,17 @@ class EncryptedTokenStore(private val context: Context) : TokenStore {
 
     override suspend fun read(): AuthTokens? {
         val prefs = context.tokenDataStore.data.first()
-        val access = prefs[stringPreferencesKey("access")] ?: return null
-        val refresh = prefs[stringPreferencesKey("refresh")] ?: return null
-        return AuthTokens(decrypt(access), decrypt(refresh))
+        val access = prefs[stringPreferencesKey("access")]
+        val refresh = prefs[stringPreferencesKey("refresh")]
+        if (access == null || refresh == null) {
+            return null
+        }
+        return try {
+            AuthTokens(decrypt(access), decrypt(refresh))
+        } catch (error: Exception) {
+            clear()
+            null
+        }
     }
 
     override suspend fun clear() {
@@ -80,8 +101,6 @@ class EncryptedTokenStore(private val context: Context) : TokenStore {
         )
         return generator.generateKey()
     }
-
-    private companion object {
-        const val KEY_ALIAS = "pinglet_auth_tokens"
-    }
 }
+
+fun Context.defaultTokenStore(): TokenStore = EncryptedTokenStore.getInstance(this)

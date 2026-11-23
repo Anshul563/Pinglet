@@ -1,4 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
+import { and, eq, ne } from "drizzle-orm";
+import { createDb } from "../db";
+import { chatParticipantsTable } from "../db/schema";
+import { NotificationService } from "../services/notifications";
+import type { AppEnv } from "../types";
 
 type ChatRoomMessage = {
   id: string;
@@ -25,7 +30,7 @@ type MessagePageRequest = {
   cursor?: string;
 };
 
-type ChatRoomEnvironment = Record<string, never>;
+type ChatRoomEnvironment = AppEnv["Bindings"];
 
 export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
   constructor(ctx: DurableObjectState, env: ChatRoomEnvironment) {
@@ -221,6 +226,37 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     const message = toPublicMessage(stored);
     for (const connectedSocket of this.ctx.getWebSockets()) {
       sendMessage(connectedSocket, message);
+    }
+
+    try {
+      const recipients = await createDb(this.env.DB)
+        .select({ userId: chatParticipantsTable.user_id })
+        .from(chatParticipantsTable)
+        .where(
+          and(
+            eq(chatParticipantsTable.conversation_id, this.ctx.id.name),
+            ne(chatParticipantsTable.user_id, userId)
+          )
+        );
+
+      if (recipients.length) {
+        await new NotificationService(createDb(this.env.DB), this.env)
+          .createNotification({
+            type: "message",
+            actorId: userId,
+            targetUserIds: recipients.map((recipient) => recipient.userId),
+            targetConversationId: this.ctx.id.name,
+            title: "New message",
+            body: stored.body,
+            data: {
+              conversationId: this.ctx.id.name,
+              messageId: stored.id
+            },
+            channels: ["in_app", "push"]
+          });
+      }
+    } catch (error) {
+      console.error("Could not create chat message notification", error);
     }
   }
 

@@ -181,9 +181,8 @@ export class NotificationService {
       )
     );
 
-    // Trigger reliable cross-channel delivery via QStash (fire-and-forget;
-    // failures are retried by QStash, never drop the in-app record).
-    void this.publishDeliveries(notification.id, recipients, channels);
+    // Keep the worker alive until QStash has accepted delivery jobs.
+    await this.publishDeliveries(notification.id, recipients, channels);
 
     return notification.id;
   }
@@ -462,22 +461,32 @@ export class NotificationService {
     recipients: string[],
     channels: NotificationChannel[]
   ): Promise<void> {
+    if (channels.every((channel) => channel === "in_app")) return;
+
     const qstash = getQStash(qstashConfig(this.env));
-    if (!qstash) return;
+    if (!qstash) {
+      throw new Error(
+        "Cannot deliver external notification channels: QStash is not configured"
+      );
+    }
 
     const callbackUrl = this.env.QSTASH_CALLBACK_URL;
     if (!callbackUrl) {
-      console.warn(
-        "QSTASH_CALLBACK_URL not set; skipping QStash cross-channel delivery"
+      throw new Error(
+        "QSTASH_CALLBACK_URL is not set; cannot deliver external notification channels"
       );
-      return;
     }
+
+    const deliveryUrl = new URL(
+      "/api/notifications/qstash/deliver",
+      callbackUrl
+    ).toString();
 
     await Promise.all(
       recipients.flatMap((userId) =>
         channels.map((channel) =>
           qstash.publishJSON({
-            url: callbackUrl,
+            url: deliveryUrl,
             body: {
               notificationId,
               userId,
@@ -489,10 +498,7 @@ export class NotificationService {
           })
         )
       )
-    ).catch((error) => {
-      // QStash publication is best-effort on top of the durable in-app record.
-      console.error("QStash publish failed", error);
-    });
+    );
   }
 
   /* ========================================================================

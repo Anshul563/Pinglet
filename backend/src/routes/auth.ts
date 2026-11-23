@@ -134,6 +134,7 @@ authRoutes.post("/login", async (c) => {
       lastName: user.last_name,
       age: user.age,
       email: user.email,
+      role: user.role,
       username: username?.username ?? null
     }
   });
@@ -164,7 +165,8 @@ authRoutes.post("/refresh", async (c) => {
       first_name: usersTable.first_name,
       last_name: usersTable.last_name,
       age: usersTable.age,
-      email: usersTable.email
+      email: usersTable.email,
+      role: usersTable.role
     })
     .from(usersTable)
     .where(eq(usersTable.id, userId))
@@ -188,6 +190,7 @@ authRoutes.post("/refresh", async (c) => {
       lastName: user.last_name,
       age: user.age,
       email: user.email,
+      role: user.role,
       username: username?.username ?? null
     }
   });

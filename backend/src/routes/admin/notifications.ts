@@ -51,8 +51,10 @@ const AdminCreateNotificationSchema = z.object({
   priority: z.enum(["low", "normal", "high", "urgent"]).default("normal"),
   channels: z
     .array(z.enum(["in_app", "push", "email", "sms"]))
-    .default(["in_app"]),
-  ttlMs: z.number().int().positive().optional()
+    .default(["in_app", "push"]),
+  ttlMs: z.number().int().positive().optional(),
+  targetUserId: z.string().min(1).max(128).optional(),
+  broadcast: z.boolean().default(false)
 });
 
 /**
@@ -70,7 +72,6 @@ adminRoutes.post("/", async (c) => {
   const userId = c.get("userId");
   const db = c.get("db");
   const body = await c.req.json().catch(() => null);
-
   const parsed = AdminCreateNotificationSchema.safeParse(body);
   if (!parsed.success) {
     return ApiResponse.unprocessable(
@@ -80,8 +81,7 @@ adminRoutes.post("/", async (c) => {
     );
   }
 
-  const input = parsed.data;
-  const isBroadcast = (body as { broadcast?: boolean }).broadcast === true;
+  const { targetUserId, broadcast: isBroadcast, ...input } = parsed.data;
   let targetUserIds: string[];
 
   if (isBroadcast) {
@@ -90,7 +90,7 @@ adminRoutes.post("/", async (c) => {
       .from(usersTable);
     targetUserIds = allUsers.map((u) => u.id);
   } else {
-    const targetParsed = TargetUserSchema.safeParse(body);
+    const targetParsed = TargetUserSchema.safeParse({ userId: targetUserId });
     if (!targetParsed.success) {
       return ApiResponse.unprocessable(
         c,

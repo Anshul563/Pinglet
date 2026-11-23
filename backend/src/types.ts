@@ -15,6 +15,9 @@ export type AppBindings = CloudflareBindings & {
   // QStash signing key names (sig_...), used to verify callback signatures.
   QSTASH_CURRENT_SIGNING_KEY: string;
   QSTASH_NEXT_SIGNING_KEY: string;
+  // Firebase service-account credentials are configured as Worker secrets.
+  FCM_SERVICE_ACCOUNT_KEY?: string;
+  FCM_PROJECT_ID?: string;
   // Optional: Resend API key for email deliveries triggered by QStash.
   RESEND_API_KEY?: string;
 };

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import live.pinglet.app.R
 import live.pinglet.app.chat.ChatApi
 import live.pinglet.app.chat.ChatConversation
+import live.pinglet.app.auth.TokenStore
 import live.pinglet.app.ui.components.PingletBottomBar
 import live.pinglet.app.ui.components.PingletTab
 import live.pinglet.app.ui.screens.ChatScreen
@@ -45,7 +46,8 @@ fun PingletApp(
     username: String? = null,
     displayName: String? = null,
     email: String? = null,
-    chatApi: ChatApi? = null
+    chatApi: ChatApi? = null,
+    tokenStore: TokenStore? = null
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(PingletTab.Pings) }
     var showProfile by rememberSaveable { mutableStateOf(false) }
@@ -101,7 +103,8 @@ fun PingletApp(
                     username = username,
                     displayName = displayName,
                     email = email,
-                    onBackClick = { showProfile = false }
+                    onBackClick = { showProfile = false },
+                    tokenStore = tokenStore
                 )
             } else if (showQrCode) {
                 QrCodeScreen(onBackClick = { showQrCode = false })

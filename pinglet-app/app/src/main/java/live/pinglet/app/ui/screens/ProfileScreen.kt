@@ -25,6 +25,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,7 +39,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import live.pinglet.app.R
+import live.pinglet.app.chat.NotificationApi
+import live.pinglet.app.auth.TokenStore
 import live.pinglet.app.ui.theme.PingletTheme
+import kotlinx.coroutines.launch
 
 @Composable
 fun ProfileScreen(
@@ -43,8 +50,13 @@ fun ProfileScreen(
     username: String? = null,
     displayName: String? = null,
     email: String? = null,
-    onBackClick: () -> Unit = {}
+    onBackClick: () -> Unit = {},
+    tokenStore: TokenStore? = null
 ) {
+    val notificationApi = remember { tokenStore?.let { NotificationApi(it) } }
+    val testNotificationResultState = remember { mutableStateOf<String?>(null) }
+    val isSendingState = remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -104,7 +116,26 @@ fun ProfileScreen(
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)
         )
-        ProfileActionsCard()
+        ProfileActionsCard(
+            onTestNotificationClick = {
+                notificationApi?.let { api ->
+                    scope.launch {
+                        isSendingState.value = true
+                        testNotificationResultState.value = null
+                        try {
+                            val result = api.sendTestNotification()
+                            testNotificationResultState.value = result
+                        } catch (e: Exception) {
+                            testNotificationResultState.value = "Failed: ${e.message}"
+                        } finally {
+                            isSendingState.value = false
+                        }
+                    }
+                }
+            },
+            testNotificationResult = testNotificationResultState.value,
+            isSending = isSendingState.value
+        )
     }
 }
 
@@ -224,7 +255,11 @@ private fun DetailRow(label: String, value: String, icon: Int) {
 }
 
 @Composable
-private fun ProfileActionsCard() {
+private fun ProfileActionsCard(
+    onTestNotificationClick: () -> Unit,
+    testNotificationResult: String?,
+    isSending: Boolean
+) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
@@ -249,6 +284,52 @@ private fun ProfileActionsCard() {
                 onClick = {},
                 destructive = true
             )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onTestNotificationClick)
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_notifications),
+                        contentDescription = null,
+                        modifier = Modifier.size(21.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.profile_test_notification),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                if (isSending) {
+                    androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                }
+            }
+            testNotificationResult?.let { result ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = result,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (result.startsWith("Failed")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

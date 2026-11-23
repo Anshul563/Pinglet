@@ -10,3 +10,6 @@ QSTASH_CURRENT_SIGNING_KEY=sig_...
 QSTASH_NEXT_SIGNING_KEY=sig_...
 # Optional: Resend API key for email deliveries triggered by QStash
 RESEND_API_KEY=<your-resend-key>
+# FCM Push Notifications
+FCM_SERVICE_ACCOUNT_KEY=<your-firebase-service-account-json>
+FCM_PROJECT_ID=<your-firebase-project-id>

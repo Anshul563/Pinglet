@@ -3,7 +3,10 @@ package live.pinglet.app.ui
 import android.Manifest
 import android.net.Uri
 import android.os.Build
+import android.util.Log
 import java.io.IOException
+import live.pinglet.app.auth.ContextSessionDataStore
+import live.pinglet.app.auth.defaultTokenStore
 import live.pinglet.app.chat.ChatApi
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -50,7 +53,6 @@ import live.pinglet.app.auth.SessionManager
 import live.pinglet.app.auth.SessionState
 import live.pinglet.app.auth.TokenStore
 import live.pinglet.app.fcm.NotificationRepository
-import live.pinglet.app.fcm.fcmToken
 import live.pinglet.app.ui.screens.ChooseUsernameScreen
 import live.pinglet.app.ui.screens.CreateAccountScreen
 import live.pinglet.app.ui.screens.ForgotPasswordScreen
@@ -98,13 +100,13 @@ fun AuthNavigation(
 ) {
     val context = LocalContext.current
     val dependencies = remember(context) {
-        val tokenStore = EncryptedTokenStore(context.applicationContext)
+        val tokenStore = context.applicationContext.defaultTokenStore()
         val repository = ApiAuthRepository(tokenStore)
         AuthDependencies(
             repository = repository,
             tokenStore = tokenStore,
             chatApi = ChatApi(tokenStore),
-            sessionManager = SessionManager(context.applicationContext, tokenStore, repository),
+            sessionManager = SessionManager(ContextSessionDataStore(context.applicationContext), tokenStore, repository),
             notificationRepository = NotificationRepository(context.applicationContext, tokenStore)
         )
     }
@@ -314,21 +316,18 @@ fun AuthNavigation(
                     composable<HomeRoute> {
                         var invite by remember { mutableStateOf<String?>(null) }
                         var profile by remember { mutableStateOf<SessionProfile?>(null) }
-                        var fcmRegistered by remember { mutableStateOf(false) }
                         LaunchedEffect(Unit) {
                             invite = dependencies.sessionManager.consumePendingInvite()
                             profile = dependencies.sessionManager.readProfile()
                         }
                         LaunchedEffect(dependencies.tokenStore) {
-                            if (!fcmRegistered) {
-                                fcmRegistered = true
-                                try {
-                                    val token = context.fcmToken
-                                        ?: getFcmToken()
-                                    dependencies.notificationRepository.registerDevice(token, "android")
-                                } catch (_: Exception) {
-                                    // FCM registration failures are non-fatal
-                                }
+                            try {
+                                dependencies.notificationRepository.registerDevice(
+                                    getFcmToken(),
+                                    "android"
+                                )
+                            } catch (error: Exception) {
+                                Log.e("PingletNotifications", "Could not register FCM device", error)
                             }
                         }
                         PingletApp(
@@ -336,7 +335,8 @@ fun AuthNavigation(
                             username = profile?.username,
                             displayName = profile?.displayName,
                             email = profile?.email,
-                            chatApi = dependencies.chatApi
+                            chatApi = dependencies.chatApi,
+                            tokenStore = dependencies.tokenStore
                         )
                     }
                 }

@@ -70,6 +70,7 @@
     <string name="profile_edit">Edit profile</string>
     <string name="profile_settings">Settings</string>
     <string name="profile_logout">Log out</string>
+<string name="profile_test_notification">Send Test Notification</string>
 
 <!-- First-launch onboarding -->
 <string name="intro_chat_title">Chat that feels alive</string>
