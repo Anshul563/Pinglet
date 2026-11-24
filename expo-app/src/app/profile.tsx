@@ -1,7 +1,7 @@
 import { View, StyleSheet, Text, TouchableOpacity, Alert, ActivityIndicator } from "react-native";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { BackButton } from "@/components/BackButton";
@@ -38,6 +38,12 @@ export default function ProfileScreen() {
   useEffect(() => {
     loadAvatar();
   }, [loadAvatar]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadAvatar();
+    }, [loadAvatar])
+  );
 
   const handleChangePhoto = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -100,7 +106,12 @@ export default function ProfileScreen() {
               <ActivityIndicator color={theme.accent} />
             </View>
           ) : avatarUrl ? (
-            <Image source={{ uri: avatarUrl }} style={styles.avatar} contentFit="cover" />
+            <Image
+              source={{ uri: avatarUrl }}
+              style={styles.avatar}
+              contentFit="cover"
+              onError={() => setAvatarUrl(null)}
+            />
           ) : (
             <View style={[styles.avatar, { backgroundColor: theme.accent }]}>
               <Text style={[styles.avatarInitials, { color: theme.white }]}>{initials}</Text>

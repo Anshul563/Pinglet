@@ -5,6 +5,9 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import BellIcon from "@hugeicons/core-free-icons/BellIcon";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
+import { getMyAvatarUrl } from "@/lib/avatars";
+import { useState, useEffect, useCallback } from "react";
+import { useFocusEffect } from "expo-router";
 
 export function TopAppBar({ onProfilePress, onNotificationPress }: {
   onProfilePress?: () => void;
@@ -12,6 +15,26 @@ export function TopAppBar({ onProfilePress, onNotificationPress }: {
 }) {
   const { theme } = useTheme();
   const { user } = useAuth();
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const url = await getMyAvatarUrl();
+      setAvatarUrl(url);
+    } catch {
+      setAvatarUrl(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load])
+  );
 
   const initials = user
     ? `${user.firstName?.[0] ?? ""}${user.lastName?.[0] ?? ""}`.toUpperCase() || (user.email?.[0] ?? "?").toUpperCase()
@@ -47,13 +70,17 @@ export function TopAppBar({ onProfilePress, onNotificationPress }: {
           />
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.profileContainer, { backgroundColor: theme.accent }]}
+          style={[styles.profileContainer, { backgroundColor: avatarUrl ? "transparent" : theme.accent }]}
           onPress={onProfilePress}
           accessibilityLabel="Open profile"
         >
-          <Text style={[styles.profileInitials, { color: theme.white }]}>
-            {initials}
-          </Text>
+          {avatarUrl ? (
+            <Image source={{ uri: avatarUrl }} style={styles.profileImage} contentFit="cover" />
+          ) : (
+            <Text style={[styles.profileInitials, { color: theme.white }]}>
+              {initials}
+            </Text>
+          )}
         </TouchableOpacity>
       </View>
     </SafeAreaView>
@@ -106,5 +133,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: "700",
     fontFamily: "OutfitBold",
+  },
+  profileImage: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
   },
 });
