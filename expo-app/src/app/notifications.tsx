@@ -93,7 +93,7 @@ export default function NotificationsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <View style={[styles.header, { borderBottomColor: theme.border }]}>
+      <View style={styles.header}>
         <BackButton onPress={() => router.back()} isBackgroundVisible={false} />
         <Text style={[styles.title, { color: theme.text }]}>Notifications</Text>
         <TouchableOpacity
