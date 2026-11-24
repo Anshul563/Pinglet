@@ -17,15 +17,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import EyeIcon from "@hugeicons/core-free-icons/EyeIcon";
 import EyeOffIcon from "@hugeicons/core-free-icons/EyeOffIcon";
-import GoogleIcon from "@hugeicons/core-free-icons/GoogleIcon";
-import Facebook01Icon from "@hugeicons/core-free-icons/Facebook01Icon";
 import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { router } from "expo-router";
 
-const GOOGLE_BLUE = "#4285F4";
-const FACEBOOK_BLUE = "#1877F2";
+
 
 export default function Login() {
   const { theme } = useTheme();
@@ -70,12 +67,6 @@ export default function Login() {
       setSubmitting(false);
     }
   };
-
-  const comingSoon = (provider: string) =>
-    Alert.alert(
-      `${provider} sign-in`,
-      `${provider} sign-in isn't available yet. Please use your email and password.`
-    );
 
   return (
     <View style={styles.root}>
@@ -212,48 +203,6 @@ export default function Login() {
             >
               <Text style={styles.primaryButtonText}>
                 {submitting ? "Logging in…" : "Log In"}
-              </Text>
-            </TouchableOpacity>
-
-            <View style={styles.divider}>
-              <View style={[styles.dividerLine, { backgroundColor: palette.line }]} />
-              <Text style={[styles.dividerText, { color: palette.orText }]}>Or</Text>
-              <View style={[styles.dividerLine, { backgroundColor: palette.line }]} />
-            </View>
-
-            <TouchableOpacity
-              style={[
-                styles.socialButton,
-                {
-                  backgroundColor: palette.fieldBg,
-                  borderColor: palette.fieldBorder,
-                  shadowColor: palette.cardShadow,
-                },
-              ]}
-              onPress={() => comingSoon("Google")}
-              activeOpacity={0.85}
-            >
-              <HugeiconsIcon icon={GoogleIcon} size={20} color={GOOGLE_BLUE} strokeWidth={2} />
-              <Text style={[styles.socialText, { color: palette.fieldText }]}>
-                Continue with Google
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.socialButton,
-                {
-                  backgroundColor: palette.fieldBg,
-                  borderColor: palette.fieldBorder,
-                  shadowColor: palette.cardShadow,
-                },
-              ]}
-              onPress={() => comingSoon("Facebook")}
-              activeOpacity={0.85}
-            >
-              <HugeiconsIcon icon={Facebook01Icon} size={20} color={FACEBOOK_BLUE} strokeWidth={2} />
-              <Text style={[styles.socialText, { color: palette.fieldText }]}>
-                Continue with Facebook
               </Text>
             </TouchableOpacity>
 
