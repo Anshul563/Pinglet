@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { apiRequest, setTokens, clearTokens, getAccessToken, refreshAccessToken } from "@/lib/api";
+import { apiRequest, setTokens, clearTokens, getAccessToken } from "@/lib/api";
 import { onAuthCleared } from "@/lib/storage";
 
 export interface AuthUser {
@@ -43,19 +43,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return;
     }
 
-    // Try the real profile endpoint first, refreshing the access token if
-    // needed. This restores name, email and username after an app reload.
-    let result = await apiRequest<AuthUser>("GET", "/api/auth/me", undefined, {
+    // apiRequest refreshes the access token automatically on 401, so this
+    // restores name, email and username after an app reload.
+    const result = await apiRequest<AuthUser>("GET", "/api/auth/me", undefined, {
       authenticated: true,
     });
-
-    if (!result.success && result.statusCode === 401) {
-      if (await refreshAccessToken()) {
-        result = await apiRequest<AuthUser>("GET", "/api/auth/me", undefined, {
-          authenticated: true,
-        });
-      }
-    }
 
     if (result.success && result.data) {
       set({ user: result.data, isAuthenticated: true });
