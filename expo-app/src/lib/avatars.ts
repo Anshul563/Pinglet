@@ -13,10 +13,11 @@ export async function getMyAvatarUrl(): Promise<string | null> {
   return `${API_BASE_URL}${result.data.url}`;
 }
 
-export async function uploadAvatar(uri: string, mimeType?: string): Promise<string | null> {
-  const token = await (await import("@/lib/api")).getAccessToken();
-  const response = await fetch(uri);
-  const blob = await response.blob();
+export async function uploadAvatar(uri: string, mimeType?: string): Promise<string> {
+  const { getAccessToken } = await import("@/lib/api");
+  const token = await getAccessToken();
+  const fileResponse = await fetch(uri);
+  const blob = await fileResponse.blob();
   const form = new FormData();
   form.append("avatar", blob, "avatar.jpg");
 
@@ -25,10 +26,19 @@ export async function uploadAvatar(uri: string, mimeType?: string): Promise<stri
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: form,
   });
-  const json = await res.json().catch(() => null);
-  if (!res.ok || !json?.success) return null;
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // ignore
+  }
+  if (!res.ok || !json?.success) {
+    throw new Error(json?.message || `Upload failed (HTTP ${res.status})`);
+  }
   const url = json?.data?.url;
-  return url ? `${API_BASE_URL}${url}` : null;
+  if (!url) throw new Error("No URL returned");
+  return `${API_BASE_URL}${url}`;
 }
 
 export async function removeAvatar(): Promise<boolean> {

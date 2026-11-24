@@ -55,11 +55,11 @@ export default function ProfileScreen() {
     const asset = result.assets[0];
     setUploading(true);
     try {
-      const url = await uploadAvatar(asset.uri, asset.mimeType || "image/jpeg");
-      if (url) {
+      try {
+        const url = await uploadAvatar(asset.uri, asset.mimeType || "image/jpeg");
         setAvatarUrl(url);
-      } else {
-        Alert.alert("Upload failed", "Could not upload avatar. Try again.");
+      } catch (e) {
+        Alert.alert("Upload failed", (e as Error).message || "Could not upload avatar. Try again.");
       }
     } finally {
       setUploading(false);
