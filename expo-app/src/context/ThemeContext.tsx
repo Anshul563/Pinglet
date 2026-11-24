@@ -1,45 +1,14 @@
-import { createContext, useContext, useState, useMemo, ReactNode } from "react";
+import React, { useEffect } from "react";
 import { useColorScheme } from "react-native";
-import { Theme, LightTheme, DarkTheme, ThemeName } from "@/theme/theme";
+import { useThemeStore } from "@/stores/themeStore";
 
-const ThemeContext = createContext<{
-  theme: Theme;
-  toggleTheme: () => void;
-  setTheme: (name: ThemeName) => void;
-} | undefined>(undefined);
-
-export function ThemeProvider({ children }: { children: ReactNode }) {
+export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const scheme = useColorScheme();
-  const [userTheme, setUserTheme] = useState<ThemeName | null>(null);
-
-  const effectiveName: ThemeName = useMemo(
-    () => (userTheme ?? (scheme === "dark" ? "dark" : "light")),
-    [userTheme, scheme]
-  );
-  const theme = useMemo(
-    () => (effectiveName === "dark" ? DarkTheme : LightTheme),
-    [effectiveName]
-  );
-
-  const setTheme = (name: ThemeName) => {
-    setUserTheme(name);
-  };
-
-  const toggleTheme = () => {
-    setUserTheme((prev) => (prev === "dark" ? "light" : "dark"));
-  };
-
-  return (
-    <ThemeContext.Provider value={{ theme, toggleTheme, setTheme }}>
-      {children}
-    </ThemeContext.Provider>
-  );
+  const setSystemScheme = useThemeStore((s) => s.setSystemScheme);
+  useEffect(() => {
+    setSystemScheme(scheme === "dark" ? "dark" : "light");
+  }, [scheme, setSystemScheme]);
+  return <>{children}</>;
 }
 
-export function useTheme() {
-  const ctx = useContext(ThemeContext);
-  if (!ctx) {
-    throw new Error("useTheme must be used within a ThemeProvider");
-  }
-  return ctx;
-}
+export { useTheme } from "@/stores/themeStore";
