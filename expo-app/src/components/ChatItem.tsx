@@ -1,18 +1,24 @@
 import { View, StyleSheet, Text, TouchableOpacity } from "react-native";
-import { Image } from "expo-image";
 import { useTheme } from "@/context/ThemeContext";
 
 type Chat = {
   id: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
   lastMessage: string;
   time: string;
-  avatar: any;
+  avatar?: any;
   unreadCount: number;
 };
 
 export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void }) {
   const { theme } = useTheme();
+
+  const initials = (
+    (chat.firstName?.[0] ?? chat.name?.[0] ?? "") +
+    (chat.lastName?.[0] ?? "")
+  ).toUpperCase();
 
   return (
     <TouchableOpacity
@@ -24,7 +30,11 @@ export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void })
       activeOpacity={0.8}
     >
       <View style={styles.avatarWrapper}>
-        <Image source={chat.avatar} style={styles.avatar} />
+        <View style={[styles.avatar, { backgroundColor: theme.accent }]}>
+          <Text style={[styles.avatarInitials, { color: theme.white }]}>
+            {initials || "?"}
+          </Text>
+        </View>
         {chat.unreadCount > 0 && (
           <View style={[styles.badge, { backgroundColor: theme.accent }]}>
             <Text style={[styles.badgeText, { color: theme.white }]}>
@@ -70,6 +80,13 @@ const styles = StyleSheet.create({
     width: "100%",
     height: "100%",
     borderRadius: 26,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarInitials: {
+    fontSize: 18,
+    fontWeight: "700",
+    fontFamily: "OutfitBold",
   },
   badge: {
     position: "absolute",
@@ -97,16 +114,17 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   name: {
-    fontSize: 16,
+    fontSize: 14,
     fontWeight: "600",
     fontFamily: "OutfitSemiBold",
   },
+  
   time: {
-    fontSize: 14,
+    fontSize: 12,
     fontFamily: "Outfit",
   },
   preview: {
-    fontSize: 14,
+    fontSize: 13,
     fontFamily: "Outfit",
   },
 });

@@ -3,14 +3,20 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import ArrowLeft01Icon from "@hugeicons/core-free-icons/ArrowLeft01Icon";
 import { useTheme } from "@/context/ThemeContext";
 
-export function BackButton({ onPress }: { onPress: () => void }) {
+export function BackButton({
+  onPress,
+  isBackgroundVisible = true,
+}: {
+  onPress: () => void;
+  isBackgroundVisible?: boolean;
+}) {
   const { theme } = useTheme();
 
   return (
     <TouchableOpacity
       style={[
         styles.container,
-        { backgroundColor: theme.surface },
+        isBackgroundVisible && { backgroundColor: theme.surface },
       ]}
       onPress={onPress}
       accessibilityLabel="Go back"

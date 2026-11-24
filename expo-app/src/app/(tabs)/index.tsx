@@ -1,68 +1,26 @@
-import { View, Text, StyleSheet, FlatList, TouchableOpacity } from "react-native";
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import AddCircleIcon from "@hugeicons/core-free-icons/AddCircleIcon";
+import Add01Icon from "@hugeicons/core-free-icons/Add01Icon";
 import { useTheme } from "@/context/ThemeContext";
 import { TopAppBar } from "@/components/TopAppBar";
 import { ChatItem } from "@/components/ChatItem";
 import { router } from "expo-router";
-import React from "react";
+import { useAuth } from "@/context/AuthContext";
+import React, { useCallback, useEffect, useState } from "react";
+import { getConversations } from "@/lib/chat";
+import { getAccessToken } from "@/lib/api";
 
 type Chat = {
   id: string;
   name: string;
+  firstName?: string;
+  lastName?: string;
   lastMessage: string;
   time: string;
-  avatar: any;
   unreadCount: number;
   favorite?: boolean;
   group?: boolean;
 };
-
-const DUMMY_CHATS: Chat[] = [
-  {
-    id: "1",
-    name: "Sarah Chen",
-    lastMessage: "Hey, are we still meeting tomorrow?",
-    time: "9:41 AM",
-    avatar: require("@/assets/images/Pinglet.png"),
-    unreadCount: 2,
-    favorite: true,
-  },
-  {
-    id: "2",
-    name: "Mike Rodriguez",
-    lastMessage: "Can you send me the notes from today?",
-    time: "Yesterday",
-    avatar: require("@/assets/images/Pinglet.png"),
-    unreadCount: 0,
-  },
-  {
-    id: "3",
-    name: "Emily Watson",
-    lastMessage: "That looks great! Thanks!",
-    time: "Yesterday",
-    avatar: require("@/assets/images/Pinglet.png"),
-    unreadCount: 1,
-    favorite: true,
-  },
-  {
-    id: "4",
-    name: "Design Team",
-    lastMessage: "New mockups are ready for review",
-    time: "Mon",
-    avatar: require("@/assets/images/Pinglet.png"),
-    unreadCount: 0,
-    group: true,
-  },
-  {
-    id: "5",
-    name: "Lisa Thompson",
-    lastMessage: "Did you see the latest update?",
-    time: "Mon",
-    avatar: require("@/assets/images/Pinglet.png"),
-    unreadCount: 3,
-  },
-];
 
 type Filter = "all" | "unread" | "favorite" | "groups";
 
@@ -75,7 +33,47 @@ const FILTERS: { key: Filter; label: string }[] = [
 
 export default function Chats() {
   const { theme } = useTheme();
-  const [filter, setFilter] = React.useState<Filter>("all");
+  const { isAuthenticated } = useAuth();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [chats, setChats] = useState<Chat[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        setError("Please sign in to view your chats.");
+        setChats([]);
+        return;
+      }
+      const convs = await getConversations();
+      const mapped: Chat[] = convs.map((c) => ({
+        id: c.id,
+        name: `${c.participant.firstName} ${c.participant.lastName}`.trim() || c.participant.username,
+        firstName: c.participant.firstName,
+        lastName: c.participant.lastName,
+        lastMessage: "",
+        time: "",
+        unreadCount: 0,
+      }));
+      setChats(mapped);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      load();
+    } else {
+      setLoading(false);
+    }
+  }, [isAuthenticated, load]);
 
   const onProfilePress = () => {
     router.push("/profile");
@@ -85,7 +83,7 @@ export default function Chats() {
     router.push("/chat/new" as any);
   };
 
-  const filteredChats = DUMMY_CHATS.filter((chat) => {
+  const filteredChats = chats.filter((chat) => {
     if (filter === "unread") return chat.unreadCount > 0;
     if (filter === "favorite") return chat.favorite === true;
     if (filter === "groups") return chat.group === true;
@@ -95,7 +93,7 @@ export default function Chats() {
   const renderItem = ({ item }: { item: Chat }) => (
     <ChatItem
       chat={item}
-      onPress={() => router.push(`/chat/${item.id}` as any)}
+      onPress={() => router.push(`/chat/${item.id}?name=${encodeURIComponent(item.name)}&firstName=${encodeURIComponent(item.firstName ?? "")}&lastName=${encodeURIComponent(item.lastName ?? "")}` as any)}
     />
   );
 
@@ -108,10 +106,7 @@ export default function Chats() {
           return (
             <TouchableOpacity
               key={f.key}
-              style={[
-                styles.filterPill,
-                active && styles.filterPillActive,
-              ]}
+              style={[styles.filterPill, active && styles.filterPillActive]}
               onPress={() => setFilter(f.key)}
             >
               <Text
@@ -127,43 +122,46 @@ export default function Chats() {
           );
         })}
         <TouchableOpacity
-          style={[
-            styles.createButton,
-            { backgroundColor: theme.accent },
-          ]}
+          style={styles.createButton}
           onPress={onCreateChat}
           accessibilityLabel="Create new chat"
         >
-          <HugeiconsIcon
-            icon={AddCircleIcon}
-            size={20}
-            color={theme.white}
-            strokeWidth={2.5}
-          />
+          <HugeiconsIcon icon={Add01Icon} size={20} color={theme.muted} strokeWidth={1.7} />
         </TouchableOpacity>
       </View>
-      <FlatList
-        data={filteredChats}
-        renderItem={renderItem}
-        keyExtractor={(item) => item.id}
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.listContent}
-        ListEmptyComponent={() => (
-          <View style={styles.emptyContainer}>
-            <Text style={[styles.emptyText, { color: theme.muted }]}>
-              No chats yet
-            </Text>
-          </View>
-        )}
-      />
+      {loading ? (
+        <View style={styles.centered}>
+          <ActivityIndicator color={theme.accent} />
+        </View>
+      ) : error ? (
+        <View style={styles.centered}>
+          <Text style={[styles.emptyText, { color: theme.muted }]}>{error}</Text>
+          <TouchableOpacity onPress={load} style={styles.retryButton}>
+            <Text style={[styles.retryText, { color: theme.accent }]}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <FlatList
+          data={filteredChats}
+          renderItem={renderItem}
+          keyExtractor={(item) => item.id}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.listContent}
+          ListEmptyComponent={() => (
+            <View style={styles.emptyContainer}>
+              <Text style={[styles.emptyText, { color: theme.muted }]}>
+                No chats yet
+              </Text>
+            </View>
+          )}
+        />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
+  container: { flex: 1 },
   filtersContainer: {
     flexDirection: "row",
     alignItems: "center",
@@ -175,8 +173,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: "#B8B8B8",
@@ -186,14 +184,8 @@ const styles = StyleSheet.create({
     backgroundColor: "#1A1A1A",
     borderColor: "#A828F5",
   },
-  filterLabel: {
-    fontSize: 14,
-    fontFamily: "Outfit",
-    fontWeight: "500",
-  },
-  filterLabelActive: {
-    fontWeight: "600",
-  },
+  filterLabel: { fontSize: 14, fontFamily: "Outfit", fontWeight: "500" },
+  filterLabelActive: { fontWeight: "600" },
   createButton: {
     width: 36,
     height: 36,
@@ -201,18 +193,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginLeft: 8,
+    borderWidth: 1,
+    borderColor: "#B8B8B8",
   },
-  listContent: {
-    paddingBottom: 100,
-  },
-  emptyContainer: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingTop: 100,
-  },
-  emptyText: {
-    fontSize: 16,
-    fontFamily: "Outfit",
-  },
+  listContent: { paddingBottom: 100 },
+  centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
+  emptyContainer: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 100 },
+  emptyText: { fontSize: 16, fontFamily: "Outfit" },
+  retryButton: { paddingVertical: 8, paddingHorizontal: 16 },
+  retryText: { fontSize: 14, fontWeight: "600" },
 });

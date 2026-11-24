@@ -1,5 +1,6 @@
 import { Stack } from "expo-router";
 import { ThemeProvider, useTheme } from "@/context/ThemeContext";
+import { AuthProvider } from "@/context/AuthContext";
 import { setStyle } from "expo-navigation-bar";
 import { useFonts } from "expo-font";
 import { useEffect } from "react";
@@ -27,6 +28,8 @@ function TabsStack() {
       />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="profile" options={{ headerShown: false }} />
+      <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
+      <Stack.Screen name="chat/new" options={{ headerShown: false }} />
     </Stack>
   );
 }
@@ -45,7 +48,9 @@ export default function RootLayout() {
 
   return (
     <ThemeProvider>
-      <TabsStack />
+      <AuthProvider>
+        <TabsStack />
+      </AuthProvider>
     </ThemeProvider>
   );
 }

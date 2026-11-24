@@ -48,7 +48,8 @@
             "./assets/fonts/Outfit/Outfit-VariableFont_wght.ttf"
           ]
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

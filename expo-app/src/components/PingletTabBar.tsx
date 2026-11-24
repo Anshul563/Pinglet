@@ -139,7 +139,10 @@ function PingletTabBar({ state, descriptors, insets }: any) {
     <View
       style={[
         styles.barContainer,
-        { paddingBottom: Math.max(insets?.bottom ?? 0, 12) },
+        {
+          paddingBottom: Math.max(insets?.bottom ?? 0, 12),
+          backgroundColor: theme.background,
+        },
       ]}
     >
       <View style={styles.barRow}>
@@ -166,6 +169,8 @@ function PingletTabBar({ state, descriptors, insets }: any) {
 }
 
 export default function PingletTabs() {
+  const { theme } = useTheme();
+
   return (
     <Tabs
       tabBar={(props) => <PingletTabBar {...props} />}
@@ -176,7 +181,7 @@ export default function PingletTabs() {
           bottom: 0,
           left: 0,
           right: 0,
-          backgroundColor: "transparent",
+          backgroundColor: theme.background,
         },
       }}
     >
@@ -234,6 +239,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
     marginTop: 2,
+    fontFamily: "Outfit",
   },
   glassSearch: {
     width: 58,

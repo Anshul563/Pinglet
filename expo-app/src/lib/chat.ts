@@ -1,0 +1,68 @@
+import { apiRequest } from "@/lib/api";
+
+export interface ChatUser {
+  id: string;
+  username: string;
+  firstName: string;
+  lastName: string;
+}
+
+export interface ChatConversation {
+  id: string;
+  createdAt: number;
+  participant: ChatUser;
+}
+
+export interface ChatMessage {
+  id: string;
+  senderId: string;
+  clientMessageId: string;
+  text: string;
+  createdAt: number;
+}
+
+export async function getConversations(): Promise<ChatConversation[]> {
+  const result = await apiRequest<{ id: string; createdAt: number; participant: ChatUser }[]>(
+    "GET",
+    "/api/chats",
+    undefined,
+    { authenticated: true }
+  );
+  if (!result.success || !result.data) return [];
+  return result.data;
+}
+
+export async function openDirectChat(username: string): Promise<ChatConversation | null> {
+  const result = await apiRequest<ChatConversation>("POST", "/api/chats/direct", { username }, { authenticated: true });
+  if (!result.success || !result.data) return null;
+  return result.data;
+}
+
+export async function getMessages(conversationId: string, limit = 100): Promise<{ messages: ChatMessage[]; nextCursor: string | null }> {
+  const result = await apiRequest<{ messages: ChatMessage[]; nextCursor: string | null }>(
+    "GET",
+    `/api/chats/${encodeURIComponent(conversationId)}/messages?limit=${limit}`,
+    undefined,
+    { authenticated: true }
+  );
+  if (!result.success || !result.data) return { messages: [], nextCursor: null };
+  return result.data;
+}
+
+export async function searchUsers(query: string): Promise<ChatUser[]> {
+  if (query.trim().length < 3) return [];
+  const result = await apiRequest<ChatUser[]>(
+    "GET",
+    `/api/usernames/search?q=${encodeURIComponent(query)}`,
+    undefined,
+    { authenticated: true }
+  );
+  if (!result.success || !result.data) return [];
+  return result.data;
+}
+
+export function createWebSocket(conversationId: string, token: string): WebSocket {
+  const url = `wss://backend.anshulshakya18168.workers.dev/api/chats/${encodeURIComponent(conversationId)}/ws`;
+  const socket = new WebSocket(url, { headers: { Authorization: `Bearer ${token}` } } as any);
+  return socket;
+}
