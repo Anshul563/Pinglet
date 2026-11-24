@@ -1,92 +1,43 @@
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator } from "react-native";
-import { CameraView, useCameraPermissions } from "expo-camera";
+import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
+import { Image } from "expo-image";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import QrCode01Icon from "@hugeicons/core-free-icons/QrCode01Icon";
+import QrCodeScanIcon from "@hugeicons/core-free-icons/QrCodeScanIcon";
 import { useTheme } from "@/context/ThemeContext";
+import { useAuth } from "@/context/AuthContext";
 import { BackButton } from "@/components/BackButton";
 import { router } from "expo-router";
-import { useState, useCallback } from "react";
-import { openDirectChat } from "@/lib/chat";
 
 export default function QrScreen() {
   const { theme } = useTheme();
-  const [permission, requestPermission] = useCameraPermissions();
-  const [scanned, setScanned] = useState(false);
-
-  const handleScan = useCallback(
-    async ({ data }: { data: string }) => {
-      if (scanned) return;
-      setScanned(true);
-      try {
-        const value = data.trim();
-        const conv = await openDirectChat(value);
-        if (conv) {
-          const fullName =
-            `${conv.participant.firstName} ${conv.participant.lastName}`.trim() ||
-            conv.participant.username;
-          router.replace(
-            `/chat/${conv.id}?name=${encodeURIComponent(fullName)}&firstName=${encodeURIComponent(conv.participant.firstName)}&lastName=${encodeURIComponent(conv.participant.lastName)}` as any
-          );
-        } else {
-          Alert.alert("Scanned", value, [
-            { text: "OK", onPress: () => setScanned(false) },
-          ]);
-        }
-      } catch {
-        Alert.alert("Error", "Could not open chat for this code.", [
-          { text: "OK", onPress: () => setScanned(false) },
-        ]);
-      }
-    },
-    [scanned]
-  );
-
-  if (!permission) {
-    return (
-      <View style={[styles.container, { backgroundColor: theme.background }]}>
-        <ActivityIndicator color={theme.accent} />
-      </View>
-    );
-  }
-
-  if (!permission.granted) {
-    return (
-      <View style={[styles.container, { backgroundColor: theme.background }]}>
-        <View style={styles.centered}>
-          <HugeiconsIcon icon={QrCode01Icon} size={48} color={theme.muted} strokeWidth={1.5} />
-          <Text style={[styles.message, { color: theme.text }]}>
-            Camera permission is required to scan QR codes.
-          </Text>
-          <TouchableOpacity
-            style={[styles.button, { backgroundColor: theme.accent }]}
-            onPress={requestPermission}
-          >
-            <Text style={[styles.buttonText, { color: theme.white }]}>Grant permission</Text>
-          </TouchableOpacity>
-        </View>
-        <BackButton onPress={() => router.back()} isBackgroundVisible={false} />
-      </View>
-    );
-  }
+  const { user } = useAuth();
+  const data = user?.username || user?.id || "pinglet";
+  const name = `${user?.firstName ?? ""} ${user?.lastName ?? ""}`.trim() || "Pinglet User";
+  const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(data)}&bgcolor=ffffff&color=000000&margin=10`;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <CameraView
-        style={StyleSheet.absoluteFill}
-        facing="back"
-        onBarcodeScanned={scanned ? undefined : handleScan}
-        barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-      />
-      <View style={styles.overlay}>
-        <View style={styles.topBar}>
-          <BackButton onPress={() => router.back()} isBackgroundVisible={false} />
-          <Text style={[styles.title, { color: "#FFFFFF" }]}>Scan QR code</Text>
-          <View style={{ width: 36 }} />
+      <View style={[styles.header, { borderBottomColor: theme.border }]}>
+        <BackButton onPress={() => router.back()} isBackgroundVisible={false} />
+        <Text style={[styles.title, { color: theme.text }]}>My QR Code</Text>
+        <TouchableOpacity
+          style={[styles.scanButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
+          onPress={() => router.push("/qr-scan" as any)}
+          accessibilityLabel="Scan QR code"
+        >
+          <HugeiconsIcon icon={QrCodeScanIcon} size={20} color={theme.text} strokeWidth={2} />
+          <Text style={[styles.scanText, { color: theme.text }]}>Scan</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.content}>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Image source={{ uri: qrUrl }} style={styles.qr} contentFit="contain" />
+          <Text style={[styles.name, { color: theme.text }]}>{name}</Text>
+          <Text style={[styles.username, { color: theme.muted }]}>@{data}</Text>
         </View>
-        <View style={styles.frameWrap}>
-          <View style={styles.frame} />
-        </View>
-        <Text style={styles.hint}>Align the QR code within the frame</Text>
+        <Text style={[styles.hint, { color: theme.muted }]}>
+          Share this QR code so others can find and message you.
+        </Text>
       </View>
     </View>
   );
@@ -94,21 +45,36 @@ export default function QrScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
-  message: { fontSize: 16, fontFamily: "Outfit", textAlign: "center" },
-  button: { paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12 },
-  buttonText: { fontSize: 15, fontWeight: "600", fontFamily: "OutfitSemiBold" },
-  overlay: { ...StyleSheet.absoluteFill, justifyContent: "space-between", padding: 16 },
-  topBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: 40 },
-  title: { fontSize: 18, fontWeight: "700", fontFamily: "OutfitSemiBold" },
-  frameWrap: { flex: 1, alignItems: "center", justifyContent: "center" },
-  frame: {
-    width: 240,
-    height: 240,
-    borderWidth: 3,
-    borderColor: "#FFFFFF",
-    borderRadius: 20,
-    backgroundColor: "transparent",
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingTop: 52,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 10,
   },
-  hint: { textAlign: "center", color: "#FFFFFF", fontSize: 14, fontFamily: "Outfit", marginBottom: 24 },
+  title: { flex: 1, fontSize: 18, fontWeight: "700", fontFamily: "OutfitSemiBold" },
+  scanButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  scanText: { fontSize: 13, fontWeight: "600", fontFamily: "OutfitSemiBold" },
+  content: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 20 },
+  card: {
+    alignItems: "center",
+    padding: 24,
+    borderRadius: 20,
+    borderWidth: 1,
+    gap: 12,
+  },
+  qr: { width: 240, height: 240 },
+  name: { fontSize: 18, fontWeight: "700", fontFamily: "OutfitBold" },
+  username: { fontSize: 14, fontFamily: "Outfit" },
+  hint: { fontSize: 13, fontFamily: "Outfit", textAlign: "center", paddingHorizontal: 24 },
 });
