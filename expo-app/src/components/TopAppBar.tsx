@@ -4,12 +4,18 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import BellIcon from "@hugeicons/core-free-icons/BellIcon";
 import { useTheme } from "@/context/ThemeContext";
+import { useAuth } from "@/context/AuthContext";
 
 export function TopAppBar({ onProfilePress, onNotificationPress }: {
   onProfilePress?: () => void;
   onNotificationPress?: () => void;
 }) {
   const { theme } = useTheme();
+  const { user } = useAuth();
+
+  const initials = user
+    ? `${user.firstName?.[0] ?? ""}${user.lastName?.[0] ?? ""}`.toUpperCase() || (user.email?.[0] ?? "?").toUpperCase()
+    : "?";
 
   return (
     <SafeAreaView
@@ -20,6 +26,7 @@ export function TopAppBar({ onProfilePress, onNotificationPress }: {
         <Image
           source={require("@/assets/images/Pinglet.png")}
           style={styles.logo}
+          contentFit="contain"
         />
         <Text style={[styles.title, { color: theme.text }]}>Pinglet</Text>
       </View>
@@ -40,14 +47,13 @@ export function TopAppBar({ onProfilePress, onNotificationPress }: {
           />
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.profileContainer, { backgroundColor: theme.surface }]}
+          style={[styles.profileContainer, { backgroundColor: theme.accent }]}
           onPress={onProfilePress}
           accessibilityLabel="Open profile"
         >
-          <Image
-            source={require("@/assets/images/Pinglet.png")}
-            style={styles.profile}
-          />
+          <Text style={[styles.profileInitials, { color: theme.white }]}>
+            {initials}
+          </Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>
@@ -60,20 +66,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 10,
   },
   left: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 10,
   },
   logo: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
+    width: 40,
+    height: 40,
+    borderRadius: 10,
   },
   title: {
-    fontSize: 18,
+    fontSize: 22,
     fontWeight: "700",
     fontFamily: "OutfitBold",
   },
@@ -83,20 +89,22 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   notificationButton: {
-    width: 36,
-    height: 36,
+    width: 40,
+    height: 40,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 18,
+    borderRadius: 20,
   },
   profileContainer: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    overflow: "hidden",
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  profile: {
-    width: "100%",
-    height: "100%",
+  profileInitials: {
+    fontSize: 15,
+    fontWeight: "700",
+    fontFamily: "OutfitBold",
   },
 });
