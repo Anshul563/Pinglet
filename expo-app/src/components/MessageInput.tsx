@@ -1,9 +1,10 @@
-import { View, StyleSheet, TextInput, TouchableOpacity } from "react-native";
+import { View, StyleSheet, TextInput, TouchableOpacity, Keyboard } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import PlusIcon from "@hugeicons/core-free-icons/PlusIcon";
 import SendIcon from "@hugeicons/core-free-icons/SendIcon";
 import { useTheme } from "@/context/ThemeContext";
+import React, { useEffect, useState } from "react";
 
 interface MessageInputProps {
   value: string;
@@ -26,10 +27,22 @@ export function MessageInput({
 }: MessageInputProps) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener("keyboardDidShow", () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const bottomPadding = keyboardVisible ? 8 : Math.max(insets.bottom, 10);
   const canSend = value.trim().length > 0 && !sending && !disabled;
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background, paddingBottom: Math.max(insets.bottom, 10) }]}>
+    <View style={[styles.container, { backgroundColor: theme.background, paddingBottom: bottomPadding }]}>
       <TouchableOpacity
         style={[styles.plusButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
         onPress={onPlusPress}
@@ -78,32 +91,31 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   plusButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
   },
   inputWrap: {
     flex: 1,
+    minHeight: 44,
     borderWidth: 1,
-    borderRadius: 24,
+    borderRadius: 22,
     paddingHorizontal: 16,
-    paddingVertical: 4,
-    minHeight: 40,
     justifyContent: "center",
   },
   input: {
     fontSize: 15,
     fontFamily: "Outfit",
-    paddingVertical: 8,
+    paddingVertical: 0,
     maxHeight: 120,
   },
   sendButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
