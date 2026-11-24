@@ -78,6 +78,9 @@ export default function Chats() {
   const onProfilePress = () => {
     router.push("/profile");
   };
+  const onNotificationPress = () => {
+    router.push("/notifications" as any);
+  };
 
   const onCreateChat = () => {
     router.push("/chat/new" as any);
@@ -99,7 +102,7 @@ export default function Chats() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <TopAppBar onProfilePress={onProfilePress} />
+      <TopAppBar onProfilePress={onProfilePress} onNotificationPress={onNotificationPress} />
       <View style={styles.filtersContainer}>
         {FILTERS.map((f) => {
           const active = filter === f.key;
