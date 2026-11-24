@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { createAuthTokens, hashPassword, verifyPassword, verifyRefreshToken } from "../helpers/auth.helpers";
-import { usersTable, usernamesTable } from "../db/schema";
+import { profilesTable, usersTable, usernamesTable } from "../db/schema";
+import { requireAuth } from "../middleware/auth";
 import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
 import { LoginSchema, RefreshSchema, RegisterSchema } from "../validators/auth";
@@ -95,6 +96,7 @@ authRoutes.post("/login", async (c) => {
           last_name: usersTable.last_name,
           age: usersTable.age,
           email: usersTable.email,
+          role: usersTable.role,
           password_hash: usersTable.password_hash
         })
         .from(usersTable)
@@ -107,6 +109,7 @@ authRoutes.post("/login", async (c) => {
           last_name: usersTable.last_name,
           age: usersTable.age,
           email: usersTable.email,
+          role: usersTable.role,
           password_hash: usersTable.password_hash,
           username: usernamesTable.username
         })
@@ -194,6 +197,58 @@ authRoutes.post("/refresh", async (c) => {
       username: username?.username ?? null
     }
   });
+});
+
+authRoutes.get("/me", requireAuth, async (c) => {
+  const userId = c.get("userId");
+  const db = c.get("db");
+
+  const [user] = await db
+    .select({
+      id: usersTable.id,
+      first_name: usersTable.first_name,
+      last_name: usersTable.last_name,
+      age: usersTable.age,
+      email: usersTable.email,
+      role: usersTable.role
+    })
+    .from(usersTable)
+    .where(eq(usersTable.id, userId))
+    .limit(1);
+
+  if (!user) {
+    return ApiResponse.unauthorized(c, "Account not found");
+  }
+
+  const [username] = await db
+    .select({ username: usernamesTable.username })
+    .from(usernamesTable)
+    .where(eq(usernamesTable.user_id, user.id))
+    .limit(1);
+
+  const [profile] = await db
+    .select({ avatar_key: profilesTable.avatar_key })
+    .from(profilesTable)
+    .where(eq(profilesTable.user_id, user.id))
+    .limit(1);
+
+  const avatarKey = profile?.avatar_key ?? null;
+
+  return ApiResponse.ok(c, "User retrieved", {
+    id: user.id,
+    firstName: user.first_name,
+    lastName: user.last_name,
+    age: user.age,
+    email: user.email,
+    role: user.role,
+    username: username?.username ?? null,
+    avatarUrl: avatarKey ? `/api/avatars/${avatarKey}` : null
+  });
+});
+
+authRoutes.post("/logout", requireAuth, async (c) => {
+  // Tokens are stateless; the client discards them. Kept for API symmetry.
+  return ApiResponse.ok(c, "Signed out", null);
 });
 
 function isEmailUniqueViolation(error: unknown): boolean {

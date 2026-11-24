@@ -1,9 +1,10 @@
-import { Stack } from "expo-router";
+import { Stack, useRouter, useSegments } from "expo-router";
 import { ThemeProvider, useTheme } from "@/context/ThemeContext";
-import { AuthProvider } from "@/context/AuthContext";
+import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { setStyle } from "expo-navigation-bar";
 import { useFonts } from "expo-font";
 import { useEffect } from "react";
+import { ActivityIndicator, View } from "react-native";
 import OutfitRegular from "@/assets/fonts/Outfit/static/Outfit-Regular.ttf";
 import OutfitMedium from "@/assets/fonts/Outfit/static/Outfit-Medium.ttf";
 import OutfitSemiBold from "@/assets/fonts/Outfit/static/Outfit-SemiBold.ttf";
@@ -11,12 +12,37 @@ import OutfitBold from "@/assets/fonts/Outfit/static/Outfit-Bold.ttf";
 import OutfitExtraBold from "@/assets/fonts/Outfit/static/Outfit-ExtraBold.ttf";
 import OutfitBlack from "@/assets/fonts/Outfit/static/Outfit-Black.ttf";
 
+const AUTH_ROUTES = ["welcome", "login", "create-account"];
+
 function TabsStack() {
   const { theme } = useTheme();
+  const { isAuthenticated, isLoading } = useAuth();
+  const segments = useSegments();
+  const router = useRouter();
 
   useEffect(() => {
     setStyle(theme.name === "dark" ? "dark" : "light");
   }, [theme.name]);
+
+  useEffect(() => {
+    if (isLoading) return;
+    const first = segments[0] as string | undefined;
+    const onAuthRoute = !!first && AUTH_ROUTES.includes(first);
+
+    if (!isAuthenticated && !onAuthRoute) {
+      router.replace("/welcome");
+    } else if (isAuthenticated && onAuthRoute) {
+      router.replace("/(tabs)");
+    }
+  }, [isAuthenticated, isLoading, segments, router]);
+
+  if (isLoading) {
+    return (
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: theme.background }}>
+        <ActivityIndicator color={theme.accent} />
+      </View>
+    );
+  }
 
   return (
     <Stack>

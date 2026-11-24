@@ -1,4 +1,5 @@
 import { StyleSheet, Text, View, TouchableOpacity, FlatList } from "react-native";
+import { router } from "expo-router";
 import { useTheme } from "@/context/ThemeContext";
 
 import Welcome1 from "@/components/WelcomeScreens/1";
@@ -37,7 +38,7 @@ export default function Welcome() {
       </View>
       <TouchableOpacity
         style={[styles.button, { backgroundColor: theme.accent }]}
-        onPress={() => {}}
+        onPress={() => router.push("/login")}
       >
         <Text style={[styles.buttonText, { color: theme.white }]}>
           Get Started
