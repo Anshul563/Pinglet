@@ -1,10 +1,8 @@
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
-import { HugeiconsIcon } from "@hugeicons/react-native";
-import Menu01Icon from "@hugeicons/core-free-icons/Menu01Icon";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
-import { BackButton } from "@/components/BackButton";
+import { ChatAppBar } from "@/components/ChatAppBar";
 import { MessageInput } from "@/components/MessageInput";
 import { getMessages, type ChatMessage, createWebSocket } from "@/lib/chat";
 import { getAccessToken } from "@/lib/api";
@@ -119,22 +117,12 @@ export default function ChatScreen() {
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
     >
-      <View style={[styles.header, { borderBottomColor: theme.border }]}>
-        <BackButton isBackgroundVisible={false} onPress={() => router.back()} />
-        <View style={[styles.avatar, { backgroundColor: theme.accent }]}>
-          <Text style={[styles.avatarInitials, { color: theme.white }]}>{initials || "?"}</Text>
-        </View>
-        <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>
-          {displayName}
-        </Text>
-        <TouchableOpacity
-          style={styles.menuButton}
-          onPress={() => {}}
-          accessibilityLabel="Menu"
-        >
-          <HugeiconsIcon icon={Menu01Icon} size={22} color={theme.text} strokeWidth={2} />
-        </TouchableOpacity>
-      </View>
+      <ChatAppBar
+        title={displayName}
+        initials={initials}
+        onBack={() => router.back()}
+        onMenuPress={() => {}}
+      />
       {loading ? (
         <View style={styles.centered}>
           <ActivityIndicator color={theme.accent} />
@@ -173,34 +161,6 @@ export default function ChatScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 12,
-    paddingTop: 52,
-    paddingBottom: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 10,
-  },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarInitials: {
-    fontSize: 14,
-    fontWeight: "700",
-    fontFamily: "OutfitBold",
-  },
-  title: { flex: 1, fontSize: 17, fontWeight: "700", fontFamily: "OutfitSemiBold" },
-  menuButton: {
-    width: 36,
-    height: 36,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   listContent: { paddingHorizontal: 12, paddingVertical: 8, paddingBottom: 16 },
   bubbleRow: { marginVertical: 4, flexDirection: "row" },
