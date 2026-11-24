@@ -15,12 +15,10 @@ export async function getMyAvatarUrl(): Promise<string | null> {
 
 export async function uploadAvatar(uri: string, mimeType?: string): Promise<string | null> {
   const token = await (await import("@/lib/api")).getAccessToken();
+  const response = await fetch(uri);
+  const blob = await response.blob();
   const form = new FormData();
-  form.append("avatar", {
-    uri,
-    name: "avatar.jpg",
-    type: mimeType || "image/jpeg",
-  } as any);
+  form.append("avatar", blob, "avatar.jpg");
 
   const res = await fetch(`${API_BASE_URL}/api/avatars`, {
     method: "POST",
