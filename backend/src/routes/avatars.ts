@@ -8,14 +8,24 @@ import { ApiResponse } from "../utils/api-response";
 export const avatarRoutes = new Hono<AppEnv>();
 
 const MAX_BYTES = 5 * 1024 * 1024;
-const ALLOWED = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 
 function extFor(mime: string): string {
-  if (mime === "image/jpeg") return "jpg";
-  if (mime === "image/png") return "png";
-  if (mime === "image/webp") return "webp";
-  if (mime === "image/gif") return "gif";
-  return "bin";
+  const map: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/jpg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "image/bmp": "bmp",
+    "image/tiff": "tiff",
+    "image/heic": "heic",
+    "image/heif": "heif",
+    "image/avif": "avif",
+    "image/svg+xml": "svg",
+  };
+  if (map[mime]) return map[mime];
+  const subtype = mime.split("/")[1]?.split("+")[0]?.split(";")[0]?.trim();
+  return subtype && /^[a-z0-9]+$/.test(subtype) ? subtype : "img";
 }
 
 // POST /api/avatars  (multipart/form-data, field "avatar" or "file")
@@ -34,8 +44,19 @@ avatarRoutes.post("/", requireAuth, async (c) => {
     return ApiResponse.unprocessable(c, "Missing avatar file (field 'avatar')");
   }
 
-  const contentType = file.type || "application/octet-stream";
-  if (!ALLOWED.includes(contentType)) {
+  let contentType = (file.type || "").toLowerCase();
+  if (!contentType.startsWith("image/")) {
+    // Fall back to filename extension.
+    const name = (file as any).name || "";
+    const ext = name.split(".").pop()?.toLowerCase();
+    const byExt: Record<string, string> = {
+      jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
+      gif: "image/gif", bmp: "image/bmp", tiff: "image/tiff", tif: "image/tiff",
+      heic: "image/heic", heif: "image/heif", avif: "image/avif", svg: "image/svg+xml",
+    };
+    if (ext && byExt[ext]) contentType = byExt[ext];
+  }
+  if (!contentType.startsWith("image/")) {
     return ApiResponse.unprocessable(c, "Unsupported image type");
   }
   if (file.size > MAX_BYTES) {
