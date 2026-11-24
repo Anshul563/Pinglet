@@ -1,10 +1,11 @@
-import { View, Text, StyleSheet, FlatList, TextInput, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import Menu01Icon from "@hugeicons/core-free-icons/Menu01Icon";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { BackButton } from "@/components/BackButton";
+import { MessageInput } from "@/components/MessageInput";
 import { getMessages, type ChatMessage, createWebSocket } from "@/lib/chat";
 import { getAccessToken } from "@/lib/api";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -160,23 +161,12 @@ export default function ChatScreen() {
           )}
         />
       )}
-      <View style={[styles.inputBar, { backgroundColor: theme.surface, borderTopColor: theme.border }]}>
-        <TextInput
-          style={[styles.input, { color: theme.text }]}
-          value={draft}
-          onChangeText={setDraft}
-          placeholder="Type a message…"
-          placeholderTextColor={theme.muted}
-          multiline
-        />
-        <TouchableOpacity
-          style={[styles.sendButton, { backgroundColor: theme.accent, opacity: draft.trim() ? 1 : 0.5 }]}
-          onPress={send}
-          disabled={!draft.trim() || sending}
-        >
-          <Text style={[styles.sendText, { color: theme.white }]}>Send</Text>
-        </TouchableOpacity>
-      </View>
+      <MessageInput
+        value={draft}
+        onChangeText={setDraft}
+        onSend={send}
+        sending={sending}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -225,28 +215,4 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 16, fontFamily: "Outfit" },
   retryButton: { paddingVertical: 8, paddingHorizontal: 16 },
   retryText: { fontSize: 14, fontWeight: "600" },
-  inputBar: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    gap: 8,
-  },
-  input: {
-    flex: 1,
-    minHeight: 40,
-    maxHeight: 120,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontSize: 15,
-    fontFamily: "Outfit",
-  },
-  sendButton: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 20,
-    justifyContent: "center",
-  },
-  sendText: { fontSize: 14, fontWeight: "600" },
 });
