@@ -5,6 +5,7 @@ import { authRoutes } from "./routes/auth";
 import { chatRoutes } from "./routes/chats";
 import { usernameRoutes } from "./routes/usernames";
 import { notificationRoutes } from "./routes/notifications";
+import { avatarRoutes } from "./routes/avatars";
 import { adminRoutes } from "./routes/admin/notifications";
 import type { AppEnv } from "./types";
 import { ApiResponse } from "./utils/api-response";
@@ -33,6 +34,7 @@ app.route("/api/usernames", usernameRoutes);
 app.route("/api/auth", authRoutes);
 app.route("/api/chats", chatRoutes);
 app.route("/api/notifications", notificationRoutes);
+app.route("/api/avatars", avatarRoutes);
 app.route("/api/admin/notifications", adminRoutes);
 
 app.notFound((c) => ApiResponse.notFound(c, "Route not found"));

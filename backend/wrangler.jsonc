@@ -11,6 +11,12 @@
 		"binding": "ASSETS",
 		"directory": "./public"
 	},
+	"r2_buckets": [
+		{
+			"binding": "AVATARS",
+			"bucket_name": "pinglet-avatars"
+		}
+	],
 	"d1_databases": [
 		{
 			"binding": "DB",

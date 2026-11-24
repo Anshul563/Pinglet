@@ -6,6 +6,7 @@ import type { ChatRoom } from "./durable-objects/chat-room";
 export type AppBindings = CloudflareBindings & {
   JWT_ACCESS_SECRET: string;
   CHAT_ROOMS: DurableObjectNamespace<ChatRoom>;
+  AVATARS: R2Bucket;
   UPSTASH_REDIS_REST_URL: string;
   UPSTASH_REDIS_REST_TOKEN: string;
   QSTASH_URL: string;
