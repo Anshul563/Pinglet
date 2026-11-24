@@ -129,6 +129,13 @@ authRoutes.post("/login", async (c) => {
     .where(eq(usernamesTable.user_id, user.id))
     .limit(1);
 
+  const [profile] = await db
+    .select({ avatar_key: profilesTable.avatar_key })
+    .from(profilesTable)
+    .where(eq(profilesTable.user_id, user.id))
+    .limit(1);
+  const avatarKey = profile?.avatar_key ?? null;
+
   return ApiResponse.ok(c, "Signed in", {
     ...tokens,
     user: {
@@ -138,7 +145,8 @@ authRoutes.post("/login", async (c) => {
       age: user.age,
       email: user.email,
       role: user.role,
-      username: username?.username ?? null
+      username: username?.username ?? null,
+      avatarUrl: avatarKey ? `/api/avatars/${avatarKey}` : null
     }
   });
 });
@@ -185,6 +193,13 @@ authRoutes.post("/refresh", async (c) => {
     .where(eq(usernamesTable.user_id, user.id))
     .limit(1);
 
+  const [profile] = await db
+    .select({ avatar_key: profilesTable.avatar_key })
+    .from(profilesTable)
+    .where(eq(profilesTable.user_id, user.id))
+    .limit(1);
+  const avatarKey = profile?.avatar_key ?? null;
+
   return ApiResponse.ok(c, "Session refreshed", {
     ...await createAuthTokens(user.id, secret),
     user: {
@@ -194,7 +209,8 @@ authRoutes.post("/refresh", async (c) => {
       age: user.age,
       email: user.email,
       role: user.role,
-      username: username?.username ?? null
+      username: username?.username ?? null,
+      avatarUrl: avatarKey ? `/api/avatars/${avatarKey}` : null
     }
   });
 });

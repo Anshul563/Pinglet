@@ -5,9 +5,6 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import BellIcon from "@hugeicons/core-free-icons/BellIcon";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
-import { getMyAvatarUrl } from "@/lib/avatars";
-import { useState, useEffect, useCallback } from "react";
-import { useFocusEffect } from "expo-router";
 
 export function TopAppBar({ onProfilePress, onNotificationPress }: {
   onProfilePress?: () => void;
@@ -15,26 +12,7 @@ export function TopAppBar({ onProfilePress, onNotificationPress }: {
 }) {
   const { theme } = useTheme();
   const { user } = useAuth();
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      const url = await getMyAvatarUrl();
-      setAvatarUrl(url);
-    } catch {
-      setAvatarUrl(null);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  useFocusEffect(
-    useCallback(() => {
-      load();
-    }, [load])
-  );
+  const avatarUrl = user?.avatarUrl ?? null;
 
   const initials = user
     ? `${user.firstName?.[0] ?? ""}${user.lastName?.[0] ?? ""}`.toUpperCase() || (user.email?.[0] ?? "?").toUpperCase()

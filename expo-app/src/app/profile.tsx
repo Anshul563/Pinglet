@@ -1,22 +1,22 @@
 import { View, StyleSheet, Text, TouchableOpacity, Alert, ActivityIndicator } from "react-native";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
-import { router, useFocusEffect } from "expo-router";
+import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
+import { router } from "expo-router";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { BackButton } from "@/components/BackButton";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import Camera01Icon from "@hugeicons/core-free-icons/Camera01Icon";
 import Logout01Icon from "@hugeicons/core-free-icons/Logout01Icon";
-import { useState, useEffect, useCallback } from "react";
-import { getMyAvatarUrl, uploadAvatar, removeAvatar } from "@/lib/avatars";
+import { useState } from "react";
+import { uploadAvatar, removeAvatar } from "@/lib/avatars";
 
 export default function ProfileScreen() {
   const { theme } = useTheme();
-  const { user, logout } = useAuth();
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const [loadingAvatar, setLoadingAvatar] = useState(true);
+  const { user, logout, setAvatarUrl } = useAuth();
   const [uploading, setUploading] = useState(false);
+  const avatarUrl = user?.avatarUrl ?? null;
 
   const displayName = user
     ? `${user.firstName} ${user.lastName}`.trim() || user.email
@@ -24,26 +24,6 @@ export default function ProfileScreen() {
   const initials = user
     ? `${user.firstName?.[0] ?? ""}${user.lastName?.[0] ?? ""}`.toUpperCase() || (user.email?.[0] ?? "?").toUpperCase()
     : "?";
-
-  const loadAvatar = useCallback(async () => {
-    setLoadingAvatar(true);
-    try {
-      const url = await getMyAvatarUrl();
-      setAvatarUrl(url);
-    } finally {
-      setLoadingAvatar(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadAvatar();
-  }, [loadAvatar]);
-
-  useFocusEffect(
-    useCallback(() => {
-      loadAvatar();
-    }, [loadAvatar])
-  );
 
   const handleChangePhoto = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -59,16 +39,23 @@ export default function ProfileScreen() {
     });
     if (result.canceled || !result.assets?.length) return;
     const asset = result.assets[0];
-    const ext = asset.fileName?.split(".").pop()?.toLowerCase();
-    const mimeFromExt: Record<string, string> = {
-      jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
-      gif: "image/gif", bmp: "image/bmp", tiff: "image/tiff", heic: "image/heic",
-      heif: "image/heif", avif: "image/avif",
-    };
-    const mimeType = asset.mimeType || (ext ? mimeFromExt[ext] : undefined) || "image/jpeg";
     setUploading(true);
     try {
-      const url = await uploadAvatar(asset.uri, mimeType);
+      // Normalize every picked format (incl. HEIC/HEIF) to a small JPEG so it
+      // renders reliably on all platforms and stays within the size limit.
+      let uri = asset.uri;
+      let mimeType = "image/jpeg";
+      try {
+        const processed = await manipulateAsync(
+          asset.uri,
+          [{ resize: { width: 512 } }],
+          { compress: 0.85, format: SaveFormat.JPEG }
+        );
+        uri = processed.uri;
+      } catch {
+        mimeType = asset.mimeType || "image/jpeg";
+      }
+      const url = await uploadAvatar(uri, mimeType);
       setAvatarUrl(url);
     } catch (e) {
       Alert.alert("Upload failed", (e as Error).message || "Could not upload avatar. Try again.");
@@ -106,11 +93,7 @@ export default function ProfileScreen() {
 
       <View style={styles.profileBlock}>
         <View style={styles.avatarWrap}>
-          {loadingAvatar ? (
-            <View style={[styles.avatar, { backgroundColor: theme.surface }]}>
-              <ActivityIndicator color={theme.accent} />
-            </View>
-          ) : avatarUrl ? (
+          {avatarUrl ? (
             <Image
               source={{ uri: avatarUrl }}
               style={styles.avatar}

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { apiRequest, setTokens, clearTokens, getAccessToken } from "@/lib/api";
+import { apiRequest, setTokens, clearTokens, getAccessToken, API_BASE_URL } from "@/lib/api";
 import { onAuthCleared } from "@/lib/storage";
 
 export interface AuthUser {
@@ -27,6 +27,7 @@ interface AuthState {
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   hydrate: () => Promise<void>;
+  setAvatarUrl: (url: string | null) => void;
 }
 
 let subscribed = false;
@@ -50,7 +51,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     });
 
     if (result.success && result.data) {
-      set({ user: result.data, isAuthenticated: true });
+      set({ user: normalizeUser(result.data), isAuthenticated: true });
       return;
     }
 
@@ -102,7 +103,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       throw new Error(result.message || "Login failed");
     }
     await setTokens(result.data.accessToken, result.data.refreshToken);
-    set({ user: result.data.user, isAuthenticated: true });
+    set({ user: normalizeUser(result.data.user), isAuthenticated: true });
   },
 
   register: async (firstName, lastName, age, email, password) => {
@@ -123,7 +124,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await clearTokens();
     set({ user: null, isAuthenticated: false });
   },
+
+  setAvatarUrl: (url) =>
+    set((state) =>
+      state.user
+        ? { user: { ...state.user, avatarUrl: normalizeAvatarUrl(url) } }
+        : state
+    ),
 }));
+
+function normalizeAvatarUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  return url.startsWith("/") ? `${API_BASE_URL}${url}` : url;
+}
+
+function normalizeUser(user: AuthUser): AuthUser {
+  return { ...user, avatarUrl: normalizeAvatarUrl(user.avatarUrl) };
+}
 
 function decodeUserId(token: string): string | null {
   try {

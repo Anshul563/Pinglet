@@ -18,12 +18,10 @@ async function readBlob(uri: string, mimeType: string): Promise<Blob> {
     if (blob.type) return blob;
     return blob.slice(0, blob.size, mimeType);
   } catch {
-    const FileSystem = await import("expo-file-system");
-    const base64 = await FileSystem.readAsStringAsync(uri, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-    return new Blob([bytes], { type: mimeType });
+    // New expo-file-system API (SDK 54+): read the file directly.
+    const { File } = await import("expo-file-system");
+    const buffer = await new File(uri).arrayBuffer();
+    return new Blob([buffer], { type: mimeType });
   }
 }
 
