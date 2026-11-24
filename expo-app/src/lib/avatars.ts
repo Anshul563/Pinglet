@@ -16,8 +16,18 @@ export async function getMyAvatarUrl(): Promise<string | null> {
 export async function uploadAvatar(uri: string, mimeType?: string): Promise<string> {
   const { getAccessToken } = await import("@/lib/api");
   const token = await getAccessToken();
-  const fileResponse = await fetch(uri);
-  const blob = await fileResponse.blob();
+  let blob: Blob;
+  try {
+    const fileResponse = await fetch(uri);
+    blob = await fileResponse.blob();
+  } catch {
+    const FileSystem = await import("expo-file-system");
+    const base64 = await FileSystem.readAsStringAsync(uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    blob = new Blob([bytes], { type: mimeType || "image/jpeg" });
+  }
   const form = new FormData();
   form.append("avatar", blob, "avatar.jpg");
 
