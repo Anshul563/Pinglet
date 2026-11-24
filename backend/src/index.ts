@@ -13,7 +13,17 @@ import { ApiResponse } from "./utils/api-response";
 const app = new Hono<AppEnv>();
 
 app.use("*", cors({
-  origin: ["http://localhost:3000", "https://admin.anshulshakya18168.workers.dev"],
+  origin: (origin) => {
+    if (!origin) return origin;
+    if (
+      origin.startsWith("http://localhost:") ||
+      origin.startsWith("http://127.0.0.1:") ||
+      origin === "https://admin.anshulshakya18168.workers.dev"
+    ) {
+      return origin;
+    }
+    return "";
+  },
   allowHeaders: ["Content-Type", "Authorization"],
   allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   exposeHeaders: ["Content-Length"],

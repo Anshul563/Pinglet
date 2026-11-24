@@ -17,8 +17,9 @@ export async function apiRequest<T>(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
-  opts: { authenticated?: boolean; retryOn401?: boolean } = {}
+  opts: { authenticated?: boolean; retryOn401?: boolean } = { retryOn401: true }
 ): Promise<ApiResult<T>> {
+  const retryOn401 = opts.retryOn401 ?? true;
   const url = `${API_BASE_URL}${path}`;
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -51,7 +52,7 @@ export async function apiRequest<T>(
     return { success: false, statusCode: response.status, message: "Invalid response" };
   }
 
-  if (response.status === 401 && opts.retryOn401 && opts.authenticated) {
+  if (response.status === 401 && retryOn401 && opts.authenticated) {
     const refreshed = await refreshAccessToken();
     if (refreshed) {
       headers.Authorization = `Bearer ${await getAccessToken()}`;
@@ -72,7 +73,7 @@ export async function apiRequest<T>(
   return json ?? { success: false, statusCode: response.status };
 }
 
-async function refreshAccessToken(): Promise<boolean> {
+export async function refreshAccessToken(): Promise<boolean> {
   const refreshToken = await getRefreshToken();
   if (!refreshToken) return false;
 

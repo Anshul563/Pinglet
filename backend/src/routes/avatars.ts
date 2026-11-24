@@ -59,6 +59,9 @@ avatarRoutes.post("/", requireAuth, async (c) => {
   if (!contentType.startsWith("image/")) {
     return ApiResponse.unprocessable(c, "Unsupported image type");
   }
+  if (file.size === 0) {
+    return ApiResponse.unprocessable(c, "Empty image file");
+  }
   if (file.size > MAX_BYTES) {
     return ApiResponse.unprocessable(c, "Image too large (max 5MB)");
   }

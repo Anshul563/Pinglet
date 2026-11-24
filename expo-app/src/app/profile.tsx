@@ -59,14 +59,19 @@ export default function ProfileScreen() {
     });
     if (result.canceled || !result.assets?.length) return;
     const asset = result.assets[0];
+    const ext = asset.fileName?.split(".").pop()?.toLowerCase();
+    const mimeFromExt: Record<string, string> = {
+      jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
+      gif: "image/gif", bmp: "image/bmp", tiff: "image/tiff", heic: "image/heic",
+      heif: "image/heif", avif: "image/avif",
+    };
+    const mimeType = asset.mimeType || (ext ? mimeFromExt[ext] : undefined) || "image/jpeg";
     setUploading(true);
     try {
-      try {
-        const url = await uploadAvatar(asset.uri, asset.mimeType || "image/jpeg");
-        setAvatarUrl(url);
-      } catch (e) {
-        Alert.alert("Upload failed", (e as Error).message || "Could not upload avatar. Try again.");
-      }
+      const url = await uploadAvatar(asset.uri, mimeType);
+      setAvatarUrl(url);
+    } catch (e) {
+      Alert.alert("Upload failed", (e as Error).message || "Could not upload avatar. Try again.");
     } finally {
       setUploading(false);
     }

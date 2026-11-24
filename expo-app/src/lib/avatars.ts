@@ -1,6 +1,4 @@
-import { apiRequest } from "@/lib/api";
-
-const API_BASE_URL = "https://backend.anshulshakya18168.workers.dev";
+import { apiRequest, getAccessToken, refreshAccessToken, API_BASE_URL } from "@/lib/api";
 
 export async function getMyAvatarUrl(): Promise<string | null> {
   const result = await apiRequest<{ key: string | null; url: string | null }>(
@@ -13,29 +11,43 @@ export async function getMyAvatarUrl(): Promise<string | null> {
   return `${API_BASE_URL}${result.data.url}`;
 }
 
-export async function uploadAvatar(uri: string, mimeType?: string): Promise<string> {
-  const { getAccessToken } = await import("@/lib/api");
-  const token = await getAccessToken();
-  let blob: Blob;
+async function readBlob(uri: string, mimeType: string): Promise<Blob> {
   try {
     const fileResponse = await fetch(uri);
-    blob = await fileResponse.blob();
+    const blob = await fileResponse.blob();
+    if (blob.type) return blob;
+    return blob.slice(0, blob.size, mimeType);
   } catch {
     const FileSystem = await import("expo-file-system");
     const base64 = await FileSystem.readAsStringAsync(uri, {
       encoding: FileSystem.EncodingType.Base64,
     });
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-    blob = new Blob([bytes], { type: mimeType || "image/jpeg" });
+    return new Blob([bytes], { type: mimeType });
   }
-  const form = new FormData();
-  form.append("avatar", blob, "avatar.jpg");
+}
 
-  const res = await fetch(`${API_BASE_URL}/api/avatars`, {
-    method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-    body: form,
-  });
+export async function uploadAvatar(uri: string, mimeType = "image/jpeg"): Promise<string> {
+  const type = mimeType || "image/jpeg";
+  const ext = type.split("/")[1]?.replace("jpeg", "jpg").split("+")[0] || "jpg";
+  const blob = await readBlob(uri, type);
+
+  const post = async (token: string | null) => {
+    const form = new FormData();
+    form.append("avatar", blob, `avatar.${ext}`);
+    return fetch(`${API_BASE_URL}/api/avatars`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+  };
+
+  let res = await post(await getAccessToken());
+
+  if (res.status === 401 && (await refreshAccessToken())) {
+    res = await post(await getAccessToken());
+  }
+
   const text = await res.text();
   let json: any = null;
   try {
