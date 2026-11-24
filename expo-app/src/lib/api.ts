@@ -1,27 +1,9 @@
-import * as SecureStore from "expo-secure-store";
+import { getAccessToken, getRefreshToken, setTokens, clearTokens } from "@/lib/storage";
 
 const API_BASE_URL = "https://backend.anshulshakya18168.workers.dev";
 
-export const ACCESS_TOKEN_KEY = "pinglet_access_token";
-export const REFRESH_TOKEN_KEY = "pinglet_refresh_token";
-
-export async function getAccessToken(): Promise<string | null> {
-  return SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
-}
-
-export async function getRefreshToken(): Promise<string | null> {
-  return SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
-}
-
-export async function setTokens(accessToken: string, refreshToken: string): Promise<void> {
-  await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken);
-  await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken);
-}
-
-export async function clearTokens(): Promise<void> {
-  await SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY);
-  await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
-}
+export { getAccessToken, getRefreshToken, setTokens, clearTokens } from "@/lib/storage";
+export { ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY } from "@/lib/storage";
 
 export interface ApiResult<T> {
   success: boolean;
