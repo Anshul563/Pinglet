@@ -70,7 +70,7 @@ export default function SearchScreen() {
         </View>
         <TouchableOpacity
           style={[styles.qrButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
-          onPress={() => {}}
+          onPress={() => router.push("/qr" as any)}
           accessibilityLabel="Scan QR code"
         >
           <HugeiconsIcon icon={QrCode01Icon} size={22} color={theme.text} strokeWidth={2} />
