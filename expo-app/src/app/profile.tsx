@@ -16,7 +16,9 @@ export default function ProfileScreen() {
   const { theme } = useTheme();
   const { user, logout, setAvatarUrl } = useAuth();
   const [uploading, setUploading] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const avatarUrl = user?.avatarUrl ?? null;
+  const showAvatar = !!avatarUrl && avatarUrl !== failedUrl;
 
   const displayName = user
     ? `${user.firstName} ${user.lastName}`.trim() || user.email
@@ -93,12 +95,12 @@ export default function ProfileScreen() {
 
       <View style={styles.profileBlock}>
         <View style={styles.avatarWrap}>
-          {avatarUrl ? (
+          {showAvatar ? (
             <Image
               source={{ uri: avatarUrl }}
               style={styles.avatar}
               contentFit="cover"
-              onError={() => setAvatarUrl(null)}
+              onError={() => setFailedUrl(avatarUrl)}
             />
           ) : (
             <View style={[styles.avatar, { backgroundColor: theme.accent }]}>

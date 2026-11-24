@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import { apiRequest, setTokens, clearTokens, getAccessToken, API_BASE_URL } from "@/lib/api";
+import { apiRequest, setTokens, clearTokens, getAccessToken } from "@/lib/api";
+import { toAbsoluteAvatarUrl } from "@/lib/avatars";
 import { onAuthCleared } from "@/lib/storage";
 
 export interface AuthUser {
@@ -134,12 +135,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 }));
 
 function normalizeAvatarUrl(url: string | null | undefined): string | null {
-  if (!url) return null;
-  return url.startsWith("/") ? `${API_BASE_URL}${url}` : url;
+  return toAbsoluteAvatarUrl(url);
 }
 
 function normalizeUser(user: AuthUser): AuthUser {
-  return { ...user, avatarUrl: normalizeAvatarUrl(user.avatarUrl) };
+  // Some API versions return the avatar as a raw storage key instead of a URL.
+  // Accept every shape so the store always ends up with a loadable URL.
+  const raw = user as AuthUser & {
+    avatarKey?: string | null;
+    avatar_key?: string | null;
+    key?: string | null;
+    url?: string | null;
+  };
+  return {
+    ...user,
+    avatarUrl: toAbsoluteAvatarUrl(
+      user.avatarUrl ?? raw.avatarKey ?? raw.avatar_key ?? raw.url ?? raw.key
+    ),
+  };
 }
 
 function decodeUserId(token: string): string | null {

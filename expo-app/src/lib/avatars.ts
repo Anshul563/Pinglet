@@ -1,14 +1,17 @@
+import { Platform } from "react-native";
 import { apiRequest, getAccessToken, refreshAccessToken, API_BASE_URL } from "@/lib/api";
 
-export async function getMyAvatarUrl(): Promise<string | null> {
-  const result = await apiRequest<{ key: string | null; url: string | null }>(
-    "GET",
-    "/api/avatars/me",
-    undefined,
-    { authenticated: true }
-  );
-  if (!result.success || !result.data?.url) return null;
-  return `${API_BASE_URL}${result.data.url}`;
+/**
+ * Convert whatever the API returns (absolute URL, `/api/...` path, or a raw
+ * R2 object key) into a full URL the app can load. The store must never hold
+ * a bare storage key.
+ */
+export function toAbsoluteAvatarUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  if (/^https?:\/\//i.test(value)) return value;
+  if (value.startsWith("/api/")) return `${API_BASE_URL}${value}`;
+  const key = value.replace(/^\/+/, "");
+  return `${API_BASE_URL}/api/avatars/${key}`;
 }
 
 async function readBlob(uri: string, mimeType: string): Promise<Blob> {
@@ -28,11 +31,22 @@ async function readBlob(uri: string, mimeType: string): Promise<Blob> {
 export async function uploadAvatar(uri: string, mimeType = "image/jpeg"): Promise<string> {
   const type = mimeType || "image/jpeg";
   const ext = type.split("/")[1]?.replace("jpeg", "jpg").split("+")[0] || "jpg";
-  const blob = await readBlob(uri, type);
+  const filename = `avatar.${ext}`;
+
+  const buildForm = async () => {
+    const form = new FormData();
+    if (Platform.OS === "web") {
+      const blob = await readBlob(uri, type);
+      form.append("avatar", blob, filename);
+    } else {
+      // React Native serializes this object form directly from the file URI.
+      form.append("avatar", { uri, name: filename, type } as unknown as Blob);
+    }
+    return form;
+  };
 
   const post = async (token: string | null) => {
-    const form = new FormData();
-    form.append("avatar", blob, `avatar.${ext}`);
+    const form = await buildForm();
     return fetch(`${API_BASE_URL}/api/avatars`, {
       method: "POST",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -56,9 +70,22 @@ export async function uploadAvatar(uri: string, mimeType = "image/jpeg"): Promis
   if (!res.ok || !json?.success) {
     throw new Error(json?.message || `Upload failed (HTTP ${res.status})`);
   }
-  const url = json?.data?.url;
+
+  const data = json?.data ?? {};
+  const url = toAbsoluteAvatarUrl(data.url ?? data.avatarUrl ?? data.key);
   if (!url) throw new Error("No URL returned");
-  return `${API_BASE_URL}${url}`;
+  return url;
+}
+
+export async function getMyAvatarUrl(): Promise<string | null> {
+  const result = await apiRequest<{ key: string | null; url: string | null }>(
+    "GET",
+    "/api/avatars/me",
+    undefined,
+    { authenticated: true }
+  );
+  if (!result.success) return null;
+  return toAbsoluteAvatarUrl(result.data?.url ?? result.data?.key);
 }
 
 export async function removeAvatar(): Promise<boolean> {

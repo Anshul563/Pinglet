@@ -5,6 +5,7 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import BellIcon from "@hugeicons/core-free-icons/BellIcon";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
+import { useState } from "react";
 
 export function TopAppBar({ onProfilePress, onNotificationPress }: {
   onProfilePress?: () => void;
@@ -13,6 +14,8 @@ export function TopAppBar({ onProfilePress, onNotificationPress }: {
   const { theme } = useTheme();
   const { user } = useAuth();
   const avatarUrl = user?.avatarUrl ?? null;
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showAvatar = !!avatarUrl && avatarUrl !== failedUrl;
 
   const initials = user
     ? `${user.firstName?.[0] ?? ""}${user.lastName?.[0] ?? ""}`.toUpperCase() || (user.email?.[0] ?? "?").toUpperCase()
@@ -48,12 +51,17 @@ export function TopAppBar({ onProfilePress, onNotificationPress }: {
           />
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.profileContainer, { backgroundColor: avatarUrl ? "transparent" : theme.accent }]}
+          style={[styles.profileContainer, { backgroundColor: showAvatar ? "transparent" : theme.accent }]}
           onPress={onProfilePress}
           accessibilityLabel="Open profile"
         >
-          {avatarUrl ? (
-            <Image source={{ uri: avatarUrl }} style={styles.profileImage} contentFit="cover" />
+          {showAvatar ? (
+            <Image
+              source={{ uri: avatarUrl }}
+              style={styles.profileImage}
+              contentFit="cover"
+              onError={() => setFailedUrl(avatarUrl)}
+            />
           ) : (
             <Text style={[styles.profileInitials, { color: theme.white }]}>
               {initials}
