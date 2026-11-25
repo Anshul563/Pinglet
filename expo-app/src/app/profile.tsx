@@ -1,4 +1,4 @@
-import { View, StyleSheet, Text, TouchableOpacity, Alert, ActivityIndicator } from "react-native";
+import { View, StyleSheet, Text, TouchableOpacity, Alert, ActivityIndicator, ScrollView } from "react-native";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
@@ -8,16 +8,53 @@ import { useAuth } from "@/context/AuthContext";
 import { BackButton } from "@/components/BackButton";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import Camera01Icon from "@hugeicons/core-free-icons/Camera01Icon";
-import Logout01Icon from "@hugeicons/core-free-icons/Logout01Icon";
 import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
+import AccountSetting01Icon from "@hugeicons/core-free-icons/AccountSetting01Icon";
+import UserBlock01Icon from "@hugeicons/core-free-icons/UserBlock01Icon";
+import UserLock01Icon from "@hugeicons/core-free-icons/UserLock01Icon";
+import MoreHorizontalIcon from "@hugeicons/core-free-icons/MoreHorizontalIcon";
 import { useState } from "react";
-import { uploadAvatar, removeAvatar } from "@/lib/avatars";
+import { uploadAvatar } from "@/lib/avatars";
+
+function OptionRow({
+  icon,
+  label,
+  value,
+  onPress,
+  theme,
+}: {
+  icon: any;
+  label: string;
+  value?: string;
+  onPress?: () => void;
+  theme: any;
+}) {
+  return (
+    <TouchableOpacity
+      style={[styles.optionRow, { borderBottomColor: theme.border }]}
+      onPress={onPress}
+      activeOpacity={0.7}
+    >
+      <View style={[styles.optionIcon, { backgroundColor: theme.accent + "22" }]}>
+        <HugeiconsIcon icon={icon} size={20} color={theme.accent} strokeWidth={2} />
+      </View>
+      <Text style={[styles.optionLabel, { color: theme.text }]}>{label}</Text>
+      <View style={styles.optionRight}>
+        {value ? (
+          <Text style={[styles.optionValue, { color: theme.muted }]}>{value}</Text>
+        ) : null}
+        <HugeiconsIcon icon={MoreHorizontalIcon} size={18} color={theme.muted} strokeWidth={2} />
+      </View>
+    </TouchableOpacity>
+  );
+}
 
 export default function ProfileScreen() {
   const { theme } = useTheme();
-  const { user, logout, setAvatarUrl } = useAuth();
+  const { user, setAvatarUrl } = useAuth();
   const [uploading, setUploading] = useState(false);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [isPrivate, setIsPrivate] = useState(false);
   const avatarUrl = user?.avatarUrl ?? null;
   const showAvatar = !!avatarUrl && avatarUrl !== failedUrl;
 
@@ -44,10 +81,8 @@ export default function ProfileScreen() {
     const asset = result.assets[0];
     setUploading(true);
     try {
-      // Normalize every picked format (incl. HEIC/HEIF) to a small JPEG so it
-      // renders reliably on all platforms and stays within the size limit.
       let uri = asset.uri;
-      let mimeType = "image/jpeg";
+      let mimeType = asset.mimeType || "image/jpeg";
       try {
         const processed = await manipulateAsync(
           asset.uri,
@@ -55,8 +90,9 @@ export default function ProfileScreen() {
           { compress: 0.85, format: SaveFormat.JPEG }
         );
         uri = processed.uri;
+        mimeType = "image/jpeg";
       } catch {
-        mimeType = asset.mimeType || "image/jpeg";
+        // keep original
       }
       const url = await uploadAvatar(uri, mimeType);
       setAvatarUrl(url);
@@ -67,25 +103,6 @@ export default function ProfileScreen() {
     }
   };
 
-  const handleRemovePhoto = async () => {
-    Alert.alert("Remove photo", "Remove your profile photo?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Remove",
-        style: "destructive",
-        onPress: async () => {
-          const ok = await removeAvatar();
-          if (ok) setAvatarUrl(null);
-        },
-      },
-    ]);
-  };
-
-  const handleLogout = async () => {
-    await logout();
-    router.replace("/login");
-  };
-
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.headerRow}>
@@ -94,7 +111,8 @@ export default function ProfileScreen() {
         <View style={{ width: 36 }} />
       </View>
 
-      <View style={styles.profileBlock}>
+      {/* Top 40% */}
+      <View style={[styles.topArea, { backgroundColor: theme.surface }]}>
         <View style={styles.avatarWrap}>
           {showAvatar ? (
             <Image
@@ -121,41 +139,50 @@ export default function ProfileScreen() {
             )}
           </TouchableOpacity>
         </View>
-
         <Text style={[styles.name, { color: theme.text }]}>{displayName}</Text>
         {user?.username ? (
           <Text style={[styles.username, { color: theme.accent }]}>@{user.username}</Text>
         ) : null}
-        {user?.email ? (
-          <Text style={[styles.email, { color: theme.muted }]}>{user.email}</Text>
-        ) : null}
       </View>
 
-      <View style={[styles.section, {paddingHorizontal: 0, marginTop: 8, height: "60%"}]}>
-        <View style={styles.firstCard}>
-          <TouchableOpacity
-            style={[styles.editProfileButton, { backgroundColor: theme.accent }]}
-            onPress={() => {}}
-            activeOpacity={0.85}
-          >
-            <HugeiconsIcon icon={PencilEdit01Icon} size={18} color={theme.white} strokeWidth={2} />
-            <Text style={[styles.editProfileButtonText, { color: theme.white }]}>Edit Profile</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-
-      
-    </View>
-  );
-}
-
-function InfoRow({ label, value, theme }: { label: string; value: string; theme: any }) {
-  return (
-    <View style={styles.infoRow}>
-      <Text style={[styles.infoLabel, { color: theme.muted }]}>{label}</Text>
-      <Text style={[styles.infoValue, { color: theme.text }]} numberOfLines={1}>
-        {value}
-      </Text>
+      {/* Bottom 60% */}
+      <ScrollView
+        style={[styles.bottomArea, { backgroundColor: theme.background }]}
+        contentContainerStyle={styles.optionsContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <OptionRow
+          icon={PencilEdit01Icon}
+          label="Edit Profile"
+          onPress={() => Alert.alert("Edit Profile", "Coming soon")}
+          theme={theme}
+        />
+        <OptionRow
+          icon={AccountSetting01Icon}
+          label="Settings"
+          onPress={() => Alert.alert("Settings", "Coming soon")}
+          theme={theme}
+        />
+        <OptionRow
+          icon={UserBlock01Icon}
+          label="Blocked Users"
+          onPress={() => Alert.alert("Blocked Users", "Coming soon")}
+          theme={theme}
+        />
+        <OptionRow
+          icon={UserLock01Icon}
+          label="Account Privacy"
+          value={isPrivate ? "Private" : "Public"}
+          onPress={() => setIsPrivate((v) => !v)}
+          theme={theme}
+        />
+        <OptionRow
+          icon={MoreHorizontalIcon}
+          label="More"
+          onPress={() => Alert.alert("More", "Coming soon")}
+          theme={theme}
+        />
+      </ScrollView>
     </View>
   );
 }
@@ -168,12 +195,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingTop: 52,
     paddingBottom: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 10,
   },
-  headerTitle: { flex: 1, fontSize: 18, fontWeight: "700", fontFamily: "OutfitSemiBold" },
-  profileBlock: { alignItems: "center", paddingVertical: 24, gap: 6 },
-  avatarWrap: { position: "relative", marginBottom: 8 },
+  headerTitle: { flex: 1, textAlign: "center", fontSize: 18, fontWeight: "700", fontFamily: "OutfitBold" },
+  topArea: {
+    height: "40%",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 16,
+  },
+  avatarWrap: { position: "relative", marginBottom: 12 },
   avatar: {
     width: 96,
     height: 96,
@@ -191,25 +221,26 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 2,
-    borderColor: "#FFFFFF",
   },
   name: { fontSize: 20, fontWeight: "700", fontFamily: "OutfitBold" },
-  username: { fontSize: 15, fontFamily: "OutfitSemiBold", fontWeight: "light" },
-  email: { fontSize: 14, fontFamily: "Outfit" },
-  section: { paddingHorizontal: 0, marginTop: 8, height: "60%" },
-  firstCard: {paddingHorizontal: 16, marginTop: 8},
-  editProfileButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 14, borderRadius: 14, marginHorizontal: 16 },
-  editProfileButtonText: { fontSize: 16, fontWeight: "600", fontFamily: "OutfitSemiBold" },
-  sectionTitle: { fontSize: 12, fontWeight: "600", fontFamily: "OutfitSemiBold", marginBottom: 8, letterSpacing: 0.5 },
-  card: { borderRadius: 14, borderWidth: 1, overflow: "hidden" },
-  infoRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 16, paddingVertical: 14 },
-  infoLabel: { fontSize: 14, fontFamily: "Outfit" },
-  infoValue: { fontSize: 14, fontFamily: "OutfitSemiBold", maxWidth: "60%" },
-  divider: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
-  actions: { paddingHorizontal: 16, marginTop: 24, gap: 12 },
-  secondaryButton: { borderWidth: 1, borderRadius: 12, paddingVertical: 14, alignItems: "center" },
-  secondaryText: { fontSize: 15, fontWeight: "600", fontFamily: "OutfitSemiBold" },
-  logoutButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderWidth: 1, borderRadius: 12, paddingVertical: 14 },
-  logoutText: { fontSize: 15, fontWeight: "600", fontFamily: "OutfitSemiBold" },
+  username: { fontSize: 15, fontFamily: "OutfitSemiBold", marginTop: 2 },
+  bottomArea: { height: "60%" },
+  optionsContent: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32 },
+  optionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 12,
+  },
+  optionIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  optionLabel: { flex: 1, fontSize: 16, fontFamily: "OutfitSemiBold" },
+  optionRight: { flexDirection: "row", alignItems: "center", gap: 6 },
+  optionValue: { fontSize: 14, fontFamily: "Outfit" },
 });
