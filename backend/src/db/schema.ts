@@ -46,9 +46,13 @@ export const profilesTable = sqliteTable("profiles", {
   avatar_key: text(),
   status: text().notNull().default("free"),
   status_until: int(),
+  find_me: text().notNull().default("everyone"),
+  friend_requests: text().notNull().default("everyone"),
   created_at: int().notNull()
 }, (table) => [
-  check("profiles_status_check", sql`${table.status} IN ('free', 'busy', 'sleeping')`)
+  check("profiles_status_check", sql`${table.status} IN ('free', 'busy', 'sleeping')`),
+  check("profiles_find_me_check", sql`${table.find_me} IN ('everyone', 'friends_of_friends', 'nobody')`),
+  check("profiles_friend_requests_check", sql`${table.friend_requests} IN ('everyone', 'friends_of_friends', 'nobody')`)
 ]);
 
 export const friendshipsTable = sqliteTable("friendships", {

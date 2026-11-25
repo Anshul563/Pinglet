@@ -5,7 +5,8 @@ import {
   blocksTable,
   friendshipsTable,
   usersTable,
-  usernamesTable
+  usernamesTable,
+  profilesTable
 } from "../db/schema";
 import { requireAuth } from "../middleware/auth";
 import type { AppEnv } from "../types";
@@ -37,6 +38,7 @@ usernameRoutes.get("/search", requireAuth, async (c) => {
     })
     .from(usernamesTable)
     .innerJoin(usersTable, eq(usersTable.id, usernamesTable.user_id))
+    .innerJoin(profilesTable, eq(profilesTable.user_id, usersTable.id))
     .where(
       and(
         ne(usersTable.id, userId),
@@ -59,8 +61,9 @@ usernameRoutes.get("/search", requireAuth, async (c) => {
             )
         ),
         or(
-          eq(usersTable.privacy, "public"),
+          eq(profilesTable.find_me, "everyone"),
           and(
+            eq(profilesTable.find_me, "friends_of_friends"),
             exists(
               db
                 .select({ found: sql`1` })

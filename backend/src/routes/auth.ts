@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createAuthTokens, hashPassword, verifyPassword, verifyRefreshToken } from "../helpers/auth.helpers";
-import { profilesTable, usersTable, usernamesTable } from "../db/schema";
+import { profilesTable, usersTable, usernamesTable, notesTable, friendshipsTable } from "../db/schema";
 import { requireAuth } from "../middleware/auth";
 import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
@@ -259,6 +259,39 @@ authRoutes.get("/me", requireAuth, async (c) => {
     role: user.role,
     username: username?.username ?? null,
     avatarUrl: avatarKey ? `/api/avatars/${avatarKey}` : null
+  });
+});
+
+authRoutes.get("/me/summary", requireAuth, async (c) => {
+  const userId = c.get("userId");
+  const db = c.get("db");
+
+  const [profile] = await db
+    .select({ created_at: profilesTable.created_at })
+    .from(profilesTable)
+    .where(eq(profilesTable.user_id, userId))
+    .limit(1);
+
+  // Accepted friendships: count distinct peers in either direction.
+  const friendshipRows = await db
+    .select({ user_id: friendshipsTable.user_id, friend_id: friendshipsTable.friend_id })
+    .from(friendshipsTable)
+    .where(or(eq(friendshipsTable.user_id, userId), eq(friendshipsTable.friend_id, userId)));
+  const friends = new Set(
+    friendshipRows.map((r) => (r.user_id === userId ? r.friend_id : r.user_id))
+  ).size;
+
+  const noteRows = await db
+    .select({ id: notesTable.id })
+    .from(notesTable)
+    .where(and(eq(notesTable.owner_id, userId), sql`${notesTable.trashed_at} IS NULL`));
+
+  return ApiResponse.ok(c, "Summary retrieved", {
+    friends,
+    notes: noteRows.length,
+    memberSince: profile?.created_at
+      ? new Date(profile.created_at).toLocaleString("en-US", { month: "short", year: "numeric" })
+      : null
   });
 });
 
