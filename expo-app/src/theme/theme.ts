@@ -31,6 +31,7 @@ export type Theme = {
   text: string;
   muted: string;
   border: string;
+  pillBorder: string;
   selectedBorder: string;
   accent: string;
   accentLight: string;
@@ -60,6 +61,7 @@ export const LightTheme: Theme = {
   text: Colors.lightText,
   muted: Colors.lightMuted,
   border: "rgba(27, 16, 48, 0.12)",
+  pillBorder: "rgba(27, 16, 48, 0.18)",
   selectedBorder: Colors.selectedBorder,
   accent: Colors.violet,
   accentLight: Colors.violetLight,
@@ -87,6 +89,7 @@ export const DarkTheme: Theme = {
   text: Colors.iconWhite,
   muted: Colors.muted,
   border: "rgba(255, 255, 255, 0.12)",
+  pillBorder: "rgba(255, 255, 255, 0.16)",
   selectedBorder: Colors.selectedBorder,
   accent: Colors.violet,
   accentLight: Colors.violetLight,
