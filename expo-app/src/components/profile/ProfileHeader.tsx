@@ -4,6 +4,7 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export function ProfileHeader({
   avatarUrl,
@@ -24,6 +25,7 @@ export function ProfileHeader({
   onCameraPress: () => void;
   uploading: boolean;
 }) {
+  const insets = useSafeAreaInsets();
   const initials = (displayName?.[0] ?? "?").toUpperCase();
 
   const copyUsername = async () => {
@@ -35,7 +37,7 @@ export function ProfileHeader({
 
   return (
     <View style={styles.container}>
-      <View style={styles.topRow}>
+      <View style={[styles.topRow, { paddingTop: insets.top }]}>
         <TouchableOpacity
           onPress={onBack}
           style={styles.backBtn}
