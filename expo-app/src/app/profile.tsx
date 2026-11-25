@@ -105,44 +105,45 @@ export default function ProfileScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <View style={styles.headerRow}>
-        <BackButton onPress={() => router.back()} isBackgroundVisible={false} />
-        <Text style={[styles.headerTitle, { color: theme.text }]}>Profile</Text>
-        <View style={{ width: 36 }} />
-      </View>
-
       {/* Top 40% */}
       <View style={[styles.topArea, { backgroundColor: theme.surface }]}>
-        <View style={styles.avatarWrap}>
-          {showAvatar ? (
-            <Image
-              source={{ uri: avatarUrl }}
-              style={styles.avatar}
-              contentFit="cover"
-              onError={() => setFailedUrl(avatarUrl)}
-            />
-          ) : (
-            <View style={[styles.avatar, { backgroundColor: theme.accent }]}>
-              <Text style={[styles.avatarInitials, { color: theme.white }]}>{initials}</Text>
-            </View>
-          )}
-          <TouchableOpacity
-            style={[styles.cameraButton, { backgroundColor: theme.accent }]}
-            onPress={handleChangePhoto}
-            disabled={uploading}
-            accessibilityLabel="Change photo"
-          >
-            {uploading ? (
-              <ActivityIndicator size="small" color={theme.white} />
-            ) : (
-              <HugeiconsIcon icon={Camera01Icon} size={16} color={theme.white} strokeWidth={2} />
-            )}
-          </TouchableOpacity>
+        <View style={styles.headerRow}>
+          <BackButton onPress={() => router.back()} isBackgroundVisible={false} />
+          <Text style={[styles.headerTitle, { color: theme.text }]}>Profile</Text>
+          <View style={{ width: 36 }} />
         </View>
-        <Text style={[styles.name, { color: theme.text }]}>{displayName}</Text>
-        {user?.username ? (
-          <Text style={[styles.username, { color: theme.accent }]}>@{user.username}</Text>
-        ) : null}
+        <View style={styles.topContent}>
+          <View style={styles.avatarWrap}>
+            {showAvatar ? (
+              <Image
+                source={{ uri: avatarUrl }}
+                style={styles.avatar}
+                contentFit="cover"
+                onError={() => setFailedUrl(avatarUrl)}
+              />
+            ) : (
+              <View style={[styles.avatar, { backgroundColor: theme.accent }]}>
+                <Text style={[styles.avatarInitials, { color: theme.white }]}>{initials}</Text>
+              </View>
+            )}
+            <TouchableOpacity
+              style={[styles.cameraButton, { backgroundColor: theme.accent }]}
+              onPress={handleChangePhoto}
+              disabled={uploading}
+              accessibilityLabel="Change photo"
+            >
+              {uploading ? (
+                <ActivityIndicator size="small" color={theme.white} />
+              ) : (
+                <HugeiconsIcon icon={Camera01Icon} size={16} color={theme.white} strokeWidth={2} />
+              )}
+            </TouchableOpacity>
+          </View>
+          <Text style={[styles.name, { color: theme.text }]}>{displayName}</Text>
+          {user?.username ? (
+            <Text style={[styles.username, { color: theme.accent }]}>@{user.username}</Text>
+          ) : null}
+        </View>
       </View>
 
       {/* Bottom 60% */}
@@ -199,9 +200,12 @@ const styles = StyleSheet.create({
   headerTitle: { flex: 1, textAlign: "center", fontSize: 18, fontWeight: "700", fontFamily: "OutfitBold" },
   topArea: {
     height: "40%",
+    paddingHorizontal: 16,
+  },
+  topContent: {
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 16,
   },
   avatarWrap: { position: "relative", marginBottom: 12 },
   avatar: {
