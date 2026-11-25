@@ -50,59 +50,59 @@ export function ProfileHeader({
         <View style={{ width: 48 }} />
       </View>
 
-      <TouchableOpacity
-        onPress={onAvatarPress}
-        style={styles.avatarWrap}
-        accessibilityLabel="View avatar"
-        accessibilityRole="button"
-      >
-        <View style={styles.ring}>
-          {avatarUrl ? (
-            <Image source={{ uri: avatarUrl }} style={styles.avatar} contentFit="cover" />
+      <View style={styles.body}>
+        <TouchableOpacity
+          onPress={onAvatarPress}
+          style={styles.avatarWrap}
+          accessibilityLabel="View avatar"
+          accessibilityRole="button"
+        >
+          <View style={styles.ring}>
+            {avatarUrl ? (
+              <Image source={{ uri: avatarUrl }} style={styles.avatar} contentFit="cover" />
+            ) : (
+              <View style={[styles.avatar, { backgroundColor: "#A828F5" }]}>
+                <Text style={styles.initials}>{initials}</Text>
+              </View>
+            )}
+          </View>
+          <TouchableOpacity
+            onPress={onCameraPress}
+            style={styles.cameraBadge}
+            accessibilityLabel="Change photo"
+            accessibilityRole="button"
+            disabled={uploading}
+          >
+            <Text style={styles.cameraText}>{uploading ? "…" : "📷"}</Text>
+          </TouchableOpacity>
+        </TouchableOpacity>
+
+        <View style={styles.details}>
+          <Text style={styles.name} numberOfLines={1}>
+            {displayName}
+          </Text>
+          {username ? (
+            <TouchableOpacity onLongPress={copyUsername} delayLongPress={400}>
+              <Text style={styles.username}>@{username}</Text>
+            </TouchableOpacity>
+          ) : null}
+          {bio ? (
+            <Text style={styles.bio} numberOfLines={2}>
+              {bio}
+            </Text>
           ) : (
-            <View style={[styles.avatar, { backgroundColor: "#A828F5" }]}>
-              <Text style={styles.initials}>{initials}</Text>
-            </View>
+            <TouchableOpacity onPress={() => router.push("/edit-profile")}>
+              <Text style={styles.addBio}>Add a bio</Text>
+            </TouchableOpacity>
           )}
         </View>
-        <TouchableOpacity
-          onPress={onCameraPress}
-          style={styles.cameraBadge}
-          accessibilityLabel="Change photo"
-          accessibilityRole="button"
-          disabled={uploading}
-        >
-          {uploading ? (
-            <Text style={styles.cameraText}>…</Text>
-          ) : (
-            <Text style={styles.cameraText}>📷</Text>
-          )}
-        </TouchableOpacity>
-      </TouchableOpacity>
-
-      <Text style={styles.name} numberOfLines={1}>
-        {displayName}
-      </Text>
-      {username ? (
-        <TouchableOpacity onLongPress={copyUsername} delayLongPress={400}>
-          <Text style={styles.username}>@{username}</Text>
-        </TouchableOpacity>
-      ) : null}
-      {bio ? (
-        <Text style={styles.bio} numberOfLines={2}>
-          {bio}
-        </Text>
-      ) : (
-        <TouchableOpacity onPress={() => router.push("/edit-profile")}>
-          <Text style={styles.addBio}>Add a bio</Text>
-        </TouchableOpacity>
-      )}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { alignItems: "center", paddingHorizontal: 16, paddingBottom: 28 },
+  container: { paddingHorizontal: 16, paddingBottom: 28 },
   topRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -111,7 +111,13 @@ const styles = StyleSheet.create({
   },
   backBtn: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   title: { flex: 1, textAlign: "center", color: "#FFFFFF", fontSize: 17, fontWeight: "600", fontFamily: "OutfitSemiBold" },
-  avatarWrap: { marginTop: 12, position: "relative" },
+  body: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 12,
+    gap: 16,
+  },
+  avatarWrap: { position: "relative" },
   ring: {
     width: 88 + 6 + 6,
     height: 88 + 6 + 6,
@@ -139,8 +145,9 @@ const styles = StyleSheet.create({
     borderColor: "#140B22",
   },
   cameraText: { color: "#FFFFFF", fontSize: 12 },
-  name: { marginTop: 8, color: "#FFFFFF", fontSize: 22, fontWeight: "600", fontFamily: "OutfitSemiBold" },
+  details: { flex: 1, justifyContent: "center" },
+  name: { color: "#FFFFFF", fontSize: 22, fontWeight: "600", fontFamily: "OutfitSemiBold" },
   username: { marginTop: 2, color: "#C77DFF", fontSize: 15, fontWeight: "500", fontFamily: "OutfitMedium" },
-  bio: { marginTop: 6, color: "rgba(255,255,255,0.75)", fontSize: 14, fontFamily: "Outfit", textAlign: "center", maxWidth: "90%" },
+  bio: { marginTop: 6, color: "rgba(255,255,255,0.75)", fontSize: 14, fontFamily: "Outfit", maxWidth: "100%" },
   addBio: { marginTop: 6, color: "#C77DFF", fontSize: 13, fontFamily: "OutfitMedium" },
 });

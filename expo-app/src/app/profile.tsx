@@ -290,7 +290,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  rowLabel: { flex: 1, fontSize: 16, fontFamily: "OutfitMedium" },
+  rowLabel: { flex: 1, fontSize: 16, fontFamily: "Outfit" },
   rowValue: { fontSize: 14, fontFamily: "Outfit", marginRight: 4 },
   caret: { fontSize: 18 },
   logoutRow: {
