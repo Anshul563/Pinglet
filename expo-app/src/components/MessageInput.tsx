@@ -43,16 +43,18 @@ export function MessageInput({
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background, paddingBottom: bottomPadding }]}>
-      <TouchableOpacity
-        style={[styles.plusButton, { backgroundColor: theme.surface, borderColor: theme.border }]}
-        onPress={onPlusPress}
-        activeOpacity={0.8}
-        accessibilityLabel="Add attachment"
-      >
-        <HugeiconsIcon icon={PlusIcon} size={20} color={theme.text} strokeWidth={2} />
-      </TouchableOpacity>
-
       <View style={[styles.inputWrap, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+        <TouchableOpacity
+          style={styles.plusButton}
+          onPress={onPlusPress}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Add attachment"
+          hitSlop={6}
+        >
+          <HugeiconsIcon icon={PlusIcon} size={20} color={theme.text} strokeWidth={2} />
+        </TouchableOpacity>
+
         <TextInput
           style={[styles.input, { color: theme.text }]}
           value={value}
@@ -90,26 +92,31 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 8,
   },
-  plusButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-  },
   inputWrap: {
     flex: 1,
+    flexDirection: "row",
+    alignItems: "flex-end",
     minHeight: 44,
     borderWidth: 1,
     borderRadius: 22,
-    paddingHorizontal: 16,
+    paddingLeft: 6,
+    paddingRight: 16,
+    paddingVertical: 5,
+  },
+  plusButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
     justifyContent: "center",
+    marginRight: 2,
   },
   input: {
+    flex: 1,
+    minHeight: 32,
     fontSize: 15,
     fontFamily: "Outfit",
-    paddingVertical: 0,
+    paddingVertical: 7,
     maxHeight: 120,
   },
   sendButton: {
