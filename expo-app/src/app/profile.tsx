@@ -1,115 +1,87 @@
-import React, { useState, useEffect, useCallback } from "react";
-import { View, StyleSheet, Text, TouchableOpacity, ScrollView, Alert, Modal, Share } from "react-native";
+import { useCallback, useState } from "react";
+import {
+  Alert,
+  Modal,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { useTheme } from "@/context/ThemeContext";
-import { useAuth } from "@/context/AuthContext";
-import { apiRequest } from "@/lib/api";
-import * as Haptics from "expo-haptics";
-import { uploadAvatar } from "@/lib/avatars";
-import { ProfileHeader } from "@/components/profile/ProfileHeader";
+import Constants from "expo-constants";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
-import UserBlock01Icon from "@hugeicons/core-free-icons/UserBlock01Icon";
-import UserLock01Icon from "@hugeicons/core-free-icons/UserLock01Icon";
-import Notification01Icon from "@hugeicons/core-free-icons/Notification01Icon";
-import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import Database01Icon from "@hugeicons/core-free-icons/Database01Icon";
 import HelpCircleIcon from "@hugeicons/core-free-icons/HelpCircleIcon";
 import InformationCircleIcon from "@hugeicons/core-free-icons/InformationCircleIcon";
+import Leaf01Icon from "@hugeicons/core-free-icons/Leaf01Icon";
+import Logout01Icon from "@hugeicons/core-free-icons/Logout01Icon";
+import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";
+import Notification01Icon from "@hugeicons/core-free-icons/Notification01Icon";
+import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
+import Share01Icon from "@hugeicons/core-free-icons/Share01Icon";
+import UserBlock01Icon from "@hugeicons/core-free-icons/UserBlock01Icon";
+import UserLock01Icon from "@hugeicons/core-free-icons/UserLock01Icon";
+import * as Haptics from "expo-haptics";
+import { useTheme } from "@/context/ThemeContext";
+import { useAuth } from "@/context/AuthContext";
+import { useThemeStore } from "@/stores/themeStore";
+import { uploadAvatar } from "@/lib/avatars";
+import { ProfileHeader } from "@/components/profile/ProfileHeader";
+import { StatusChip } from "@/components/profile/StatusChip";
+import { BioSheet } from "@/components/profile/BioSheet";
+import { SettingsSection } from "@/components/profile/SettingsSection";
+import { SettingsRow } from "@/components/profile/SettingsRow";
+import { OptionSheet } from "@/components/profile/OptionSheet";
+import {
+  PRIVACY_LABELS,
+  PRIVACY_OPTIONS,
+  type PrivacyChoice,
+  type ProfileStatus,
+} from "@/types/profile";
 
-const HEADER_COLOR = "#140B22";
+type PrivacyField = "findMe" | "friendRequests";
+type AppearanceChoice = "system" | "light" | "dark";
 
-function Section({ title, theme, children }: { title: string; theme: any; children: React.ReactNode }) {
-  return (
-    <View style={styles.section}>
-      <Text style={[styles.sectionLabel, { color: theme.muted }]}>{title}</Text>
-      <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>{children}</View>
-    </View>
-  );
-}
-
-function Row({
-  icon,
-  label,
-  value,
-  onPress,
-  danger,
-  theme,
-}: {
-  icon: any;
-  label: string;
-  value?: string;
-  onPress?: () => void;
-  danger?: boolean;
-  theme: any;
-}) {
-  return (
-    <TouchableOpacity
-      style={[styles.row, { borderBottomColor: theme.border }]}
-      onPress={onPress}
-      activeOpacity={0.7}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-    >
-      <View style={[styles.iconChip, { backgroundColor: (danger ? "#FF4D4D" : theme.accent) + "2E" }]}>
-        <HugeiconsIcon icon={icon} size={18} color={danger ? "#FF4D4D" : theme.accentLight} strokeWidth={2} />
-      </View>
-      <Text style={[styles.rowLabel, { color: danger ? "#FF4D4D" : theme.text }]}>{label}</Text>
-      {value ? <Text style={[styles.rowValue, { color: theme.muted }]}>{value}</Text> : null}
-      <Text style={[styles.caret, { color: theme.muted }]}>›</Text>
-    </TouchableOpacity>
-  );
-}
+const APPEARANCE_OPTIONS: { value: AppearanceChoice; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
 
 export default function ProfileScreen() {
-  const { theme, toggleTheme } = useTheme();
-  const { user, setAvatarUrl, logout } = useAuth();
+  const { theme, setTheme } = useTheme();
+  const userTheme = useThemeStore((state) => state.userTheme);
+  const { user, setAvatarUrl, logout, updateProfile } = useAuth();
+  const insets = useSafeAreaInsets();
+  const palette = theme.profile;
+
   const [uploading, setUploading] = useState(false);
-  const [avatarUrl, setLocalAvatar] = useState<string | null>(user?.avatarUrl ?? null);
   const [viewerOpen, setViewerOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setLocalAvatar(user?.avatarUrl ?? null);
-  }, [user?.avatarUrl]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await apiRequest<{ friends: number; notes: number; memberSince: string | null }>(
-        "GET",
-        "/api/auth/me/summary",
-        undefined,
-        { authenticated: true }
-      );
-      if (res.success && res.data) {
-        // stats removed
-      }
-      else setError(res.message || "Failed to load");
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const [privacyField, setPrivacyField] = useState<PrivacyField | null>(null);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [bioOpen, setBioOpen] = useState(false);
 
   const username = user?.username ?? null;
-  const displayName = user ? `${user.firstName} ${user.lastName}`.trim() || user.email : "Pinglet User";
-  const bio = (user as any)?.bio ?? null;
+  const displayName = user
+    ? `${user.firstName} ${user.lastName}`.trim() || user.email || "Pinglet user"
+    : "Pinglet user";
   const shareUrl = username ? `https://pinglet.live/@${username}` : "";
+  const inviteValue = username ? `pinglet.live/@${username}` : undefined;
+  const appVersion = Constants.expoConfig?.version ?? "1.0.0";
 
   const handleAvatarChange = async () => {
     const ImagePicker = await import("expo-image-picker");
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert("Permission needed", "Please allow photo library access.");
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        "Photo access needed",
+        "Allow photo library access to change your profile photo."
+      );
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -124,19 +96,52 @@ export default function ProfileScreen() {
     try {
       const url = await uploadAvatar(asset.uri, asset.mimeType || "image/jpeg");
       setAvatarUrl(url);
-      setLocalAvatar(url);
     } catch (e) {
-      Alert.alert("Upload failed", (e as Error).message || "Could not upload avatar.");
+      Alert.alert(
+        "Upload failed",
+        (e as Error).message || "Could not upload your photo."
+      );
     } finally {
       setUploading(false);
     }
   };
 
   const handleShare = async () => {
-    if (!shareUrl) return;
+    if (!shareUrl) {
+      Alert.alert("No username yet", "Add a username before sharing your profile.");
+      return;
+    }
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     await Share.share({ message: `Add me on Pinglet: ${shareUrl}` });
   };
+
+  const handleStatusSave = useCallback(
+    async (status: ProfileStatus, statusUntil: number | null) => {
+      await updateProfile({ status, statusUntil });
+    },
+    [updateProfile]
+  );
+
+  const handleBioSave = useCallback(
+    async (bio: string | null) => {
+      await updateProfile({ bio });
+    },
+    [updateProfile]
+  );
+
+  const handlePrivacySelect = useCallback(
+    async (value: PrivacyChoice) => {
+      if (!privacyField) return;
+      await updateProfile(
+        privacyField === "findMe"
+          ? { findMe: value }
+          : { friendRequests: value }
+      );
+    },
+    [privacyField, updateProfile]
+  );
+
+  const openComingSoon = () => router.push("/coming-soon");
 
   const handleLogout = () => {
     Alert.alert("Log out", "Are you sure you want to log out?", [
@@ -153,177 +158,273 @@ export default function ProfileScreen() {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.name === "dark" ? "#1B1030" : "#FBF5FF" }]}>
-      <View style={{ backgroundColor: HEADER_COLOR }}>
+    <View style={[styles.container, { backgroundColor: palette.sheet }]}>
+      <View style={{ backgroundColor: palette.header }}>
         <ProfileHeader
-        avatarUrl={avatarUrl}
-        displayName={displayName}
-        username={username}
-        bio={bio}
-        onBack={() => router.back()}
-        onAvatarPress={() => setViewerOpen(true)}
-        onCameraPress={handleAvatarChange}
-        uploading={uploading}
-      />
+          avatarUrl={user?.avatarUrl ?? null}
+          displayName={displayName}
+          username={username}
+          bio={user?.bio ?? null}
+          onBack={() => router.back()}
+          onAvatarPress={() => setViewerOpen(true)}
+          onCameraPress={handleAvatarChange}
+          onAddBio={() => setBioOpen(true)}
+          uploading={uploading}
+        />
+        <View style={styles.chipRow}>
+          <StatusChip
+            status={user?.status ?? "free"}
+            statusUntil={user?.statusUntil ?? null}
+            onSave={handleStatusSave}
+          />
+        </View>
       </View>
 
-      <View style={styles.chipRow}>
-        <TouchableOpacity
-          style={[styles.chip, { backgroundColor: "#2A1B42" }]}
-          onPress={() => Alert.alert("Status", "Coming soon")}
-          accessibilityRole="button"
-          accessibilityLabel="Status"
+      <View style={[styles.sheet, { backgroundColor: palette.sheet }]}>
+        <View style={[styles.handle, { backgroundColor: palette.divider }]} />
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: insets.bottom + 28 },
+          ]}
+          showsVerticalScrollIndicator={false}
         >
-          <View style={[styles.dot, { backgroundColor: "#22C55E" }]} />
-          <Text style={styles.chipText}>Free to chat</Text>
-          <Text style={styles.chipCaret}>▾</Text>
-        </TouchableOpacity>
-      </View>
+          <SettingsSection title="Account">
+            <SettingsRow
+              icon={PencilEdit01Icon}
+              label="Edit profile"
+              onPress={() => router.push("/edit-profile")}
+            />
+            <SettingsRow
+              icon={Share01Icon}
+              label="Invite friends"
+              value={inviteValue}
+              onPress={handleShare}
+              accessibilityHint="Opens the share sheet"
+            />
+            <SettingsRow
+              icon={UserBlock01Icon}
+              label="Blocked users"
+              onPress={() => router.push("/blocked-users")}
+              showDivider={false}
+            />
+          </SettingsSection>
 
-      <View style={[styles.sheet, { backgroundColor: theme.name === "dark" ? "#1B1030" : "#FBF5FF" }]}>
-        <ScrollView contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator={false}>
-          {loading ? (
-            <Text style={{ color: theme.muted, textAlign: "center", marginTop: 20 }}>Loading…</Text>
-          ) : error ? (
-            <View style={{ alignItems: "center", marginTop: 20 }}>
-              <Text style={{ color: theme.muted }}>{error}</Text>
-              <TouchableOpacity onPress={load} style={{ marginTop: 12 }}>
-                <Text style={{ color: "#C77DFF" }}>Retry</Text>
-              </TouchableOpacity>
-            </View>
-          ) : null}
+          <SettingsSection title="Privacy">
+            <SettingsRow
+              icon={UserLock01Icon}
+              label="Who can find me"
+              value={PRIVACY_LABELS[user?.findMe ?? "everyone"]}
+              onPress={() => setPrivacyField("findMe")}
+            />
+            <SettingsRow
+              icon={UserLock01Icon}
+              label="Who can send friend requests"
+              value={PRIVACY_LABELS[user?.friendRequests ?? "everyone"]}
+              onPress={() => setPrivacyField("friendRequests")}
+              showDivider={false}
+            />
+          </SettingsSection>
 
-          <Section title="Account" theme={theme}>
-            <Row icon={PencilEdit01Icon} label="Edit profile" onPress={() => router.push("/edit-profile")} theme={theme} />
-            <Row icon={PencilEdit01Icon} label="Invite friends" value={shareUrl || "—"} onPress={handleShare} theme={theme} />
-            <Row icon={UserBlock01Icon} label="Blocked users" onPress={() => router.push("/blocked-users")} theme={theme} />
-          </Section>
+          <SettingsSection title="Preferences">
+            <SettingsRow
+              icon={Notification01Icon}
+              label="Notifications"
+              value="On"
+              onPress={() => router.push("/settings")}
+            />
+            <SettingsRow
+              icon={Moon02Icon}
+              label="Appearance"
+              value={
+                userTheme
+                  ? userTheme === "dark"
+                    ? "Dark"
+                    : "Light"
+                  : "System"
+              }
+              onPress={() => setAppearanceOpen(true)}
+              accessibilityHint="Choose System, Light or Dark"
+            />
+            <SettingsRow
+              icon={Leaf01Icon}
+              label="Low-data mode"
+              value="Off"
+              onPress={openComingSoon}
+            />
+            <SettingsRow
+              icon={Database01Icon}
+              label="Storage and data"
+              onPress={openComingSoon}
+              showDivider={false}
+            />
+          </SettingsSection>
 
-          <Section title="Privacy" theme={theme}>
-            <Row icon={UserLock01Icon} label="Who can find me" value="Everyone" onPress={() => Alert.alert("Coming soon")} theme={theme} />
-            <Row icon={UserLock01Icon} label="Who can send friend requests" value="Everyone" onPress={() => Alert.alert("Coming soon")} theme={theme} />
-          </Section>
+          <SettingsSection title="Support">
+            <SettingsRow
+              icon={HelpCircleIcon}
+              label="Help and feedback"
+              onPress={openComingSoon}
+            />
+            <SettingsRow
+              icon={InformationCircleIcon}
+              label="About Pinglet"
+              value={appVersion}
+              onPress={() =>
+                Alert.alert(
+                  "About Pinglet",
+                  `Version ${appVersion}\n\nA calm place to chat with your people.`
+                )
+              }
+              showDivider={false}
+            />
+          </SettingsSection>
 
-          <Section title="Preferences" theme={theme}>
-            <Row icon={Notification01Icon} label="Notifications" value="On" onPress={() => router.push("/settings")} theme={theme} />
-            <Row icon={Moon02Icon} label="Appearance" value={theme.name === "dark" ? "Dark" : "Light"} onPress={toggleTheme} theme={theme} />
-            <Row icon={Notification01Icon} label="Low-data mode" value="Off" onPress={() => Alert.alert("Coming soon")} theme={theme} />
-            <Row icon={Database01Icon} label="Storage and data" onPress={() => Alert.alert("Coming soon")} theme={theme} />
-          </Section>
-
-          <Section title="Support" theme={theme}>
-            <Row icon={HelpCircleIcon} label="Help and feedback" onPress={() => Alert.alert("Coming soon")} theme={theme} />
-            <Row icon={InformationCircleIcon} label="About Pinglet" value="1.0.0" onPress={() => Alert.alert("Coming soon")} theme={theme} />
-          </Section>
-
-          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border, marginTop: 8 }]}>
-            <TouchableOpacity
-              style={styles.logoutRow}
+          <View
+            style={[
+              styles.logoutCard,
+              {
+                backgroundColor: palette.card,
+                borderColor: palette.cardBorder,
+              },
+            ]}
+          >
+            <SettingsRow
+              icon={Logout01Icon}
+              label="Log out"
+              danger
+              showChevron={false}
+              showDivider={false}
               onPress={handleLogout}
-              accessibilityRole="button"
-              accessibilityLabel="Log out"
-            >
-              <View style={[styles.iconChip, { backgroundColor: "#FF4D4D2E" }]}>
-                <Text style={{ color: "#FF4D4D", fontSize: 16 }}>⎋</Text>
-              </View>
-              <Text style={[styles.rowLabel, { color: "#FF4D4D" }]}>Log out</Text>
-            </TouchableOpacity>
+              accessibilityHint="Signs you out of this device"
+            />
           </View>
 
-          <Text style={[styles.version, { color: theme.muted }]}>Pinglet 1.0.0</Text>
+          <Text style={[styles.version, { color: palette.muted }]}>
+            Pinglet {appVersion}
+          </Text>
         </ScrollView>
       </View>
 
-      <Modal visible={viewerOpen} transparent animationType="fade" onRequestClose={() => setViewerOpen(false)}>
-        <View style={styles.modalBg}>
-          <TouchableOpacity style={styles.modalClose} onPress={() => setViewerOpen(false)}>
-            <Text style={{ color: "#FFFFFF", fontSize: 22 }}>✕</Text>
+      <Modal
+        visible={viewerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setViewerOpen(false)}
+      >
+        <View style={[styles.viewer, { backgroundColor: palette.header }]}>
+          <TouchableOpacity
+            onPress={() => setViewerOpen(false)}
+            style={[
+              styles.viewerClose,
+              { top: insets.top + 8, backgroundColor: palette.chip },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Close photo"
+          >
+            <HugeiconsIcon
+              icon={Cancel01Icon}
+              size={22}
+              color={palette.onBrand}
+              strokeWidth={2.2}
+            />
           </TouchableOpacity>
-          {avatarUrl ? (
-            <Image source={{ uri: avatarUrl }} style={styles.modalImg} contentFit="contain" />
-          ) : null}
+          {user?.avatarUrl ? (
+            <Image
+              source={{ uri: user.avatarUrl }}
+              style={styles.viewerImage}
+              contentFit="contain"
+            />
+          ) : (
+            <Text style={[styles.viewerEmpty, { color: palette.onBrandMuted }]}>
+              No profile photo yet
+            </Text>
+          )}
         </View>
       </Modal>
+
+      <BioSheet
+        visible={bioOpen}
+        initialBio={user?.bio ?? null}
+        onSave={handleBioSave}
+        onClose={() => setBioOpen(false)}
+      />
+
+      <OptionSheet
+        visible={appearanceOpen}
+        title="Appearance"
+        options={APPEARANCE_OPTIONS}
+        value={userTheme ?? "system"}
+        onSelect={async (value) => {
+          setTheme(value === "system" ? null : value);
+        }}
+        onClose={() => setAppearanceOpen(false)}
+      />
+
+      <OptionSheet
+        visible={privacyField !== null}
+        title={
+          privacyField === "friendRequests"
+            ? "Who can send friend requests"
+            : "Who can find me"
+        }
+        options={PRIVACY_OPTIONS}
+        value={
+          privacyField === "friendRequests"
+            ? user?.friendRequests ?? "everyone"
+            : user?.findMe ?? "everyone"
+        }
+        onSelect={handlePrivacySelect}
+        onClose={() => setPrivacyField(null)}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  chipRow: { alignItems: "center", marginTop: 0, marginBottom: 16 },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 999,
-    gap: 6,
-  },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  chipText: { color: "#FFFFFF", fontSize: 13, fontFamily: "OutfitMedium" },
-  chipCaret: { color: "#FFFFFF", fontSize: 12 },
-  qaRow: { flexDirection: "row", gap: 8, paddingHorizontal: 16, marginBottom: 16 },
-  qaBtn: {
-    flex: 1,
-    height: 44,
-    borderRadius: 999,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-  },
-  qaIcon: { color: "#FFFFFF", fontSize: 14 },
-  qaLabel: { color: "#FFFFFF", fontSize: 13, fontFamily: "OutfitMedium" },
+  chipRow: { alignItems: "center", paddingBottom: 20 },
   sheet: {
     flex: 1,
+    marginTop: -18,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    marginTop: -4,
     overflow: "hidden",
   },
-  sheetContent: { paddingTop: 20, paddingBottom: 40, paddingHorizontal: 0 },
-  section: { marginTop: 12, paddingHorizontal: 16 },
-  sectionLabel: { fontSize: 13, fontFamily: "OutfitMedium", marginBottom: 6, marginLeft: 4 },
-  card: { borderRadius: 20, borderWidth: 1, overflow: "hidden" },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: 56,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 12,
-  },
-  iconChip: {
+  handle: {
+    alignSelf: "center",
     width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
+    height: 4,
+    borderRadius: 2,
+    marginTop: 10,
   },
-  rowLabel: { flex: 1, fontSize: 16, fontFamily: "Outfit" },
-  rowValue: { fontSize: 14, fontFamily: "Outfit", marginRight: 4 },
-  caret: { fontSize: 18 },
-  logoutRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: 56,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 12,
+  content: { paddingHorizontal: 16, paddingTop: 8 },
+  logoutCard: {
+    marginTop: 24,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: "hidden",
   },
-  version: { textAlign: "center", fontSize: 12, fontFamily: "Outfit", marginTop: 16, marginBottom: 8 },
-  modalBg: {
+  version: {
+    textAlign: "center",
+    fontSize: 12,
+    fontFamily: "Outfit",
+    marginTop: 16,
+  },
+  viewer: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.85)",
     alignItems: "center",
     justifyContent: "center",
   },
-  modalClose: { position: "absolute", top: 60, right: 20, zIndex: 10, padding: 10 },
-  modalImg: { width: "80%", height: "60%" },
-  qrCard: { padding: 24, borderRadius: 20, alignItems: "center", gap: 12 },
-  qrUsername: { fontSize: 18, fontWeight: "600", fontFamily: "OutfitSemiBold", color: "#140B22" },
-  qrActions: { flexDirection: "row", gap: 12, marginTop: 8 },
-  qrBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10, backgroundColor: "#A828F5" },
-  qrBtnText: { color: "#FFFFFF", fontSize: 14, fontFamily: "OutfitSemiBold" },
+  viewerClose: {
+    position: "absolute",
+    right: 16,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  viewerImage: { width: "86%", height: "62%" },
+  viewerEmpty: { fontSize: 15, fontFamily: "Outfit" },
 });

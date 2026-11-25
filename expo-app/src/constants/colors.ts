@@ -14,6 +14,20 @@ export const Colors = {
   white: "#FFFFFF",
   black: "#000000",
   transparent: "transparent",
+
+  // Profile surface palette. The header is brand-dark in both themes, so the
+  // chip colours are shared while sheet/card colours flip per theme.
+  profileHeader: "#140B22",
+  profileSheetDark: "#1B1030",
+  profileCardDark: "#2A1B42",
+  profileCardLight: "#F0E6FA",
+  profileMutedDark: "#B7A9CB",
+  profileMutedLight: "#5B4B6E",
+  profileDangerDark: "#FF6B6B",
+  profileDangerLight: "#C62E2E",
+  statusFree: "#22C55E",
+  statusBusy: "#F5B942",
+  statusSleeping: "#9CA3AF",
 } as const;
 
 export type ColorKey = keyof typeof Colors;

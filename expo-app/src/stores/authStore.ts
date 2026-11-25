@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { apiRequest, setTokens, clearTokens, getAccessToken } from "@/lib/api";
 import { toAbsoluteAvatarUrl } from "@/lib/avatars";
 import { onAuthCleared } from "@/lib/storage";
+import type { PrivacyChoice, ProfileStatus } from "@/types/profile";
 
 export interface AuthUser {
   id: string;
@@ -12,12 +13,24 @@ export interface AuthUser {
   role?: string;
   username: string | null;
   avatarUrl?: string | null;
+  bio: string | null;
+  status: ProfileStatus;
+  statusUntil: number | null;
+  findMe: PrivacyChoice;
+  friendRequests: PrivacyChoice;
 }
 
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
 }
+
+export type ProfileUpdate = Partial<
+  Pick<
+    AuthUser,
+    "bio" | "status" | "statusUntil" | "findMe" | "friendRequests"
+  >
+>;
 
 interface AuthState {
   user: AuthUser | null;
@@ -29,6 +42,7 @@ interface AuthState {
   refreshUser: () => Promise<void>;
   hydrate: () => Promise<void>;
   setAvatarUrl: (url: string | null) => void;
+  updateProfile: (patch: ProfileUpdate) => Promise<void>;
 }
 
 let subscribed = false;
@@ -46,7 +60,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
 
     // apiRequest refreshes the access token automatically on 401, so this
-    // restores name, email and username after an app reload.
+    // restores name, email, username and profile details after an app reload.
     const result = await apiRequest<AuthUser>("GET", "/api/auth/me", undefined, {
       authenticated: true,
     });
@@ -62,9 +76,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const id = decodeUserId(token);
       if (id) {
         set((state) => ({
-          user:
-            state.user ??
-            ({ id, firstName: "", lastName: "", email: "", username: null } as AuthUser),
+          user: state.user ?? emptyUser(id),
           isAuthenticated: true,
         }));
       }
@@ -132,10 +144,40 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         ? { user: { ...state.user, avatarUrl: normalizeAvatarUrl(url) } }
         : state
     ),
+
+  updateProfile: async (patch) => {
+    const result = await apiRequest<ProfileUpdate>(
+      "PATCH",
+      "/api/auth/me/profile",
+      patch,
+      { authenticated: true }
+    );
+    if (!result.success || !result.data) {
+      throw new Error(result.message || "Could not update profile");
+    }
+    set((state) =>
+      state.user ? { user: { ...state.user, ...result.data } } : state
+    );
+  },
 }));
 
 function normalizeAvatarUrl(url: string | null | undefined): string | null {
   return toAbsoluteAvatarUrl(url);
+}
+
+function emptyUser(id: string): AuthUser {
+  return {
+    id,
+    firstName: "",
+    lastName: "",
+    email: "",
+    username: null,
+    bio: null,
+    status: "free",
+    statusUntil: null,
+    findMe: "everyone",
+    friendRequests: "everyone",
+  };
 }
 
 function normalizeUser(user: AuthUser): AuthUser {
@@ -152,6 +194,11 @@ function normalizeUser(user: AuthUser): AuthUser {
     avatarUrl: toAbsoluteAvatarUrl(
       user.avatarUrl ?? raw.avatarKey ?? raw.avatar_key ?? raw.url ?? raw.key
     ),
+    bio: user.bio ?? null,
+    status: user.status ?? "free",
+    statusUntil: user.statusUntil ?? null,
+    findMe: user.findMe ?? "everyone",
+    friendRequests: user.friendRequests ?? "everyone",
   };
 }
 

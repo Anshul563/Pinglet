@@ -9,6 +9,32 @@ import { LoginSchema, RefreshSchema, RegisterSchema } from "../validators/auth";
 
 export const authRoutes = new Hono<AppEnv>();
 
+type ProfileRow = {
+  avatar_key: string | null;
+  bio: string | null;
+  status: string;
+  status_until: number | null;
+  find_me: string;
+  friend_requests: string;
+};
+
+const STATUS_VALUES = ["free", "busy", "sleeping"] as const;
+const PRIVACY_VALUES = ["everyone", "friends_of_friends", "nobody"] as const;
+
+// The client expects one profile shape from every auth response, so keep the
+// avatar URL and the editable profile fields together.
+function profileFields(profile?: ProfileRow | null) {
+  const avatarKey = profile?.avatar_key ?? null;
+  return {
+    avatarUrl: avatarKey ? `/api/avatars/${avatarKey}` : null,
+    bio: profile?.bio ?? null,
+    status: profile?.status ?? "free",
+    statusUntil: profile?.status_until ?? null,
+    findMe: profile?.find_me ?? "everyone",
+    friendRequests: profile?.friend_requests ?? "everyone"
+  };
+}
+
 authRoutes.post("/register", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = RegisterSchema.safeParse(body);
@@ -130,11 +156,17 @@ authRoutes.post("/login", async (c) => {
     .limit(1);
 
   const [profile] = await db
-    .select({ avatar_key: profilesTable.avatar_key })
+    .select({
+      avatar_key: profilesTable.avatar_key,
+      bio: profilesTable.bio,
+      status: profilesTable.status,
+      status_until: profilesTable.status_until,
+      find_me: profilesTable.find_me,
+      friend_requests: profilesTable.friend_requests
+    })
     .from(profilesTable)
     .where(eq(profilesTable.user_id, user.id))
     .limit(1);
-  const avatarKey = profile?.avatar_key ?? null;
 
   return ApiResponse.ok(c, "Signed in", {
     ...tokens,
@@ -146,7 +178,7 @@ authRoutes.post("/login", async (c) => {
       email: user.email,
       role: user.role,
       username: username?.username ?? null,
-      avatarUrl: avatarKey ? `/api/avatars/${avatarKey}` : null
+      ...profileFields(profile)
     }
   });
 });
@@ -194,11 +226,17 @@ authRoutes.post("/refresh", async (c) => {
     .limit(1);
 
   const [profile] = await db
-    .select({ avatar_key: profilesTable.avatar_key })
+    .select({
+      avatar_key: profilesTable.avatar_key,
+      bio: profilesTable.bio,
+      status: profilesTable.status,
+      status_until: profilesTable.status_until,
+      find_me: profilesTable.find_me,
+      friend_requests: profilesTable.friend_requests
+    })
     .from(profilesTable)
     .where(eq(profilesTable.user_id, user.id))
     .limit(1);
-  const avatarKey = profile?.avatar_key ?? null;
 
   return ApiResponse.ok(c, "Session refreshed", {
     ...await createAuthTokens(user.id, secret),
@@ -210,7 +248,7 @@ authRoutes.post("/refresh", async (c) => {
       email: user.email,
       role: user.role,
       username: username?.username ?? null,
-      avatarUrl: avatarKey ? `/api/avatars/${avatarKey}` : null
+      ...profileFields(profile)
     }
   });
 });
@@ -243,12 +281,17 @@ authRoutes.get("/me", requireAuth, async (c) => {
     .limit(1);
 
   const [profile] = await db
-    .select({ avatar_key: profilesTable.avatar_key })
+    .select({
+      avatar_key: profilesTable.avatar_key,
+      bio: profilesTable.bio,
+      status: profilesTable.status,
+      status_until: profilesTable.status_until,
+      find_me: profilesTable.find_me,
+      friend_requests: profilesTable.friend_requests
+    })
     .from(profilesTable)
     .where(eq(profilesTable.user_id, user.id))
     .limit(1);
-
-  const avatarKey = profile?.avatar_key ?? null;
 
   return ApiResponse.ok(c, "User retrieved", {
     id: user.id,
@@ -258,8 +301,109 @@ authRoutes.get("/me", requireAuth, async (c) => {
     email: user.email,
     role: user.role,
     username: username?.username ?? null,
-    avatarUrl: avatarKey ? `/api/avatars/${avatarKey}` : null
+    ...profileFields(profile)
   });
+});
+
+authRoutes.patch("/me/profile", requireAuth, async (c) => {
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== "object") {
+    return ApiResponse.unprocessable(c, "Invalid profile update");
+  }
+
+  const input = body as Record<string, unknown>;
+  const updates: {
+    bio?: string | null;
+    status?: string;
+    status_until?: number | null;
+    find_me?: string;
+    friend_requests?: string;
+  } = {};
+
+  if ("bio" in input) {
+    if (input.bio !== null && typeof input.bio !== "string") {
+      return ApiResponse.unprocessable(c, "Bio must be text");
+    }
+    const bio = typeof input.bio === "string" ? input.bio.trim() : "";
+    if (bio.length > 160) {
+      return ApiResponse.unprocessable(c, "Bio must be 160 characters or fewer");
+    }
+    updates.bio = bio || null;
+  }
+
+  if ("status" in input) {
+    if (
+      typeof input.status !== "string" ||
+      !STATUS_VALUES.includes(input.status as (typeof STATUS_VALUES)[number])
+    ) {
+      return ApiResponse.unprocessable(c, "Unknown status");
+    }
+    updates.status = input.status;
+  }
+
+  if ("statusUntil" in input) {
+    const until = input.statusUntil;
+    if (until !== null && (typeof until !== "number" || !Number.isFinite(until))) {
+      return ApiResponse.unprocessable(c, "Status expiry must be a timestamp or null");
+    }
+    updates.status_until = until === null ? null : Math.floor(until);
+  }
+
+  for (const [key, column] of [
+    ["findMe", "find_me"],
+    ["friendRequests", "friend_requests"]
+  ] as const) {
+    if (!(key in input)) continue;
+    if (
+      typeof input[key] !== "string" ||
+      !PRIVACY_VALUES.includes(input[key] as (typeof PRIVACY_VALUES)[number])
+    ) {
+      return ApiResponse.unprocessable(c, "Unknown privacy option");
+    }
+    updates[column] = input[key] as string;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    return ApiResponse.unprocessable(c, "No profile changes supplied");
+  }
+
+  const db = c.get("db");
+  const userId = c.get("userId");
+  const [existing] = await db
+    .select({ id: profilesTable.id })
+    .from(profilesTable)
+    .where(eq(profilesTable.user_id, userId))
+    .limit(1);
+
+  if (existing) {
+    await db
+      .update(profilesTable)
+      .set(updates)
+      .where(eq(profilesTable.user_id, userId));
+  } else {
+    await db.insert(profilesTable).values({
+      id: crypto.randomUUID(),
+      user_id: userId,
+      status: updates.status ?? "free",
+      created_at: Date.now(),
+      ...updates
+    });
+  }
+
+  const [profile] = await db
+    .select({
+      avatar_key: profilesTable.avatar_key,
+      bio: profilesTable.bio,
+      status: profilesTable.status,
+      status_until: profilesTable.status_until,
+      find_me: profilesTable.find_me,
+      friend_requests: profilesTable.friend_requests
+    })
+    .from(profilesTable)
+    .where(eq(profilesTable.user_id, userId))
+    .limit(1);
+
+  return ApiResponse.ok(c, "Profile updated", profileFields(profile));
 });
 
 authRoutes.get("/me/summary", requireAuth, async (c) => {

@@ -2,6 +2,27 @@ import { Colors } from "@/constants/colors";
 
 export type ThemeName = "light" | "dark";
 
+export type ProfilePalette = {
+  header: string;
+  sheet: string;
+  card: string;
+  cardBorder: string;
+  chip: string;
+  onBrand: string;
+  onBrandMuted: string;
+  onBrandAccent: string;
+  divider: string;
+  muted: string;
+  icon: string;
+  iconBackground: string;
+  danger: string;
+  dangerBackground: string;
+  overlay: string;
+  statusFree: string;
+  statusBusy: string;
+  statusSleeping: string;
+};
+
 export type Theme = {
   name: ThemeName;
   background: string;
@@ -15,7 +36,21 @@ export type Theme = {
   accentLight: string;
   card: string;
   white: string;
+  profile: ProfilePalette;
 };
+
+const sharedProfile = {
+  header: Colors.profileHeader,
+  chip: Colors.profileCardDark,
+  onBrand: Colors.white,
+  onBrandMuted: "rgba(255, 255, 255, 0.75)",
+  onBrandAccent: Colors.violetLight,
+  dangerBackground: "rgba(255, 107, 107, 0.14)",
+  overlay: "rgba(8, 3, 16, 0.6)",
+  statusFree: Colors.statusFree,
+  statusBusy: Colors.statusBusy,
+  statusSleeping: Colors.statusSleeping,
+} as const;
 
 export const LightTheme: Theme = {
   name: "light",
@@ -30,6 +65,18 @@ export const LightTheme: Theme = {
   accentLight: Colors.violetLight,
   card: Colors.white,
   white: Colors.white,
+  profile: {
+    ...sharedProfile,
+    sheet: Colors.lightBackground,
+    card: Colors.profileCardLight,
+    cardBorder: "rgba(27, 16, 48, 0.06)",
+    divider: "rgba(27, 16, 48, 0.08)",
+    muted: Colors.profileMutedLight,
+    icon: "#7A1BBF",
+    iconBackground: "rgba(168, 40, 245, 0.12)",
+    danger: Colors.profileDangerLight,
+    dangerBackground: "rgba(198, 46, 46, 0.09)",
+  },
 };
 
 export const DarkTheme: Theme = {
@@ -45,6 +92,17 @@ export const DarkTheme: Theme = {
   accentLight: Colors.violetLight,
   card: Colors.darkSurface,
   white: Colors.white,
+  profile: {
+    ...sharedProfile,
+    sheet: Colors.profileSheetDark,
+    card: Colors.profileCardDark,
+    cardBorder: "rgba(255, 255, 255, 0.05)",
+    divider: "rgba(255, 255, 255, 0.08)",
+    muted: Colors.profileMutedDark,
+    icon: Colors.violetLight,
+    iconBackground: "rgba(199, 125, 255, 0.14)",
+    danger: Colors.profileDangerDark,
+  },
 };
 
 export const getTheme = (name: ThemeName): Theme =>

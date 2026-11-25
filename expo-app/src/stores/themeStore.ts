@@ -5,7 +5,7 @@ import type { Theme, ThemeName } from "@/theme/theme";
 interface ThemeState {
   userTheme: ThemeName | null;
   systemScheme: "light" | "dark";
-  setTheme: (name: ThemeName) => void;
+  setTheme: (name: ThemeName | null) => void;
   toggleTheme: () => void;
   setSystemScheme: (scheme: "light" | "dark") => void;
 }
