@@ -276,7 +276,7 @@ const styles = StyleSheet.create({
     flex: 1,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    marginTop: -8,
+    marginTop: -4,
     overflow: "hidden",
   },
   sheetContent: { paddingTop: 20, paddingBottom: 40, paddingHorizontal: 0 },

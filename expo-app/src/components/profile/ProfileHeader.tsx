@@ -38,7 +38,7 @@ export function ProfileHeader({
 
   return (
     <View style={styles.container}>
-      <View style={[styles.topRow, { paddingTop: insets.top }]}>
+      <View style={[styles.topRow, { paddingTop: insets.top, height: 56 + insets.top }]}>
         <TouchableOpacity
           onPress={onBack}
           style={styles.backBtn}
