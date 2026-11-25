@@ -43,20 +43,33 @@ export function MessageInput({
 
   const bottomPadding = keyboardVisible ? 8 : Math.max(insets.bottom, 10);
   const canSend = value.trim().length > 0 && !sending && !disabled;
+  const showInlineActions = value.length === 0;
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background, paddingBottom: bottomPadding }]}>
-      <View style={[styles.inputWrap, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <TouchableOpacity
-          style={[styles.inlineButton, styles.plusButton, { backgroundColor: theme.background }]}
-          onPress={onPlusPress}
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel="Add attachment"
-          hitSlop={6}
-        >
-          <HugeiconsIcon icon={PlusIcon} size={20} color={theme.text} strokeWidth={2} />
-        </TouchableOpacity>
+      <View
+        style={[
+          styles.inputWrap,
+          {
+            backgroundColor: theme.surface,
+            borderColor: theme.border,
+            paddingLeft: showInlineActions ? 6 : 14,
+            paddingRight: showInlineActions ? 6 : 14,
+          },
+        ]}
+      >
+        {showInlineActions ? (
+          <TouchableOpacity
+            style={[styles.inlineButton, styles.plusButton, { backgroundColor: theme.background }]}
+            onPress={onPlusPress}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Add attachment"
+            hitSlop={6}
+          >
+            <HugeiconsIcon icon={PlusIcon} size={20} color={theme.text} strokeWidth={2} />
+          </TouchableOpacity>
+        ) : null}
 
         <TextInput
           style={[styles.input, { color: theme.text }]}
@@ -68,16 +81,18 @@ export function MessageInput({
           editable={!disabled}
         />
 
-        <TouchableOpacity
-          style={[styles.inlineButton, styles.micButton, { backgroundColor: theme.background }]}
-          onPress={onMicPress}
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel="Record voice message"
-          hitSlop={6}
-        >
-          <HugeiconsIcon icon={Mic01Icon} size={18} color={theme.text} strokeWidth={2} />
-        </TouchableOpacity>
+        {showInlineActions ? (
+          <TouchableOpacity
+            style={[styles.inlineButton, styles.micButton, { backgroundColor: theme.background }]}
+            onPress={onMicPress}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Record voice message"
+            hitSlop={6}
+          >
+            <HugeiconsIcon icon={Mic01Icon} size={18} color={theme.text} strokeWidth={2} />
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       <TouchableOpacity
