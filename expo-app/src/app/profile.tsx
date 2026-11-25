@@ -248,7 +248,7 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  chipRow: { alignItems: "center", marginTop: -12, marginBottom: 8 },
+  chipRow: { alignItems: "center", marginTop: 0, marginBottom: 16 },
   chip: {
     flexDirection: "row",
     alignItems: "center",
@@ -276,7 +276,7 @@ const styles = StyleSheet.create({
     flex: 1,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
-    marginTop: -24,
+    marginTop: -8,
     overflow: "hidden",
   },
   sheetContent: { paddingTop: 20, paddingBottom: 40, paddingHorizontal: 0 },
