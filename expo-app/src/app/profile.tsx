@@ -157,7 +157,7 @@ export default function ProfileScreen() {
         <OptionRow
           icon={PencilEdit01Icon}
           label="Edit Profile"
-          onPress={() => Alert.alert("Edit Profile", "Coming soon")}
+          onPress={() => router.push("/edit-profile")}
           theme={theme}
         />
         <OptionRow
@@ -169,7 +169,7 @@ export default function ProfileScreen() {
         <OptionRow
           icon={UserBlock01Icon}
           label="Blocked Users"
-          onPress={() => Alert.alert("Blocked Users", "Coming soon")}
+          onPress={() => router.push("/blocked-users")}
           theme={theme}
         />
         <OptionRow
