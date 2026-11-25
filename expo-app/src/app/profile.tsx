@@ -158,7 +158,7 @@ export default function ProfileScreen() {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: palette.sheet }]}>
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={{ backgroundColor: palette.header }}>
         <ProfileHeader
           avatarUrl={user?.avatarUrl ?? null}
@@ -180,7 +180,7 @@ export default function ProfileScreen() {
         </View>
       </View>
 
-      <View style={[styles.sheet, { backgroundColor: palette.sheet }]}>
+      <View style={[styles.sheet, { backgroundColor: theme.background }]}>
         <View style={[styles.handle, { backgroundColor: palette.divider }]} />
         <ScrollView
           contentContainerStyle={[
