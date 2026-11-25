@@ -1,0 +1,140 @@
+import { View, StyleSheet, Text, TouchableOpacity, ScrollView, Switch, Alert } from "react-native";
+import React, { useState } from "react";
+import { router } from "expo-router";
+import { useTheme } from "@/context/ThemeContext";
+import { BackButton } from "@/components/BackButton";
+import { HugeiconsIcon } from "@hugeicons/react-native";
+import AccountSetting01Icon from "@hugeicons/core-free-icons/AccountSetting01Icon";
+import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";
+import Notification01Icon from "@hugeicons/core-free-icons/Notification01Icon";
+
+function Row({
+  icon,
+  label,
+  value,
+  onPress,
+  trailing,
+  theme,
+}: {
+  icon: any;
+  label: string;
+  value?: string;
+  onPress?: () => void;
+  trailing?: React.ReactNode;
+  theme: any;
+}) {
+  return (
+    <TouchableOpacity
+      style={[styles.row, { borderBottomColor: theme.border }]}
+      onPress={onPress}
+      activeOpacity={0.7}
+      disabled={!onPress && !trailing}
+    >
+      <View style={[styles.rowIcon, { backgroundColor: theme.accent + "22" }]}>
+        <HugeiconsIcon icon={icon} size={20} color={theme.accent} strokeWidth={2} />
+      </View>
+      <Text style={[styles.rowLabel, { color: theme.text }]}>{label}</Text>
+      <View style={styles.rowRight}>
+        {value ? (
+          <Text style={[styles.rowValue, { color: theme.muted }]}>{value}</Text>
+        ) : null}
+        {trailing}
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+export default function SettingsScreen() {
+  const { theme, toggleTheme } = useTheme();
+  const [notifications, setNotifications] = useState(true);
+  const isDark = theme.name === "dark";
+
+  return (
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <View style={styles.headerRow}>
+        <BackButton onPress={() => router.back()} isBackgroundVisible={false} />
+        <Text style={[styles.headerTitle, { color: theme.text }]}>Settings</Text>
+        <View style={{ width: 36 }} />
+      </View>
+
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <Text style={[styles.sectionTitle, { color: theme.muted }]}>APPEARANCE</Text>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Row
+            icon={Moon02Icon}
+            label="Dark Mode"
+            trailing={
+              <Switch
+                value={isDark}
+                onValueChange={toggleTheme}
+                trackColor={{ false: theme.border, true: theme.accent }}
+                thumbColor={theme.white}
+              />
+            }
+            theme={theme}
+          />
+        </View>
+
+        <Text style={[styles.sectionTitle, { color: theme.muted }]}>NOTIFICATIONS</Text>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Row
+            icon={Notification01Icon}
+            label="Push Notifications"
+            trailing={
+              <Switch
+                value={notifications}
+                onValueChange={setNotifications}
+                trackColor={{ false: theme.border, true: theme.accent }}
+                thumbColor={theme.white}
+              />
+            }
+            theme={theme}
+          />
+        </View>
+
+        <Text style={[styles.sectionTitle, { color: theme.muted }]}>ACCOUNT</Text>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+          <Row
+            icon={AccountSetting01Icon}
+            label="Account Settings"
+            onPress={() => Alert.alert("Account Settings", "Coming soon")}
+            theme={theme}
+          />
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingTop: 52,
+    paddingBottom: 10,
+  },
+  headerTitle: { flex: 1, textAlign: "center", fontSize: 18, fontWeight: "700", fontFamily: "OutfitBold" },
+  content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32 },
+  sectionTitle: { fontSize: 12, fontWeight: "600", fontFamily: "OutfitSemiBold", marginBottom: 8, marginTop: 12, letterSpacing: 0.5 },
+  card: { borderRadius: 14, borderWidth: 1, overflow: "hidden", marginBottom: 8 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 12,
+  },
+  rowIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rowLabel: { flex: 1, fontSize: 16, fontFamily: "OutfitSemiBold" },
+  rowRight: { flexDirection: "row", alignItems: "center", gap: 6 },
+  rowValue: { fontSize: 14, fontFamily: "Outfit" },
+});

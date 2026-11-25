@@ -13,6 +13,7 @@ import AccountSetting01Icon from "@hugeicons/core-free-icons/AccountSetting01Ico
 import UserBlock01Icon from "@hugeicons/core-free-icons/UserBlock01Icon";
 import UserLock01Icon from "@hugeicons/core-free-icons/UserLock01Icon";
 import MoreHorizontalIcon from "@hugeicons/core-free-icons/MoreHorizontalIcon";
+import ArrowRight01Icon from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import { useState } from "react";
 import { uploadAvatar } from "@/lib/avatars";
 
@@ -36,14 +37,14 @@ function OptionRow({
       activeOpacity={0.7}
     >
       <View style={[styles.optionIcon, { backgroundColor: theme.accent + "22" }]}>
-        <HugeiconsIcon icon={icon} size={20} color={theme.accent} strokeWidth={2} />
+        <HugeiconsIcon icon={icon} size={20} color={theme.white} strokeWidth={2} />
       </View>
       <Text style={[styles.optionLabel, { color: theme.text }]}>{label}</Text>
       <View style={styles.optionRight}>
         {value ? (
           <Text style={[styles.optionValue, { color: theme.muted }]}>{value}</Text>
         ) : null}
-        <HugeiconsIcon icon={MoreHorizontalIcon} size={18} color={theme.muted} strokeWidth={2} />
+        <HugeiconsIcon icon={ArrowRight01Icon} size={18} color={theme.muted} strokeWidth={2} />
       </View>
     </TouchableOpacity>
   );
@@ -162,7 +163,7 @@ export default function ProfileScreen() {
         <OptionRow
           icon={AccountSetting01Icon}
           label="Settings"
-          onPress={() => Alert.alert("Settings", "Coming soon")}
+          onPress={() => router.push("/settings")}
           theme={theme}
         />
         <OptionRow
@@ -229,7 +230,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   name: { fontSize: 20, fontWeight: "700", fontFamily: "OutfitBold" },
-  username: { fontSize: 15, fontFamily: "OutfitSemiBold", marginTop: 2 },
+  username: { fontSize: 15, fontFamily: "Outfit", marginTop: 2 },
   bottomWrap: {
     height: "60%",
     borderTopLeftRadius: 24,
@@ -248,11 +249,11 @@ const styles = StyleSheet.create({
   optionIcon: {
     width: 36,
     height: 36,
-    borderRadius: 10,
+    borderRadius: 50,
     alignItems: "center",
     justifyContent: "center",
   },
-  optionLabel: { flex: 1, fontSize: 16, fontFamily: "OutfitSemiBold" },
+  optionLabel: { flex: 1, fontSize: 14, fontFamily: "Outfit" },
   optionRight: { flexDirection: "row", alignItems: "center", gap: 6 },
   optionValue: { fontSize: 14, fontFamily: "Outfit" },
 });
