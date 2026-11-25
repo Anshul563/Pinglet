@@ -9,6 +9,7 @@ import { BackButton } from "@/components/BackButton";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import Camera01Icon from "@hugeicons/core-free-icons/Camera01Icon";
 import Logout01Icon from "@hugeicons/core-free-icons/Logout01Icon";
+import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
 import { useState } from "react";
 import { uploadAvatar, removeAvatar } from "@/lib/avatars";
 
@@ -87,7 +88,7 @@ export default function ProfileScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <View style={[styles.headerRow, { borderBottomColor: theme.border }]}>
+      <View style={styles.headerRow}>
         <BackButton onPress={() => router.back()} isBackgroundVisible={false} />
         <Text style={[styles.headerTitle, { color: theme.text }]}>Profile</Text>
         <View style={{ width: 36 }} />
@@ -130,40 +131,20 @@ export default function ProfileScreen() {
         ) : null}
       </View>
 
-      <View style={styles.section}>
-        <Text style={[styles.sectionTitle, { color: theme.muted }]}>ACCOUNT</Text>
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-          <InfoRow label="First name" value={user?.firstName || "—"} theme={theme} />
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-          <InfoRow label="Last name" value={user?.lastName || "—"} theme={theme} />
-          <View style={[styles.divider, { backgroundColor: theme.border }]} />
-          <InfoRow label="Email" value={user?.email || "—"} theme={theme} />
-          {user?.username ? (
-            <>
-              <View style={[styles.divider, { backgroundColor: theme.border }]} />
-              <InfoRow label="Username" value={`@${user.username}`} theme={theme} />
-            </>
-          ) : null}
+      <View style={[styles.section, {paddingHorizontal: 0, marginTop: 8, height: "60%"}]}>
+        <View style={styles.firstCard}>
+          <TouchableOpacity
+            style={[styles.editProfileButton, { backgroundColor: theme.accent }]}
+            onPress={() => {}}
+            activeOpacity={0.85}
+          >
+            <HugeiconsIcon icon={PencilEdit01Icon} size={18} color={theme.white} strokeWidth={2} />
+            <Text style={[styles.editProfileButtonText, { color: theme.white }]}>Edit Profile</Text>
+          </TouchableOpacity>
         </View>
       </View>
 
-      <View style={styles.actions}>
-        {avatarUrl ? (
-          <TouchableOpacity
-            style={[styles.secondaryButton, { borderColor: theme.border }]}
-            onPress={handleRemovePhoto}
-          >
-            <Text style={[styles.secondaryText, { color: theme.text }]}>Remove photo</Text>
-          </TouchableOpacity>
-        ) : null}
-        <TouchableOpacity
-          style={[styles.logoutButton, { borderColor: theme.border }]}
-          onPress={handleLogout}
-        >
-          <HugeiconsIcon icon={Logout01Icon} size={18} color={theme.accent} strokeWidth={2} />
-          <Text style={[styles.logoutText, { color: theme.accent }]}>Sign out</Text>
-        </TouchableOpacity>
-      </View>
+      
     </View>
   );
 }
@@ -214,9 +195,12 @@ const styles = StyleSheet.create({
     borderColor: "#FFFFFF",
   },
   name: { fontSize: 20, fontWeight: "700", fontFamily: "OutfitBold" },
-  username: { fontSize: 15, fontFamily: "OutfitSemiBold" },
+  username: { fontSize: 15, fontFamily: "OutfitSemiBold", fontWeight: "light" },
   email: { fontSize: 14, fontFamily: "Outfit" },
-  section: { paddingHorizontal: 16, marginTop: 8 },
+  section: { paddingHorizontal: 0, marginTop: 8, height: "60%" },
+  firstCard: {paddingHorizontal: 16, marginTop: 8},
+  editProfileButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 14, borderRadius: 14, marginHorizontal: 16 },
+  editProfileButtonText: { fontSize: 16, fontWeight: "600", fontFamily: "OutfitSemiBold" },
   sectionTitle: { fontSize: 12, fontWeight: "600", fontFamily: "OutfitSemiBold", marginBottom: 8, letterSpacing: 0.5 },
   card: { borderRadius: 14, borderWidth: 1, overflow: "hidden" },
   infoRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 16, paddingVertical: 14 },

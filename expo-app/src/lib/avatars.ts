@@ -14,18 +14,10 @@ export function toAbsoluteAvatarUrl(value: string | null | undefined): string | 
   return `${API_BASE_URL}/api/avatars/${key}`;
 }
 
-async function readBlob(uri: string, mimeType: string): Promise<Blob> {
-  try {
-    const fileResponse = await fetch(uri);
-    const blob = await fileResponse.blob();
-    if (blob.type) return blob;
-    return blob.slice(0, blob.size, mimeType);
-  } catch {
-    // New expo-file-system API (SDK 54+): read the file directly.
-    const { File } = await import("expo-file-system");
-    const buffer = await new File(uri).arrayBuffer();
-    return new Blob([buffer], { type: mimeType });
-  }
+async function webUriToBlob(uri: string, mimeType: string): Promise<Blob> {
+  const response = await fetch(uri);
+  const blob = await response.blob();
+  return blob.type ? blob : blob.slice(0, blob.size, mimeType);
 }
 
 export async function uploadAvatar(uri: string, mimeType = "image/jpeg"): Promise<string> {
@@ -33,20 +25,27 @@ export async function uploadAvatar(uri: string, mimeType = "image/jpeg"): Promis
   const ext = type.split("/")[1]?.replace("jpeg", "jpg").split("+")[0] || "jpg";
   const filename = `avatar.${ext}`;
 
-  const buildForm = async () => {
+  const post = async (token: string | null) => {
     const form = new FormData();
     if (Platform.OS === "web") {
-      const blob = await readBlob(uri, type);
+      const blob = await webUriToBlob(uri, type);
       form.append("avatar", blob, filename);
     } else {
-      // React Native serializes this object form directly from the file URI.
-      form.append("avatar", { uri, name: filename, type } as unknown as Blob);
+      // Expo SDK 58's WinterCG fetch does not support RN's `{ uri }` parts
+      // ("Unsupported FormDataPart implementation"), and RN's Blob cannot be
+      // created from an ArrayBuffer. Expose the local file's bytes through a
+      // plain part object, which convertFormDataAsync knows how to encode.
+      const { File } = await import("expo-file-system");
+      const file = new File(uri);
+      const part = {
+        name: filename,
+        type,
+        async bytes() {
+          return (file as unknown as { bytes(): Promise<Uint8Array<ArrayBuffer>> }).bytes();
+        },
+      };
+      form.append("avatar", part as unknown as Blob);
     }
-    return form;
-  };
-
-  const post = async (token: string | null) => {
-    const form = await buildForm();
     return fetch(`${API_BASE_URL}/api/avatars`, {
       method: "POST",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
