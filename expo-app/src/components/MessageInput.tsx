@@ -3,6 +3,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import PlusIcon from "@hugeicons/core-free-icons/PlusIcon";
 import SendIcon from "@hugeicons/core-free-icons/SendIcon";
+import Mic01Icon from "@hugeicons/core-free-icons/Mic01Icon";
 import { useTheme } from "@/context/ThemeContext";
 import React, { useEffect, useState } from "react";
 
@@ -11,6 +12,7 @@ interface MessageInputProps {
   onChangeText: (text: string) => void;
   onSend: () => void;
   onPlusPress?: () => void;
+  onMicPress?: () => void;
   sending?: boolean;
   disabled?: boolean;
   placeholder?: string;
@@ -21,6 +23,7 @@ export function MessageInput({
   onChangeText,
   onSend,
   onPlusPress,
+  onMicPress,
   sending = false,
   disabled = false,
   placeholder = "Type a message…",
@@ -45,7 +48,7 @@ export function MessageInput({
     <View style={[styles.container, { backgroundColor: theme.background, paddingBottom: bottomPadding }]}>
       <View style={[styles.inputWrap, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <TouchableOpacity
-          style={[styles.plusButton, { backgroundColor: theme.background }]}
+          style={[styles.inlineButton, styles.plusButton, { backgroundColor: theme.background }]}
           onPress={onPlusPress}
           activeOpacity={0.7}
           accessibilityRole="button"
@@ -64,6 +67,17 @@ export function MessageInput({
           multiline
           editable={!disabled}
         />
+
+        <TouchableOpacity
+          style={[styles.inlineButton, styles.micButton, { backgroundColor: theme.background }]}
+          onPress={onMicPress}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Record voice message"
+          hitSlop={6}
+        >
+          <HugeiconsIcon icon={Mic01Icon} size={18} color={theme.text} strokeWidth={2} />
+        </TouchableOpacity>
       </View>
 
       <TouchableOpacity
@@ -100,17 +114,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 22,
     paddingLeft: 6,
-    paddingRight: 16,
+    paddingRight: 6,
     paddingVertical: 5,
   },
-  plusButton: {
+  inlineButton: {
     width: 32,
     height: 32,
     borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
+  },
+  plusButton: {
     marginRight: 2,
-    
+  },
+  micButton: {
+    marginLeft: 2,
   },
   input: {
     flex: 1,
