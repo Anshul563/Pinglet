@@ -153,8 +153,9 @@ export default function ProfileScreen() {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: HEADER_COLOR }]}>
-      <ProfileHeader
+    <View style={[styles.container, { backgroundColor: theme.name === "dark" ? "#1B1030" : "#FBF5FF" }]}>
+      <View style={{ backgroundColor: HEADER_COLOR }}>
+        <ProfileHeader
         avatarUrl={avatarUrl}
         displayName={displayName}
         username={username}
@@ -164,6 +165,7 @@ export default function ProfileScreen() {
         onCameraPress={handleAvatarChange}
         uploading={uploading}
       />
+      </View>
 
       <View style={styles.chipRow}>
         <TouchableOpacity
