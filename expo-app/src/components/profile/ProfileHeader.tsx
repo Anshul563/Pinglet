@@ -2,6 +2,7 @@ import { View, StyleSheet, Text, TouchableOpacity } from "react-native";
 import { Image } from "expo-image";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
+import Camera01Icon from "@hugeicons/core-free-icons/Camera01Icon";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -73,7 +74,8 @@ export function ProfileHeader({
             accessibilityRole="button"
             disabled={uploading}
           >
-            <Text style={styles.cameraText}>{uploading ? "…" : "📷"}</Text>
+            <Text style={styles.cameraText}>{uploading ? "…" : ""}</Text>
+            {!uploading && <HugeiconsIcon icon={Camera01Icon} size={14} color="#FFFFFF" strokeWidth={2} />}
           </TouchableOpacity>
         </TouchableOpacity>
 

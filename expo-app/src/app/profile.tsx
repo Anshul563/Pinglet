@@ -8,6 +8,15 @@ import { apiRequest } from "@/lib/api";
 import * as Haptics from "expo-haptics";
 import { uploadAvatar } from "@/lib/avatars";
 import { ProfileHeader } from "@/components/profile/ProfileHeader";
+import { HugeiconsIcon } from "@hugeicons/react-native";
+import PencilEdit01Icon from "@hugeicons/core-free-icons/PencilEdit01Icon";
+import UserBlock01Icon from "@hugeicons/core-free-icons/UserBlock01Icon";
+import UserLock01Icon from "@hugeicons/core-free-icons/UserLock01Icon";
+import Notification01Icon from "@hugeicons/core-free-icons/Notification01Icon";
+import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";
+import Database01Icon from "@hugeicons/core-free-icons/Database01Icon";
+import HelpCircleIcon from "@hugeicons/core-free-icons/HelpCircleIcon";
+import InformationCircleIcon from "@hugeicons/core-free-icons/InformationCircleIcon";
 
 const HEADER_COLOR = "#140B22";
 
@@ -28,7 +37,7 @@ function Row({
   danger,
   theme,
 }: {
-  icon: string;
+  icon: any;
   label: string;
   value?: string;
   onPress?: () => void;
@@ -43,8 +52,8 @@ function Row({
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <View style={[styles.iconChip, { backgroundColor: (danger ? "#FF4D4D" : "#A828F5") + "2E" }]}>
-        <Text style={{ color: danger ? "#FF4D4D" : "#C77DFF", fontSize: 16 }}>{icon}</Text>
+      <View style={[styles.iconChip, { backgroundColor: (danger ? "#FF4D4D" : theme.accent) + "2E" }]}>
+        <HugeiconsIcon icon={icon} size={18} color={danger ? "#FF4D4D" : theme.accentLight} strokeWidth={2} />
       </View>
       <Text style={[styles.rowLabel, { color: danger ? "#FF4D4D" : theme.text }]}>{label}</Text>
       {value ? <Text style={[styles.rowValue, { color: theme.muted }]}>{value}</Text> : null}
@@ -183,26 +192,26 @@ export default function ProfileScreen() {
           ) : null}
 
           <Section title="Account" theme={theme}>
-            <Row icon="✎" label="Edit profile" onPress={() => router.push("/edit-profile")} theme={theme} />
-            <Row icon="@" label="Invite friends" value={shareUrl || "—"} onPress={handleShare} theme={theme} />
-            <Row icon="⊘" label="Blocked users" onPress={() => router.push("/blocked-users")} theme={theme} />
+            <Row icon={PencilEdit01Icon} label="Edit profile" onPress={() => router.push("/edit-profile")} theme={theme} />
+            <Row icon={PencilEdit01Icon} label="Invite friends" value={shareUrl || "—"} onPress={handleShare} theme={theme} />
+            <Row icon={UserBlock01Icon} label="Blocked users" onPress={() => router.push("/blocked-users")} theme={theme} />
           </Section>
 
           <Section title="Privacy" theme={theme}>
-            <Row icon="👁" label="Who can find me" value="Everyone" onPress={() => Alert.alert("Coming soon")} theme={theme} />
-            <Row icon="✉" label="Who can send friend requests" value="Everyone" onPress={() => Alert.alert("Coming soon")} theme={theme} />
+            <Row icon={UserLock01Icon} label="Who can find me" value="Everyone" onPress={() => Alert.alert("Coming soon")} theme={theme} />
+            <Row icon={UserLock01Icon} label="Who can send friend requests" value="Everyone" onPress={() => Alert.alert("Coming soon")} theme={theme} />
           </Section>
 
           <Section title="Preferences" theme={theme}>
-            <Row icon="🔔" label="Notifications" value="On" onPress={() => router.push("/settings")} theme={theme} />
-            <Row icon="◐" label="Appearance" value={theme.name === "dark" ? "Dark" : "Light"} onPress={toggleTheme} theme={theme} />
-            <Row icon="📶" label="Low-data mode" value="Off" onPress={() => Alert.alert("Coming soon")} theme={theme} />
-            <Row icon="💾" label="Storage and data" onPress={() => Alert.alert("Coming soon")} theme={theme} />
+            <Row icon={Notification01Icon} label="Notifications" value="On" onPress={() => router.push("/settings")} theme={theme} />
+            <Row icon={Moon02Icon} label="Appearance" value={theme.name === "dark" ? "Dark" : "Light"} onPress={toggleTheme} theme={theme} />
+            <Row icon={Notification01Icon} label="Low-data mode" value="Off" onPress={() => Alert.alert("Coming soon")} theme={theme} />
+            <Row icon={Database01Icon} label="Storage and data" onPress={() => Alert.alert("Coming soon")} theme={theme} />
           </Section>
 
           <Section title="Support" theme={theme}>
-            <Row icon="?" label="Help and feedback" onPress={() => Alert.alert("Coming soon")} theme={theme} />
-            <Row icon="ℹ" label="About Pinglet" value="1.0.0" onPress={() => Alert.alert("Coming soon")} theme={theme} />
+            <Row icon={HelpCircleIcon} label="Help and feedback" onPress={() => Alert.alert("Coming soon")} theme={theme} />
+            <Row icon={InformationCircleIcon} label="About Pinglet" value="1.0.0" onPress={() => Alert.alert("Coming soon")} theme={theme} />
           </Section>
 
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border, marginTop: 8 }]}>
