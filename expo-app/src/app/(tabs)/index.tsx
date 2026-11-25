@@ -1,6 +1,15 @@
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from "react-native";
+import {
+  View,
+  Text,
+  StyleSheet,
+  FlatList,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+} from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import Add01Icon from "@hugeicons/core-free-icons/Add01Icon";
+import * as Haptics from "expo-haptics";
 import { useTheme } from "@/context/ThemeContext";
 import { TopAppBar } from "@/components/TopAppBar";
 import { ChatItem } from "@/components/ChatItem";
@@ -103,33 +112,68 @@ export default function Chats() {
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <TopAppBar onProfilePress={onProfilePress} onNotificationPress={onNotificationPress} />
-      <View style={styles.filtersContainer}>
-        {FILTERS.map((f) => {
-          const active = filter === f.key;
-          return (
-            <TouchableOpacity
-              key={f.key}
-              style={[styles.filterPill, active && styles.filterPillActive]}
-              onPress={() => setFilter(f.key)}
-            >
-              <Text
-                style={[
-                  styles.filterLabel,
-                  active && styles.filterLabelActive,
-                  { color: active ? theme.accent : theme.muted },
-                ]}
-              >
-                {f.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-        <TouchableOpacity
-          style={styles.createButton}
-          onPress={onCreateChat}
-          accessibilityLabel="Create new chat"
+      <View style={styles.filtersRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.filtersScroll}
+          contentContainerStyle={styles.filtersContent}
         >
-          <HugeiconsIcon icon={Add01Icon} size={20} color={theme.muted} strokeWidth={1.7} />
+          {FILTERS.map((f) => {
+            const active = filter === f.key;
+            return (
+              <TouchableOpacity
+                key={f.key}
+                style={[
+                  styles.filterPill,
+                  {
+                    backgroundColor: active ? theme.accent : theme.surface,
+                    borderColor: active ? theme.accent : theme.border,
+                  },
+                ]}
+                onPress={() => {
+                  if (active) return;
+                  Haptics.selectionAsync();
+                  setFilter(f.key);
+                }}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`${f.label} chats`}
+              >
+                <Text
+                  style={[
+                    styles.filterLabel,
+                    {
+                      color: active ? theme.white : theme.muted,
+                      fontFamily: active ? "OutfitSemiBold" : "OutfitMedium",
+                    },
+                  ]}
+                  maxFontSizeMultiplier={1.2}
+                >
+                  {f.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+        <TouchableOpacity
+          style={[
+            styles.createButton,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
+          onPress={onCreateChat}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Create new chat"
+          hitSlop={6}
+        >
+          <HugeiconsIcon
+            icon={Add01Icon}
+            size={20}
+            color={theme.accent}
+            strokeWidth={2}
+          />
         </TouchableOpacity>
       </View>
       {loading ? (
@@ -165,39 +209,36 @@ export default function Chats() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  filtersContainer: {
+  filtersRow: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingLeft: 16,
+    paddingRight: 16,
+    paddingTop: 4,
+    paddingBottom: 12,
+    gap: 10,
+  },
+  filtersScroll: { flex: 1, alignSelf: "stretch" },
+  filtersContent: {
+    alignItems: "center",
     gap: 8,
+    paddingRight: 2,
   },
   filterPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 20,
+    height: 36,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: "#B8B8B8",
-    backgroundColor: "transparent",
   },
-  filterPillActive: {
-    backgroundColor: "#1A1A1A",
-    borderColor: "#A828F5",
-  },
-  filterLabel: { fontSize: 14, fontFamily: "Outfit", fontWeight: "500" },
-  filterLabelActive: { fontWeight: "600" },
+  filterLabel: { fontSize: 14, lineHeight: 18 },
   createButton: {
     width: 36,
     height: 36,
     borderRadius: 18,
     alignItems: "center",
     justifyContent: "center",
-    marginLeft: 8,
     borderWidth: 1,
-    borderColor: "#B8B8B8",
   },
   listContent: { paddingBottom: 100 },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
