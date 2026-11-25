@@ -104,7 +104,7 @@ export default function ProfileScreen() {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
+    <View style={[styles.container, { backgroundColor: theme.surface }]}>
       {/* Top 40% */}
       <View style={[styles.topArea, { backgroundColor: theme.surface }]}>
         <View style={styles.headerRow}>
@@ -147,11 +147,12 @@ export default function ProfileScreen() {
       </View>
 
       {/* Bottom 60% */}
-      <ScrollView
-        style={[styles.bottomArea, { backgroundColor: theme.background }]}
-        contentContainerStyle={styles.optionsContent}
-        showsVerticalScrollIndicator={false}
-      >
+      <View style={[styles.bottomWrap, { backgroundColor: theme.background }]}>
+        <ScrollView
+          style={styles.bottomArea}
+          contentContainerStyle={styles.optionsContent}
+          showsVerticalScrollIndicator={false}
+        >
         <OptionRow
           icon={PencilEdit01Icon}
           label="Edit Profile"
@@ -184,6 +185,7 @@ export default function ProfileScreen() {
           theme={theme}
         />
       </ScrollView>
+      </View>
     </View>
   );
 }
@@ -228,7 +230,13 @@ const styles = StyleSheet.create({
   },
   name: { fontSize: 20, fontWeight: "700", fontFamily: "OutfitBold" },
   username: { fontSize: 15, fontFamily: "OutfitSemiBold", marginTop: 2 },
-  bottomArea: { height: "60%", borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: "hidden" },
+  bottomWrap: {
+    height: "60%",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    overflow: "hidden",
+  },
+  bottomArea: { flex: 1 },
   optionsContent: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32 },
   optionRow: {
     flexDirection: "row",
