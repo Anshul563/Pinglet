@@ -4,8 +4,6 @@ import { Image } from "expo-image";
 import { router } from "expo-router";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
-import * as Clipboard from "expo-clipboard";
-import QRCode from "react-native-qrcode-svg";
 import { apiRequest } from "@/lib/api";
 import * as Haptics from "expo-haptics";
 import { uploadAvatar } from "@/lib/avatars";
@@ -61,7 +59,6 @@ export default function ProfileScreen() {
   const [uploading, setUploading] = useState(false);
   const [avatarUrl, setLocalAvatar] = useState<string | null>(user?.avatarUrl ?? null);
   const [viewerOpen, setViewerOpen] = useState(false);
-  const [qrOpen, setQrOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -172,25 +169,6 @@ export default function ProfileScreen() {
         </TouchableOpacity>
       </View>
 
-      <View style={styles.qaRow}>
-        {[
-          { label: "Edit profile", icon: "✎", onPress: () => router.push("/edit-profile") },
-          { label: "Share profile", icon: "⇧", onPress: handleShare },
-          { label: "QR code", icon: "QR", onPress: () => setQrOpen(true) },
-        ].map((a, i) => (
-          <TouchableOpacity
-            key={i}
-            style={[styles.qaBtn, { backgroundColor: "#2A1B42" }]}
-            onPress={a.onPress}
-            accessibilityRole="button"
-            accessibilityLabel={a.label}
-          >
-            <Text style={styles.qaIcon}>{a.icon}</Text>
-            <Text style={styles.qaLabel}>{a.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
       <View style={[styles.sheet, { backgroundColor: theme.name === "dark" ? "#1B1030" : "#FBF5FF" }]}>
         <ScrollView contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator={false}>
           {loading ? (
@@ -253,32 +231,6 @@ export default function ProfileScreen() {
           {avatarUrl ? (
             <Image source={{ uri: avatarUrl }} style={styles.modalImg} contentFit="contain" />
           ) : null}
-        </View>
-      </Modal>
-
-      <Modal visible={qrOpen} transparent animationType="slide" onRequestClose={() => setQrOpen(false)}>
-        <View style={styles.modalBg}>
-          <View style={[styles.qrCard, { backgroundColor: "#FFFFFF" }]}>
-            <Text style={styles.qrUsername}>@{username}</Text>
-            {shareUrl ? <QRCode value={shareUrl} size={220} /> : null}
-            <View style={styles.qrActions}>
-              <TouchableOpacity
-                style={styles.qrBtn}
-                onPress={async () => {
-                  await Clipboard.setStringAsync(shareUrl);
-                  Alert.alert("Copied", "Link copied");
-                }}
-              >
-                <Text style={styles.qrBtnText}>Copy link</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.qrBtn} onPress={handleShare}>
-                <Text style={styles.qrBtnText}>Share</Text>
-              </TouchableOpacity>
-            </View>
-            <TouchableOpacity onPress={() => setQrOpen(false)} style={{ marginTop: 12 }}>
-              <Text style={{ color: "#666" }}>Close</Text>
-            </TouchableOpacity>
-          </View>
         </View>
       </Modal>
     </View>
