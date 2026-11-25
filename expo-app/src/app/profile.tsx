@@ -228,7 +228,7 @@ const styles = StyleSheet.create({
   },
   name: { fontSize: 20, fontWeight: "700", fontFamily: "OutfitBold" },
   username: { fontSize: 15, fontFamily: "OutfitSemiBold", marginTop: 2 },
-  bottomArea: { height: "60%" },
+  bottomArea: { height: "60%", borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: "hidden" },
   optionsContent: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32 },
   optionRow: {
     flexDirection: "row",
