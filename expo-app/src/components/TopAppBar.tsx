@@ -3,11 +3,15 @@ import { Image } from "expo-image";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import BellIcon from "@hugeicons/core-free-icons/BellIcon";
+import * as Haptics from "expo-haptics";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { useState } from "react";
 
-export function TopAppBar({ onProfilePress, onNotificationPress }: {
+export function TopAppBar({
+  onProfilePress,
+  onNotificationPress,
+}: {
   onProfilePress?: () => void;
   onNotificationPress?: () => void;
 }) {
@@ -18,8 +22,20 @@ export function TopAppBar({ onProfilePress, onNotificationPress }: {
   const showAvatar = !!avatarUrl && avatarUrl !== failedUrl;
 
   const initials = user
-    ? `${user.firstName?.[0] ?? ""}${user.lastName?.[0] ?? ""}`.toUpperCase() || (user.email?.[0] ?? "?").toUpperCase()
+    ? `${user.firstName?.[0] ?? ""}${user.lastName?.[0] ?? ""}`.toUpperCase() ||
+      (user.email?.[0] ?? "?").toUpperCase()
     : "?";
+  const greeting = user?.firstName ? `Hey, ${user.firstName}` : "Welcome back";
+
+  const handleNotificationPress = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onNotificationPress?.();
+  };
+
+  const handleProfilePress = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onProfilePress?.();
+  };
 
   return (
     <SafeAreaView
@@ -32,41 +48,66 @@ export function TopAppBar({ onProfilePress, onNotificationPress }: {
           style={styles.logo}
           contentFit="contain"
         />
-        <Text style={[styles.title, { color: theme.text }]}>Pinglet</Text>
+        <View style={styles.brand}>
+          <Text
+            style={[styles.title, { color: theme.text }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+          >
+            Pinglet
+          </Text>
+          <Text
+            style={[styles.subtitle, { color: theme.muted }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+          >
+            {greeting}
+          </Text>
+        </View>
       </View>
+
       <View style={styles.right}>
         <TouchableOpacity
           style={[
-            styles.notificationButton,
-            { backgroundColor: theme.surface },
+            styles.iconButton,
+            { backgroundColor: theme.surface, borderColor: theme.border },
           ]}
-          onPress={onNotificationPress}
+          onPress={handleNotificationPress}
+          activeOpacity={0.8}
+          accessibilityRole="button"
           accessibilityLabel="Notifications"
+          hitSlop={4}
         >
           <HugeiconsIcon
             icon={BellIcon}
-            size={22}
+            size={20}
             color={theme.text}
-            strokeWidth={2.5}
+            strokeWidth={2.2}
           />
         </TouchableOpacity>
+
         <TouchableOpacity
-          style={[styles.profileContainer, { backgroundColor: showAvatar ? "transparent" : theme.accent }]}
-          onPress={onProfilePress}
+          style={[styles.avatarRing, { borderColor: theme.accent }]}
+          onPress={handleProfilePress}
+          activeOpacity={0.85}
+          accessibilityRole="button"
           accessibilityLabel="Open profile"
+          hitSlop={4}
         >
-          {showAvatar ? (
-            <Image
-              source={{ uri: avatarUrl }}
-              style={styles.profileImage}
-              contentFit="cover"
-              onError={() => setFailedUrl(avatarUrl)}
-            />
-          ) : (
-            <Text style={[styles.profileInitials, { color: theme.white }]}>
-              {initials}
-            </Text>
-          )}
+          <View style={[styles.avatarInner, { backgroundColor: theme.accent }]}>
+            {showAvatar ? (
+              <Image
+                source={{ uri: avatarUrl }}
+                style={styles.avatarImage}
+                contentFit="cover"
+                onError={() => setFailedUrl(avatarUrl)}
+              />
+            ) : (
+              <Text style={[styles.avatarInitials, { color: theme.white }]}>
+                {initials}
+              </Text>
+            )}
+          </View>
         </TouchableOpacity>
       </View>
     </SafeAreaView>
@@ -79,50 +120,67 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingTop: 6,
+    paddingBottom: 10,
   },
   left: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
+    paddingRight: 12,
   },
   logo: {
     width: 40,
     height: 40,
-    borderRadius: 10,
+    borderRadius: 12,
+  },
+  brand: {
+    flexShrink: 1,
+    justifyContent: "center",
   },
   title: {
-    fontSize: 22,
-    fontWeight: "700",
+    fontSize: 23,
+    lineHeight: 27,
     fontFamily: "OutfitBold",
+    letterSpacing: -0.3,
+  },
+  subtitle: {
+    fontSize: 12,
+    lineHeight: 15,
+    fontFamily: "OutfitMedium",
   },
   right: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 8,
   },
-  notificationButton: {
-    width: 40,
-    height: 40,
+  iconButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 20,
+    borderWidth: 1,
   },
-  profileContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  avatarRing: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 2,
+    overflow: "hidden",
+  },
+  avatarInner: {
+    flex: 1,
     alignItems: "center",
     justifyContent: "center",
   },
-  profileInitials: {
-    fontSize: 15,
-    fontWeight: "700",
+  avatarImage: {
+    width: "100%",
+    height: "100%",
+  },
+  avatarInitials: {
+    fontSize: 14,
     fontFamily: "OutfitBold",
-  },
-  profileImage: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
   },
 });
