@@ -1,5 +1,17 @@
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform } from "react-native";
+import {
+  View,
+  Text,
+  StyleSheet,
+  FlatList,
+  TouchableOpacity,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Keyboard,
+  type LayoutChangeEvent,
+} from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { ChatAppBar } from "@/components/ChatAppBar";
@@ -22,8 +34,23 @@ export default function ChatScreen() {
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [appBarHeight, setAppBarHeight] = useState(0);
+  const [composerHeight, setComposerHeight] = useState(0);
   const socketRef = useRef<WebSocket | null>(null);
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
+
+  // Fade from the screen background to a fully transparent version of it.
+  // Using `${hex}00` instead of "transparent" avoids the gray tint some
+  // Android devices render for transparent gradients.
+  const transparentBackground = `${theme.background}00`;
+
+  const handleAppBarLayout = useCallback((event: LayoutChangeEvent) => {
+    setAppBarHeight(event.nativeEvent.layout.height);
+  }, []);
+
+  const handleComposerLayout = useCallback((event: LayoutChangeEvent) => {
+    setComposerHeight(event.nativeEvent.layout.height);
+  }, []);
 
   const loadMessages = useCallback(async () => {
     if (!conversationId) return;
@@ -42,6 +69,14 @@ export default function ChatScreen() {
   useEffect(() => {
     loadMessages();
   }, [loadMessages]);
+
+  // Keep the newest message visible when the keyboard resizes the list.
+  useEffect(() => {
+    const sub = Keyboard.addListener("keyboardDidShow", () => {
+      flatListRef.current?.scrollToEnd({ animated: true });
+    });
+    return () => sub.remove();
+  }, []);
 
   // WebSocket connection for real-time messages
   useEffect(() => {
@@ -115,54 +150,109 @@ export default function ChatScreen() {
     <KeyboardAvoidingView
       style={[styles.container, { backgroundColor: theme.background }]}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
-      keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
+      keyboardVerticalOffset={0}
     >
-      <ChatAppBar
-        title={displayName}
-        initials={initials}
-        onBack={() => router.back()}
-        onMenuPress={() => {}}
-      />
-      {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator color={theme.accent} />
+      <View style={styles.body}>
+        {loading ? (
+          <View style={styles.centered}>
+            <ActivityIndicator color={theme.accent} />
+          </View>
+        ) : error ? (
+          <View style={styles.centered}>
+            <Text style={[styles.emptyText, { color: theme.muted }]}>{error}</Text>
+            <TouchableOpacity onPress={loadMessages} style={styles.retryButton}>
+              <Text style={[styles.retryText, { color: theme.accent }]}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <FlatList
+            ref={flatListRef}
+            style={styles.list}
+            data={messages}
+            renderItem={renderItem}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={[
+              styles.listContent,
+              { paddingTop: appBarHeight, paddingBottom: composerHeight },
+            ]}
+            onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
+            ListEmptyComponent={() => (
+              <View style={styles.emptyContainer}>
+                <Text style={[styles.emptyText, { color: theme.muted }]}>No messages yet</Text>
+              </View>
+            )}
+          />
+        )}
+
+        <View
+          style={styles.appBarDock}
+          pointerEvents="box-none"
+          onLayout={handleAppBarLayout}
+        >
+          <LinearGradient
+            pointerEvents="none"
+            colors={[theme.background, transparentBackground]}
+            style={styles.fadeFill}
+          />
+          <ChatAppBar
+            title={displayName}
+            initials={initials}
+            onBack={() => router.back()}
+            onMenuPress={() => {}}
+          />
         </View>
-      ) : error ? (
-        <View style={styles.centered}>
-          <Text style={[styles.emptyText, { color: theme.muted }]}>{error}</Text>
-          <TouchableOpacity onPress={loadMessages} style={styles.retryButton}>
-            <Text style={[styles.retryText, { color: theme.accent }]}>Retry</Text>
-          </TouchableOpacity>
+
+        <View
+          style={styles.composerDock}
+          pointerEvents="box-none"
+          onLayout={handleComposerLayout}
+        >
+          <LinearGradient
+            pointerEvents="none"
+            colors={[transparentBackground, theme.background]}
+            style={styles.fadeFill}
+          />
+          <MessageInput
+            value={draft}
+            onChangeText={setDraft}
+            onSend={send}
+            sending={sending}
+          />
         </View>
-      ) : (
-        <FlatList
-          ref={flatListRef}
-          data={messages}
-          renderItem={renderItem}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
-          onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
-          ListEmptyComponent={() => (
-            <View style={styles.emptyContainer}>
-              <Text style={[styles.emptyText, { color: theme.muted }]}>No messages yet</Text>
-            </View>
-          )}
-        />
-      )}
-      <MessageInput
-        value={draft}
-        onChangeText={setDraft}
-        onSend={send}
-        sending={sending}
-      />
+      </View>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  body: { flex: 1 },
+  list: { flex: 1 },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
-  listContent: { paddingHorizontal: 12, paddingVertical: 8, paddingBottom: 16 },
+  listContent: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 16 },
+  appBarDock: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 10,
+    paddingBottom: 16,
+  },
+  composerDock: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 10,
+    paddingTop: 16,
+  },
+  fadeFill: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
   bubbleRow: { marginVertical: 4, flexDirection: "row" },
   bubbleRowMine: { justifyContent: "flex-end" },
   bubbleRowTheirs: { justifyContent: "flex-start" },

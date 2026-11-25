@@ -46,7 +46,10 @@ export function ChatAppBar({
   };
 
   return (
-    <View style={[styles.wrap, { paddingTop: insets.top + 8 }]}>
+    <View
+      pointerEvents="box-none"
+      style={[styles.wrap, { paddingTop: insets.top + 8 }]}
+    >
       <View style={styles.row}>
         <TouchableOpacity
           onPress={onBack}

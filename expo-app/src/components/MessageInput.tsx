@@ -1,4 +1,4 @@
-import { View, StyleSheet, TextInput, TouchableOpacity, Keyboard } from "react-native";
+import { View, StyleSheet, TextInput, TouchableOpacity, Keyboard, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import PlusIcon from "@hugeicons/core-free-icons/PlusIcon";
@@ -33,8 +33,12 @@ export function MessageInput({
   const [keyboardVisible, setKeyboardVisible] = useState(false);
 
   useEffect(() => {
-    const showSub = Keyboard.addListener("keyboardDidShow", () => setKeyboardVisible(true));
-    const hideSub = Keyboard.addListener("keyboardDidHide", () => setKeyboardVisible(false));
+    // iOS emits the will* events, which keeps the safe-area padding change in
+    // sync with KeyboardAvoidingView's animation. Android only has did*.
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
     return () => {
       showSub.remove();
       hideSub.remove();
@@ -46,7 +50,10 @@ export function MessageInput({
   const showInlineActions = value.length === 0;
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background, paddingBottom: bottomPadding }]}>
+    <View
+      pointerEvents="box-none"
+      style={[styles.container, { paddingBottom: bottomPadding }]}
+    >
       <View
         style={[
           styles.inputWrap,
