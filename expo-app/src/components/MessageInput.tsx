@@ -45,7 +45,7 @@ export function MessageInput({
     <View style={[styles.container, { backgroundColor: theme.background, paddingBottom: bottomPadding }]}>
       <View style={[styles.inputWrap, { backgroundColor: theme.surface, borderColor: theme.border }]}>
         <TouchableOpacity
-          style={styles.plusButton}
+          style={[styles.plusButton, { backgroundColor: theme.background }]}
           onPress={onPlusPress}
           activeOpacity={0.7}
           accessibilityRole="button"
@@ -110,6 +110,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginRight: 2,
+    
   },
   input: {
     flex: 1,
