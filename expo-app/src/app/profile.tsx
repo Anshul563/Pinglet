@@ -10,7 +10,6 @@ import { apiRequest } from "@/lib/api";
 import * as Haptics from "expo-haptics";
 import { uploadAvatar } from "@/lib/avatars";
 import { ProfileHeader } from "@/components/profile/ProfileHeader";
-import { StatsCard } from "@/components/profile/StatsCard";
 
 const HEADER_COLOR = "#140B22";
 
@@ -63,7 +62,6 @@ export default function ProfileScreen() {
   const [avatarUrl, setLocalAvatar] = useState<string | null>(user?.avatarUrl ?? null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
-  const [stats, setStats] = useState<{ friends: number; notes: number; memberSince: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -81,7 +79,9 @@ export default function ProfileScreen() {
         undefined,
         { authenticated: true }
       );
-      if (res.success && res.data) setStats(res.data);
+      if (res.success && res.data) {
+        // stats removed
+      }
       else setError(res.message || "Failed to load");
     } catch (e) {
       setError((e as Error).message);
@@ -202,9 +202,7 @@ export default function ProfileScreen() {
                 <Text style={{ color: "#C77DFF" }}>Retry</Text>
               </TouchableOpacity>
             </View>
-          ) : (
-            <StatsCard friends={stats?.friends ?? 0} notes={stats?.notes ?? 0} memberSince={stats?.memberSince ?? null} />
-          )}
+          ) : null}
 
           <Section title="Account" theme={theme}>
             <Row icon="✎" label="Edit profile" onPress={() => router.push("/edit-profile")} theme={theme} />
