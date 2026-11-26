@@ -13,6 +13,8 @@ import * as Haptics from "expo-haptics";
 import { useTheme } from "@/context/ThemeContext";
 import { TopAppBar } from "@/components/TopAppBar";
 import { ChatItem } from "@/components/ChatItem";
+import { FilterSheet } from "@/components/FilterSheet";
+import { useFilterStore, type CustomFilter } from "@/stores/filterStore";
 import { router } from "expo-router";
 import { useAuth } from "@/context/AuthContext";
 import React, { useCallback, useEffect, useState } from "react";
@@ -40,13 +42,26 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "groups", label: "Groups" },
 ];
 
+const CUSTOM_PREFIX = "custom:";
+
 export default function Chats() {
   const { theme } = useTheme();
-  const { isAuthenticated } = useAuth();
-  const [filter, setFilter] = useState<Filter>("all");
+  const { user, isAuthenticated } = useAuth();
+  const [filter, setFilter] = useState<string>("all");
   const [chats, setChats] = useState<Chat[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [editingFilter, setEditingFilter] = useState<CustomFilter | null>(null);
+
+  const customFilters = useFilterStore((state) => state.filters);
+  const hydrateFilters = useFilterStore((state) => state.hydrate);
+  const saveFilter = useFilterStore((state) => state.saveFilter);
+  const deleteFilter = useFilterStore((state) => state.deleteFilter);
+
+  useEffect(() => {
+    if (user?.id) hydrateFilters(user.id);
+  }, [user?.id, hydrateFilters]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -91,11 +106,55 @@ export default function Chats() {
     router.push("/notifications" as any);
   };
 
-  const onCreateChat = () => {
-    router.push("/chat/new" as any);
+  const activeCustomFilter =
+    customFilters.find((f) => `${CUSTOM_PREFIX}${f.id}` === filter) ?? null;
+
+  // A filter can disappear while it is selected (e.g. deleted from its sheet).
+  useEffect(() => {
+    if (!filter.startsWith(CUSTOM_PREFIX)) return;
+    if (!customFilters.some((f) => `${CUSTOM_PREFIX}${f.id}` === filter)) {
+      setFilter("all");
+    }
+  }, [customFilters, filter]);
+
+  const openCreateFilter = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setEditingFilter(null);
+    setFilterSheetOpen(true);
+  };
+
+  const openEditFilter = (customFilter: CustomFilter) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setEditingFilter(customFilter);
+    setFilterSheetOpen(true);
+  };
+
+  const closeFilterSheet = () => {
+    setFilterSheetOpen(false);
+    setEditingFilter(null);
+  };
+
+  const handleSaveFilter = async (draft: {
+    id?: string;
+    name: string;
+    chatIds: string[];
+  }) => {
+    if (!user?.id) throw new Error("Please sign in to save filters.");
+    const saved = await saveFilter(user.id, draft);
+    setFilter(`${CUSTOM_PREFIX}${saved.id}`);
+  };
+
+  const handleDeleteFilter = async () => {
+    if (!editingFilter || !user?.id) return;
+    await deleteFilter(user.id, editingFilter.id);
+    if (filter === `${CUSTOM_PREFIX}${editingFilter.id}`) {
+      setFilter("all");
+    }
+    setEditingFilter(null);
   };
 
   const filteredChats = chats.filter((chat) => {
+    if (activeCustomFilter) return activeCustomFilter.chatIds.includes(chat.id);
     if (filter === "unread") return chat.unreadCount > 0;
     if (filter === "favorite") return chat.favorite === true;
     if (filter === "groups") return chat.group === true;
@@ -160,16 +219,58 @@ export default function Chats() {
               </TouchableOpacity>
             );
           })}
+          {customFilters.map((customFilter) => {
+            const key = `${CUSTOM_PREFIX}${customFilter.id}`;
+            const active = filter === key;
+            return (
+              <TouchableOpacity
+                key={customFilter.id}
+                style={[
+                  styles.filterPill,
+                  {
+                    backgroundColor: active ? theme.accent : theme.surface,
+                    borderColor: active ? theme.accent : theme.border,
+                  },
+                ]}
+                onPress={() => {
+                  if (active) return;
+                  Haptics.selectionAsync();
+                  setFilter(key);
+                }}
+                onLongPress={() => openEditFilter(customFilter)}
+                delayLongPress={350}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                accessibilityLabel={`${customFilter.name} filter`}
+                accessibilityHint="Long press to edit or delete this filter"
+              >
+                <Text
+                  style={[
+                    styles.filterLabel,
+                    {
+                      color: active ? theme.white : theme.muted,
+                      fontFamily: active ? "OutfitSemiBold" : "OutfitMedium",
+                    },
+                  ]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
+                >
+                  {customFilter.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </ScrollView>
         <TouchableOpacity
           style={[
             styles.createButton,
             { backgroundColor: theme.surface, borderColor: theme.border },
           ]}
-          onPress={onCreateChat}
+          onPress={openCreateFilter}
           activeOpacity={0.8}
           accessibilityRole="button"
-          accessibilityLabel="Create new chat"
+          accessibilityLabel="Create a chat filter"
           hitSlop={6}
         >
           <HugeiconsIcon
@@ -202,12 +303,37 @@ export default function Chats() {
           ListEmptyComponent={() => (
             <View style={styles.emptyContainer}>
               <Text style={[styles.emptyText, { color: theme.muted }]}>
-                No chats yet
+                {activeCustomFilter
+                  ? "No chats in this filter"
+                  : filter === "all"
+                    ? "No chats yet"
+                    : "No chats here yet"}
               </Text>
+              {activeCustomFilter ? (
+                <TouchableOpacity
+                  onPress={() => openEditFilter(activeCustomFilter)}
+                  style={styles.emptyAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit this filter"
+                >
+                  <Text style={[styles.emptyActionText, { color: theme.accent }]}>
+                    Edit filter
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           )}
         />
       )}
+
+      <FilterSheet
+        visible={filterSheetOpen}
+        chats={chats.map((chat) => ({ id: chat.id, name: chat.name }))}
+        initialFilter={editingFilter}
+        onSave={handleSaveFilter}
+        onDelete={editingFilter ? handleDeleteFilter : undefined}
+        onClose={closeFilterSheet}
+      />
     </View>
   );
 }
@@ -253,6 +379,12 @@ const styles = StyleSheet.create({
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   emptyContainer: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 100 },
   emptyText: { fontSize: 16, fontFamily: "Outfit" },
+  emptyAction: {
+    marginTop: 2,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  emptyActionText: { fontSize: 14, fontFamily: "OutfitSemiBold" },
   retryButton: { paddingVertical: 8, paddingHorizontal: 16 },
   retryText: { fontSize: 14, fontWeight: "600" },
 });
