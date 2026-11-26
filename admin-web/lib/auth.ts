@@ -180,3 +180,26 @@ export async function apiPost<T = unknown>(
   const data = await response.json() as { data?: T }
   return (data.data ?? data) as T
 }
+
+export async function apiPut<T = unknown>(
+  path: string,
+  body: unknown,
+  init: RequestInit = {}
+): Promise<T> {
+  const response = await request(path, {
+    method: "PUT",
+    body: JSON.stringify(body),
+    ...init,
+  })
+  const data = await response.json() as { data?: T }
+  return (data.data ?? data) as T
+}
+
+export async function apiDelete<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await request(path, {
+    method: "DELETE",
+    ...init,
+  })
+  const data = await response.json() as { data?: T }
+  return (data.data ?? data) as T
+}
