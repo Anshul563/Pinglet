@@ -1,4 +1,6 @@
 import { View, StyleSheet, Text, TouchableOpacity } from "react-native";
+import { Image } from "expo-image";
+import * as Haptics from "expo-haptics";
 import { useTheme } from "@/context/ThemeContext";
 
 type Chat = {
@@ -20,44 +22,116 @@ export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void })
     (chat.lastName?.[0] ?? "")
   ).toUpperCase();
 
+  const unread = chat.unreadCount > 0;
+  const preview = chat.lastMessage?.trim() || "No messages yet";
+  const hasMessage = Boolean(chat.lastMessage?.trim());
+  const countLabel = chat.unreadCount > 99 ? "99+" : String(chat.unreadCount);
+
+  const handlePress = () => {
+    Haptics.selectionAsync();
+    onPress();
+  };
+
   return (
     <TouchableOpacity
       style={[
         styles.row,
-        chat.unreadCount > 0 && styles.unreadRow,
+        unread && { backgroundColor: theme.accentSoft },
       ]}
-      onPress={onPress}
-      activeOpacity={0.8}
+      onPress={handlePress}
+      activeOpacity={0.75}
+      accessibilityRole="button"
+      accessibilityLabel={`${chat.name}${unread ? `, ${chat.unreadCount} unread` : ""}. ${preview}`}
+      accessibilityHint="Opens this chat"
     >
-      <View style={styles.avatarWrapper}>
-        <View style={[styles.avatar, { backgroundColor: theme.accent }]}>
-          <Text style={[styles.avatarInitials, { color: theme.white }]}>
+      <View
+        style={[
+          styles.avatar,
+          {
+            backgroundColor: unread ? theme.accent : theme.surface,
+            borderColor: unread ? "transparent" : theme.border,
+          },
+        ]}
+      >
+        {chat.avatar ? (
+          <Image source={chat.avatar} style={styles.avatarImage} contentFit="cover" />
+        ) : (
+          <Text
+            style={[
+              styles.avatarInitials,
+              { color: unread ? theme.white : theme.accent },
+            ]}
+            maxFontSizeMultiplier={1.2}
+          >
             {initials || "?"}
           </Text>
-        </View>
-        {chat.unreadCount > 0 && (
-          <View style={[styles.badge, { backgroundColor: theme.accent }]}>
-            <Text style={[styles.badgeText, { color: theme.white }]}>
-              {chat.unreadCount}
-            </Text>
-          </View>
         )}
       </View>
+
       <View style={styles.body}>
         <View style={styles.headerRow}>
-          <Text style={[styles.name, { color: theme.text }]}>{chat.name}</Text>
-          <Text style={[styles.time, { color: theme.muted }]}>{chat.time}</Text>
+          <Text
+            style={[
+              styles.name,
+              {
+                color: theme.text,
+                fontFamily: unread ? "OutfitBold" : "OutfitSemiBold",
+              },
+            ]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+          >
+            {chat.name}
+          </Text>
+          {chat.time ? (
+            <Text
+              style={[
+                styles.time,
+                {
+                  color: unread ? theme.accent : theme.muted,
+                  fontFamily: unread ? "OutfitSemiBold" : "OutfitMedium",
+                },
+              ]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+            >
+              {chat.time}
+            </Text>
+          ) : null}
         </View>
-        <Text
-          style={[styles.preview, { color: theme.muted }]}
-          numberOfLines={1}
-        >
-          {chat.lastMessage}
-        </Text>
+
+        <View style={styles.previewRow}>
+          <Text
+            style={[
+              styles.preview,
+              {
+                color: unread && hasMessage ? theme.text : theme.muted,
+                fontFamily: unread && hasMessage ? "OutfitMedium" : "Outfit",
+              },
+            ]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+          >
+            {preview}
+          </Text>
+          {unread ? (
+            <View style={[styles.countPill, { backgroundColor: theme.accent }]}>
+              <Text
+                style={[styles.countText, { color: theme.white }]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+              >
+                {countLabel}
+              </Text>
+            </View>
+          ) : null}
+        </View>
       </View>
     </TouchableOpacity>
   );
 }
+
+const AVATAR_SIZE = 46;
 
 const styles = StyleSheet.create({
   row: {
@@ -65,66 +139,66 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 16,
     paddingVertical: 12,
-    
-  },
-  unreadRow: {
-    backgroundColor: "#1A1A1A",
-  },
-  avatarWrapper: {
-    position: "relative",
-    width: 52,
-    height: 52,
-    marginRight: 12,
   },
   avatar: {
+    width: AVATAR_SIZE,
+    height: AVATAR_SIZE,
+    borderRadius: AVATAR_SIZE / 2,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    marginRight: 12,
+  },
+  avatarImage: {
     width: "100%",
     height: "100%",
-    borderRadius: 26,
-    alignItems: "center",
-    justifyContent: "center",
   },
   avatarInitials: {
-    fontSize: 18,
-    fontWeight: "700",
-    fontFamily: "OutfitBold",
-  },
-  badge: {
-    position: "absolute",
-    bottom: 2,
-    right: 2,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 2,
-    borderColor: "#1A1A1A",
-  },
-  badgeText: {
-    fontSize: 10,
-    fontWeight: "700",
+    fontSize: 17,
     fontFamily: "OutfitBold",
   },
   body: {
     flex: 1,
+    justifyContent: "center",
   },
   headerRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 4,
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 3,
   },
   name: {
-    fontSize: 14,
-    fontWeight: "600",
-    fontFamily: "OutfitSemiBold",
+    flex: 1,
+    fontSize: 15,
+    lineHeight: 20,
+    letterSpacing: -0.1,
   },
-  
   time: {
     fontSize: 12,
-    fontFamily: "Outfit",
+    lineHeight: 16,
+  },
+  previewRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   preview: {
+    flex: 1,
     fontSize: 13,
-    fontFamily: "Outfit",
+    lineHeight: 18,
+  },
+  countPill: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  countText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontFamily: "OutfitBold",
   },
 });

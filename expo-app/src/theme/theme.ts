@@ -35,6 +35,7 @@ export type Theme = {
   selectedBorder: string;
   accent: string;
   accentLight: string;
+  accentSoft: string;
   card: string;
   white: string;
   profile: ProfilePalette;
@@ -65,6 +66,7 @@ export const LightTheme: Theme = {
   selectedBorder: Colors.selectedBorder,
   accent: Colors.violet,
   accentLight: Colors.violetLight,
+  accentSoft: "rgba(168, 40, 245, 0.08)",
   card: Colors.white,
   white: Colors.white,
   profile: {
@@ -93,6 +95,7 @@ export const DarkTheme: Theme = {
   selectedBorder: Colors.selectedBorder,
   accent: Colors.violet,
   accentLight: Colors.violetLight,
+  accentSoft: "rgba(199, 125, 255, 0.14)",
   card: Colors.darkSurface,
   white: Colors.white,
   profile: {

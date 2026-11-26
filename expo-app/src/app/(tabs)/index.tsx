@@ -109,6 +109,10 @@ export default function Chats() {
     />
   );
 
+  const renderSeparator = () => (
+    <View style={[styles.separator, { backgroundColor: theme.border }]} />
+  );
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <TopAppBar onProfilePress={onProfilePress} onNotificationPress={onNotificationPress} />
@@ -192,6 +196,7 @@ export default function Chats() {
           data={filteredChats}
           renderItem={renderItem}
           keyExtractor={(item) => item.id}
+          ItemSeparatorComponent={renderSeparator}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.listContent}
           ListEmptyComponent={() => (
@@ -241,6 +246,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   listContent: { paddingBottom: 100 },
+  separator: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 74,
+  },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   emptyContainer: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 100 },
   emptyText: { fontSize: 16, fontFamily: "Outfit" },
