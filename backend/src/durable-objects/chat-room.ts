@@ -234,7 +234,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
         .from(chatParticipantsTable)
         .where(
           and(
-            eq(chatParticipantsTable.conversation_id, this.ctx.id.name),
+            eq(chatParticipantsTable.conversation_id, this.ctx.id.name as string),
             ne(chatParticipantsTable.user_id, userId)
           )
         );

@@ -48,6 +48,7 @@ export const profilesTable = sqliteTable("profiles", {
   status_until: int(),
   find_me: text().notNull().default("everyone"),
   friend_requests: text().notNull().default("everyone"),
+  chat_theme_id: text(),
   created_at: int().notNull()
 }, (table) => [
   check("profiles_status_check", sql`${table.status} IN ('free', 'busy', 'sleeping')`),
@@ -312,3 +313,35 @@ export const deviceTokensTable = sqliteTable("device_tokens", {
   index("idx_device_tokens_user").on(table.user_id),
   check("device_tokens_platform_check", sql`${table.platform} IN ('android', 'ios', 'web')`)
 ]);
+
+
+export const chatThemesTable = sqliteTable("chat_themes", {
+  id: text().primaryKey().$defaultFn(() => crypto.randomUUID()),
+  slug: text().notNull().unique(),
+  name: text().notNull(),
+  status: text().notNull().default("draft"),
+  is_premium: int().notNull().default(0),
+  sort_order: int().notNull().default(0),
+  config: text().notNull(),
+  wallpaper_key: text(),
+  preview_key: text(),
+  created_by: text().references(() => usersTable.id, { onDelete: "set null" }),
+  created_at: int().notNull(),
+  updated_at: int().notNull(),
+  published_at: int()
+}, (table) => [
+  check("chat_themes_status_check", sql`${table.status} IN ('draft', 'published', 'archived')`)
+]);
+
+export const appMetaTable = sqliteTable("app_meta", {
+  key: text().primaryKey().notNull(),
+  value: text().notNull()
+});
+
+export const themeAuditLogTable = sqliteTable("theme_audit_log", {
+  id: text().primaryKey().$defaultFn(() => crypto.randomUUID()),
+  admin_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  action: text().notNull(),
+  theme_id: text().references(() => chatThemesTable.id, { onDelete: "set null" }),
+  created_at: int().notNull()
+});

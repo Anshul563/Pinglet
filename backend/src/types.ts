@@ -1,11 +1,13 @@
 import type { AppDb } from "./db";
 import type { ChatRoom } from "./durable-objects/chat-room";
+import type { ThemeBroadcaster } from "./durable-objects/theme-broadcaster";
 
 // Worker secrets are not part of the generated CloudflareBindings type until
 // `wrangler types` sees them, so add the ones the API reads here.
 export type AppBindings = CloudflareBindings & {
   JWT_ACCESS_SECRET: string;
   CHAT_ROOMS: DurableObjectNamespace<ChatRoom>;
+  THEME_BROADCASTER: DurableObjectNamespace<ThemeBroadcaster>;
   AVATARS: R2Bucket;
   UPSTASH_REDIS_REST_URL: string;
   UPSTASH_REDIS_REST_TOKEN: string;

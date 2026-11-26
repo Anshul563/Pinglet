@@ -7,6 +7,8 @@ import { usernameRoutes } from "./routes/usernames";
 import { notificationRoutes } from "./routes/notifications";
 import { avatarRoutes } from "./routes/avatars";
 import { adminRoutes } from "./routes/admin/notifications";
+import { themeRoutes } from "./routes/themes";
+import { adminThemeRoutes } from "./routes/admin/themes";
 import type { AppEnv } from "./types";
 import { ApiResponse } from "./utils/api-response";
 
@@ -46,6 +48,8 @@ app.route("/api/chats", chatRoutes);
 app.route("/api/notifications", notificationRoutes);
 app.route("/api/avatars", avatarRoutes);
 app.route("/api/admin/notifications", adminRoutes);
+app.route("/api", themeRoutes);
+app.route("/api/admin/themes", adminThemeRoutes);
 
 app.notFound((c) => ApiResponse.notFound(c, "Route not found"));
 
@@ -56,3 +60,4 @@ app.onError((error, c) => {
 
 export default app;
 export { ChatRoom } from "./durable-objects/chat-room";
+export { ThemeBroadcaster } from "./durable-objects/theme-broadcaster";

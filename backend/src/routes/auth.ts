@@ -1,7 +1,7 @@
 import { and, eq, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { createAuthTokens, hashPassword, verifyPassword, verifyRefreshToken } from "../helpers/auth.helpers";
-import { profilesTable, usersTable, usernamesTable, notesTable, friendshipsTable } from "../db/schema";
+import { profilesTable, usersTable, usernamesTable, notesTable, friendshipsTable, chatThemesTable } from "../db/schema";
 import { requireAuth } from "../middleware/auth";
 import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
@@ -16,6 +16,7 @@ type ProfileRow = {
   status_until: number | null;
   find_me: string;
   friend_requests: string;
+  chat_theme_id?: string | null;
 };
 
 const STATUS_VALUES = ["free", "busy", "sleeping"] as const;
@@ -31,7 +32,8 @@ function profileFields(profile?: ProfileRow | null) {
     status: profile?.status ?? "free",
     statusUntil: profile?.status_until ?? null,
     findMe: profile?.find_me ?? "everyone",
-    friendRequests: profile?.friend_requests ?? "everyone"
+    friendRequests: profile?.friend_requests ?? "everyone",
+    chatThemeId: profile?.chat_theme_id ?? null
   };
 }
 
@@ -287,11 +289,28 @@ authRoutes.get("/me", requireAuth, async (c) => {
       status: profilesTable.status,
       status_until: profilesTable.status_until,
       find_me: profilesTable.find_me,
-      friend_requests: profilesTable.friend_requests
+      friend_requests: profilesTable.friend_requests,
+      chat_theme_id: profilesTable.chat_theme_id
     })
     .from(profilesTable)
     .where(eq(profilesTable.user_id, user.id))
     .limit(1);
+
+  let safeProfile = profile;
+  if (profile?.chat_theme_id) {
+    const [theme] = await db
+      .select({ status: chatThemesTable.status })
+      .from(chatThemesTable)
+      .where(eq(chatThemesTable.id, profile.chat_theme_id))
+      .limit(1);
+    if (theme?.status !== "published") {
+      await db
+        .update(profilesTable)
+        .set({ chat_theme_id: null })
+        .where(eq(profilesTable.user_id, user.id));
+      safeProfile = profile ? { ...profile, chat_theme_id: null } : profile;
+    }
+  }
 
   return ApiResponse.ok(c, "User retrieved", {
     id: user.id,
@@ -301,7 +320,7 @@ authRoutes.get("/me", requireAuth, async (c) => {
     email: user.email,
     role: user.role,
     username: username?.username ?? null,
-    ...profileFields(profile)
+    ...profileFields(safeProfile)
   });
 });
 

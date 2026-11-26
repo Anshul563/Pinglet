@@ -31,6 +31,10 @@
 			{
 				"name": "CHAT_ROOMS",
 				"class_name": "ChatRoom"
+			},
+			{
+				"name": "THEME_BROADCASTER",
+				"class_name": "ThemeBroadcaster"
 			}
 		]
 	},
@@ -38,6 +42,10 @@
 		{
 			"tag": "v1-chat-room",
 			"new_sqlite_classes": ["ChatRoom"]
+		},
+		{
+			"tag": "v2-theme-broadcaster",
+			"new_classes": ["ThemeBroadcaster"]
 		}
 	],
 	"observability": {
