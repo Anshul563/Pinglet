@@ -41,6 +41,9 @@ export default function QrScreen() {
 
   // Keep the code large on phones but inside the card on small screens.
   const qrSize = Math.max(180, Math.min(220, width - 150));
+  // The logo art sits in a lot of transparent padding, so a slightly larger
+  // box still leaves the ghost mark small and the modules readable.
+  const logoSize = Math.round(qrSize * 0.26);
 
   const openScanner = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -163,7 +166,10 @@ export default function QrScreen() {
           </View>
 
           <View
-            style={styles.qrTile}
+            style={[
+              styles.qrTile,
+              { borderColor: `${theme.accent}40` },
+            ]}
             accessible
             accessibilityRole="image"
             accessibilityLabel={`QR code for ${name}`}
@@ -173,7 +179,13 @@ export default function QrScreen() {
               size={qrSize}
               color={Colors.black}
               backgroundColor={Colors.white}
-              quietZone={6}
+              quietZone={8}
+              ecl="H"
+              logo={require("@/assets/images/Pinglet.png")}
+              logoSize={logoSize}
+              logoMargin={5}
+              logoBackgroundColor={theme.accent}
+              logoBorderRadius={Math.round(logoSize * 0.32)}
             />
           </View>
 
@@ -311,6 +323,7 @@ const styles = StyleSheet.create({
   qrTile: {
     padding: 12,
     borderRadius: 22,
+    borderWidth: 1,
     backgroundColor: Colors.white,
   },
   cardHint: {
