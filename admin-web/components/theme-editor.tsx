@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -56,6 +56,17 @@ function ColorField({
         {warning ? <Badge variant="destructive">Low contrast</Badge> : null}
       </div>
     </div>
+  )
+}
+
+function ColorSection({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="grid grid-cols-2 gap-3">{children}</CardContent>
+    </Card>
   )
 }
 
@@ -186,10 +197,6 @@ export function ThemeEditor({ themeId }: { themeId?: string }) {
   }
 
   const handlePublish = async () => {
-    if (!themeId) {
-      toast.add({ title: "Save the draft first", type: "error" })
-      return
-    }
     if (!validate()) return
     // first publish requires typing the name
     const isFirstPublish = status !== "published"
@@ -199,8 +206,15 @@ export function ThemeEditor({ themeId }: { themeId?: string }) {
     }
     setPublishing(true)
     try {
-      await updateTheme(themeId, buildBody())
-      await publishTheme(themeId)
+      let id = themeId
+      if (id) {
+        await updateTheme(id, buildBody())
+      } else {
+        const created = await createTheme(buildBody())
+        id = created.id
+        router.replace(`/dashboard/themes/${id}`)
+      }
+      await publishTheme(id)
       setStatus("published")
       setDirty(false)
       setConfirmOpen(false)
@@ -238,8 +252,12 @@ export function ThemeEditor({ themeId }: { themeId?: string }) {
   const handleImageUpload = async (kind: "wallpaper" | "preview", file: File) => {
     try {
       const key = await uploadImage(kind, file)
-      if (kind === "wallpaper") setWallpaperKey(key)
-      else setPreviewKey(key)
+      if (kind === "wallpaper") {
+        setWallpaperKey(key)
+        setConfig((prev) => ({ ...prev, wallpaper: { type: "image", key } }))
+      } else {
+        setPreviewKey(key)
+      }
       markDirty()
       toast.add({ title: "Uploaded", type: "success" })
     } catch (e) {
@@ -266,8 +284,10 @@ export function ThemeEditor({ themeId }: { themeId?: string }) {
     const c = config.colors
     const pairs: { label: string; fg: string; bg: string }[] = []
     if (c) {
-      pairs.push({ label: "Text / Surface", fg: c.text, bg: c.surface })
-      pairs.push({ label: "Accent / Background", fg: c.accent, bg: c.background })
+      pairs.push({ label: "My bubble text", fg: "#FFFFFF", bg: c.primary })
+      pairs.push({ label: "Other bubble text", fg: c.text, bg: c.secondary ?? c.surface })
+      pairs.push({ label: "Composer text", fg: c.text, bg: c.surface })
+      pairs.push({ label: "Date chip text", fg: c.text, bg: c.surface })
     }
     return pairs.filter((p) => isLowContrast(p.fg, p.bg))
   }, [config.colors])
@@ -289,7 +309,13 @@ export function ThemeEditor({ themeId }: { themeId?: string }) {
           <p className="text-sm text-muted-foreground">Split editor with live preview.</p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => router.push("/dashboard/themes")}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (dirty && !window.confirm("Discard unsaved changes?")) return
+              router.push("/dashboard/themes")
+            }}
+          >
             Back
           </Button>
           <Button variant="outline" onClick={handleSave} disabled={saving}>
@@ -322,6 +348,20 @@ export function ThemeEditor({ themeId }: { themeId?: string }) {
       {tab === "editor" ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="flex flex-col gap-4">
+              {Object.keys(errors).length > 0 ? (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Fix these issues</CardTitle>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-1">
+                    {Object.entries(errors).map(([field, message]) => (
+                      <p key={field} className="text-xs text-destructive">
+                        <span className="font-medium">{field}</span>: {message}
+                      </p>
+                    ))}
+                  </CardContent>
+                </Card>
+              ) : null}
               <Card>
                 <CardHeader>
                   <CardTitle>Basics</CardTitle>
@@ -396,18 +436,35 @@ export function ThemeEditor({ themeId }: { themeId?: string }) {
                         }
                       />
                       {wallpaper.gradient.stops.map((stop, i) => (
-                        <ColorField
-                          key={i}
-                          label={`Stop ${i + 1}`}
-                          value={stop.color}
-                          onChange={(v) => {
-                            const stops = [...wallpaper.gradient.stops]
-                            stops[i] = { ...stops[i], color: v }
-                            updateConfig({
-                              wallpaper: { type: "gradient", gradient: { ...wallpaper.gradient, stops } },
-                            })
-                          }}
-                        />
+                        <div key={i} className="flex items-end gap-2">
+                          <div className="flex-1">
+                            <ColorField
+                              label={`Stop ${i + 1}`}
+                              value={stop.color}
+                              onChange={(v) => {
+                                const stops = [...wallpaper.gradient.stops]
+                                stops[i] = { ...stops[i], color: v }
+                                updateConfig({
+                                  wallpaper: { type: "gradient", gradient: { ...wallpaper.gradient, stops } },
+                                })
+                              }}
+                            />
+                          </div>
+                          {wallpaper.gradient.stops.length > 2 ? (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                const stops = wallpaper.gradient.stops.filter((_, index) => index !== i)
+                                updateConfig({
+                                  wallpaper: { type: "gradient", gradient: { ...wallpaper.gradient, stops } },
+                                })
+                              }}
+                            >
+                              Remove
+                            </Button>
+                          ) : null}
+                        </div>
                       ))}
                       <Button
                         size="sm"
@@ -439,19 +496,87 @@ export function ThemeEditor({ themeId }: { themeId?: string }) {
                 </CardContent>
               </Card>
 
-              <Card>
-                <CardHeader>
-                  <CardTitle>Colors</CardTitle>
-                </CardHeader>
-                <CardContent className="grid grid-cols-2 gap-3">
-                  <ColorField label="Primary" value={config.colors.primary} onChange={(v) => updateColors({ primary: v })} />
-                  <ColorField label="Secondary" value={config.colors.secondary ?? config.colors.primary} onChange={(v) => updateColors({ secondary: v })} />
-                  <ColorField label="Background" value={config.colors.background} onChange={(v) => updateColors({ background: v })} />
-                  <ColorField label="Surface" value={config.colors.surface} onChange={(v) => updateColors({ surface: v })} />
-                  <ColorField label="Text" value={config.colors.text} onChange={(v) => updateColors({ text: v })} warning={isLowContrast(config.colors.text, config.colors.surface)} />
-                  <ColorField label="Accent" value={config.colors.accent} onChange={(v) => updateColors({ accent: v })} />
-                </CardContent>
-              </Card>
+              <ColorSection title="App bar">
+                <ColorField
+                  label="Background"
+                  value={config.colors.background}
+                  onChange={(v) => updateColors({ background: v })}
+                />
+                <ColorField
+                  label="Text"
+                  value={config.colors.text}
+                  onChange={(v) => updateColors({ text: v })}
+                  warning={isLowContrast(config.colors.text, config.colors.background)}
+                />
+              </ColorSection>
+
+              <ColorSection title="My bubble">
+                <ColorField
+                  label="Bubble"
+                  value={config.colors.primary}
+                  onChange={(v) => updateColors({ primary: v })}
+                  warning={isLowContrast("#FFFFFF", config.colors.primary)}
+                />
+                <p className="self-end text-xs text-muted-foreground">Text is white for contrast.</p>
+              </ColorSection>
+
+              <ColorSection title="Other bubble">
+                <ColorField
+                  label="Bubble"
+                  value={config.colors.secondary ?? config.colors.surface}
+                  onChange={(v) => updateColors({ secondary: v })}
+                  warning={isLowContrast(config.colors.text, config.colors.secondary ?? config.colors.surface)}
+                />
+                <ColorField
+                  label="Text"
+                  value={config.colors.text}
+                  onChange={(v) => updateColors({ text: v })}
+                  warning={isLowContrast(config.colors.text, config.colors.secondary ?? config.colors.surface)}
+                />
+              </ColorSection>
+
+              <ColorSection title="Composer">
+                <ColorField
+                  label="Background"
+                  value={config.colors.surface}
+                  onChange={(v) => updateColors({ surface: v })}
+                  warning={isLowContrast(config.colors.text, config.colors.surface)}
+                />
+                <ColorField
+                  label="Text"
+                  value={config.colors.text}
+                  onChange={(v) => updateColors({ text: v })}
+                  warning={isLowContrast(config.colors.text, config.colors.surface)}
+                />
+              </ColorSection>
+
+              <ColorSection title="Date chip">
+                <ColorField
+                  label="Background"
+                  value={config.colors.surface}
+                  onChange={(v) => updateColors({ surface: v })}
+                />
+                <ColorField
+                  label="Text"
+                  value={config.colors.text}
+                  onChange={(v) => updateColors({ text: v })}
+                  warning={isLowContrast(config.colors.text, config.colors.surface)}
+                />
+              </ColorSection>
+
+              <ColorSection title="Accent">
+                <ColorField
+                  label="Accent"
+                  value={config.colors.accent}
+                  onChange={(v) => updateColors({ accent: v })}
+                />
+                <ColorField
+                  label="Background"
+                  value={config.colors.background}
+                  onChange={(v) => updateColors({ background: v })}
+                  warning={isLowContrast(config.colors.accent, config.colors.background)}
+                />
+              </ColorSection>
 
               <Card>
                 <CardHeader>

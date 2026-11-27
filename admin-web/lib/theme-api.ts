@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/auth"
+import { apiDelete, apiGet, apiPost, apiPut, apiUploadFile } from "@/lib/auth"
 
 export type ThemeStatus = "draft" | "published" | "archived"
 
@@ -37,10 +37,7 @@ export async function listThemes(): Promise<ThemeSummary[]> {
 }
 
 export async function getTheme(id: string): Promise<ThemeSummary> {
-  const themes = await listThemes()
-  const theme = themes.find((t) => t.id === id)
-  if (!theme) throw new Error("Theme not found")
-  return theme
+  return apiGet<ThemeSummary>(`/api/admin/themes/${id}`)
 }
 
 export async function createTheme(body: Record<string, unknown>): Promise<{ id: string }> {
@@ -69,14 +66,6 @@ export async function createUploadUrl(kind: "wallpaper" | "preview", contentType
 
 export async function uploadImage(kind: "wallpaper" | "preview", file: File): Promise<string> {
   const { key, uploadUrl } = await createUploadUrl(kind, file.type)
-  const response = await fetch(
-    `${process.env.NEXT_PUBLIC_API_BASE_URL ?? "https://backend.anshulshakya18168.workers.dev"}${uploadUrl}`,
-    {
-      method: "PUT",
-      headers: { "Content-Type": file.type },
-      body: file,
-    }
-  )
-  if (!response.ok) throw new Error("Upload failed")
+  await apiUploadFile(uploadUrl, file)
   return key
 }

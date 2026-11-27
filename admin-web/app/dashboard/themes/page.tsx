@@ -8,6 +8,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "@/components/ui/toast"
 import { Toaster } from "@/components/ui/toast"
+import { apiUrl } from "@/lib/auth"
 import {
   archiveTheme,
   createTheme,
@@ -81,7 +82,7 @@ export default function ThemesPage() {
   const handleDuplicate = async (theme: ThemeSummary) => {
     try {
       const created = await createTheme({
-        slug: `${theme.slug}-copy`,
+        slug: `${theme.slug}-copy-${Date.now().toString(36)}`,
         name: `${theme.name} (copy)`,
         status: "draft",
         isPremium: theme.isPremium,
@@ -168,7 +169,7 @@ export default function ThemesPage() {
                   {theme.previewKey ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={`/api/avatars/${theme.previewKey}`}
+                      src={apiUrl(`/api/avatars/${theme.previewKey}`)}
                       alt={theme.name}
                       className="h-full w-full rounded-lg object-cover"
                     />

@@ -105,6 +105,10 @@ export class ApiError extends Error {
 
 const API_BASE_URL = "https://backend.anshulshakya18168.workers.dev"
 
+export function apiUrl(path: string): string {
+  return `${API_BASE_URL}${path}`
+}
+
 async function request(
   input: RequestInfo | URL,
   init: RequestInit = {}
@@ -202,4 +206,28 @@ export async function apiDelete<T = unknown>(path: string, init: RequestInit = {
   })
   const data = await response.json() as { data?: T }
   return (data.data ?? data) as T
+}
+
+export async function apiUploadFile(path: string, file: File): Promise<void> {
+  const headers = new Headers()
+  headers.set("Content-Type", file.type)
+  if (typeof window !== "undefined") {
+    const token = window.localStorage.getItem(AUTH_STORAGE_KEY)
+    if (token) headers.set("Authorization", `Bearer ${token}`)
+  }
+  const response = await fetch(apiUrl(path), {
+    method: "PUT",
+    headers,
+    body: file,
+  })
+  if (!response.ok) {
+    let message = `Upload failed (${response.status})`
+    try {
+      const body = await response.json()
+      message = body?.message ?? message
+    } catch {
+      // ignore
+    }
+    throw new ApiError(response.status, message)
+  }
 }
