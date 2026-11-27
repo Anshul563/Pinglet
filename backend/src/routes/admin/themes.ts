@@ -107,13 +107,72 @@ async function bumpVersionAndNotify(c: any): Promise<number> {
   return version;
 }
 
+function parseConfig(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
+function toAdminTheme(row: typeof chatThemesTable.$inferSelect) {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    status: row.status,
+    isPremium: row.is_premium === 1,
+    sortOrder: row.sort_order,
+    config: parseConfig(row.config),
+    wallpaperKey: row.wallpaper_key,
+    previewKey: row.preview_key,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    publishedAt: row.published_at
+  };
+}
+
 adminThemeRoutes.get("/", async (c) => {
   const db = c.get("db");
   const themes = await db
     .select()
     .from(chatThemesTable)
     .orderBy(asc(chatThemesTable.sort_order), asc(chatThemesTable.name));
-  return ApiResponse.ok(c, "Themes retrieved", themes);
+  return ApiResponse.ok(c, "Themes retrieved", themes.map(toAdminTheme));
+});
+
+adminThemeRoutes.get("/:id", async (c) => {
+  const db = c.get("db");
+  const id = c.req.param("id");
+  const [theme] = await db
+    .select()
+    .from(chatThemesTable)
+    .where(eq(chatThemesTable.id, id))
+    .limit(1);
+  if (!theme) return ApiResponse.notFound(c, "Theme not found");
+  return ApiResponse.ok(c, "Theme retrieved", toAdminTheme(theme));
+});
+
+adminThemeRoutes.get("/:id/audit", async (c) => {
+  const db = c.get("db");
+  const id = c.req.param("id");
+  const entries = await db
+    .select()
+    .from(themeAuditLogTable)
+    .where(eq(themeAuditLogTable.theme_id, id))
+    .orderBy(sql`${themeAuditLogTable.created_at} DESC`);
+  return ApiResponse.ok(
+    c,
+    "Audit log retrieved",
+    entries.map((entry) => ({
+      id: entry.id,
+      adminId: entry.admin_id,
+      action: entry.action,
+      themeId: entry.theme_id,
+      createdAt: entry.created_at
+    }))
+  );
 });
 
 adminThemeRoutes.post("/", async (c) => {
@@ -160,6 +219,25 @@ adminThemeRoutes.post("/", async (c) => {
   }
 
   return ApiResponse.created(c, "Theme created", { id });
+});
+
+adminThemeRoutes.put("/upload", async (c) => {
+  const bucket = c.env.AVATARS;
+  const url = new URL(c.req.url);
+  const key = url.searchParams.get("key");
+  if (!key || !key.startsWith("themes/")) {
+    return ApiResponse.badRequest(c, "Missing or invalid key");
+  }
+  const contentType = c.req.header("Content-Type") ?? "application/octet-stream";
+  if (!contentType.startsWith("image/")) {
+    return ApiResponse.unprocessable(c, "Only image uploads are allowed");
+  }
+  const data = await c.req.arrayBuffer();
+  if (data.byteLength === 0 || data.byteLength > 3 * 1024 * 1024) {
+    return ApiResponse.unprocessable(c, "Image must be between 1 byte and 3MB");
+  }
+  await bucket.put(key, data, { httpMetadata: { contentType } });
+  return ApiResponse.ok(c, "Uploaded", { key });
 });
 
 adminThemeRoutes.put("/:id", async (c) => {
@@ -398,25 +476,6 @@ adminThemeRoutes.post("/upload-url", async (c) => {
     method: "PUT",
     maxBytes: 3 * 1024 * 1024
   });
-});
-
-adminThemeRoutes.put("/upload", async (c) => {
-  const bucket = c.env.AVATARS;
-  const url = new URL(c.req.url);
-  const key = url.searchParams.get("key");
-  if (!key || !key.startsWith("themes/")) {
-    return ApiResponse.badRequest(c, "Missing or invalid key");
-  }
-  const contentType = c.req.header("Content-Type") ?? "application/octet-stream";
-  if (!contentType.startsWith("image/")) {
-    return ApiResponse.unprocessable(c, "Only image uploads are allowed");
-  }
-  const data = await c.req.arrayBuffer();
-  if (data.byteLength === 0 || data.byteLength > 3 * 1024 * 1024) {
-    return ApiResponse.unprocessable(c, "Image must be between 1 byte and 3MB");
-  }
-  await bucket.put(key, data, { httpMetadata: { contentType } });
-  return ApiResponse.ok(c, "Uploaded", { key });
 });
 
 export default adminThemeRoutes;

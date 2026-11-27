@@ -45,7 +45,7 @@
 		},
 		{
 			"tag": "v2-theme-broadcaster",
-			"new_classes": ["ThemeBroadcaster"]
+			"new_sqlite_classes": ["ThemeBroadcaster"]
 		}
 	],
 	"observability": {

@@ -32,6 +32,15 @@ function hasPlusEntitlement(_userId: string): boolean {
   return false;
 }
 
+function parseConfig(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
 themeRoutes.get("/themes", requireAuth, async (c) => {
   const db = c.get("db");
   const version = await getThemesVersion(db);
@@ -41,7 +50,7 @@ themeRoutes.get("/themes", requireAuth, async (c) => {
     return c.body(null, 304, { ETag: etag });
   }
 
-  const themes = await db
+  const rows = await db
     .select({
       id: chatThemesTable.id,
       slug: chatThemesTable.slug,
@@ -56,11 +65,25 @@ themeRoutes.get("/themes", requireAuth, async (c) => {
     .where(eq(chatThemesTable.status, "published"))
     .orderBy(asc(chatThemesTable.sort_order), asc(chatThemesTable.name));
 
+  const themes = rows.map((row) => ({
+    ...row,
+    isPremium: row.isPremium === 1,
+    config: parseConfig(row.config)
+  }));
+
   return c.json(
     { version, themes },
     200,
     { ETag: etag }
   );
+});
+
+themeRoutes.get("/themes/stream", requireAuth, async (c) => {
+  if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
+    return ApiResponse.badRequest(c, "WebSocket upgrade required");
+  }
+  const id = c.env.THEME_BROADCASTER.idFromName("global");
+  return c.env.THEME_BROADCASTER.get(id).fetch(c.req.raw);
 });
 
 themeRoutes.put("/me/chat-theme", requireAuth, async (c) => {

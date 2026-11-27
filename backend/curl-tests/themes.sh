@@ -50,6 +50,14 @@ echo
 # Replace THEME_ID below to exercise the remaining routes.
 THEME_ID="${THEME_ID:-}"
 if [ -n "${THEME_ID}" ]; then
+  echo "== GET /api/admin/themes/:id =="
+  curl -sS -H "Authorization: Bearer ${ADMIN_TOKEN}" "${BASE}/api/admin/themes/${THEME_ID}"
+  echo
+
+  echo "== GET /api/admin/themes/:id/audit =="
+  curl -sS -H "Authorization: Bearer ${ADMIN_TOKEN}" "${BASE}/api/admin/themes/${THEME_ID}/audit"
+  echo
+
   echo "== PUT /api/admin/themes/:id =="
   curl -sS -X PUT \
     -H "Authorization: Bearer ${ADMIN_TOKEN}" \
