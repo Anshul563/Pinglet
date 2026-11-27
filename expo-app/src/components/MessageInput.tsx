@@ -16,6 +16,15 @@ interface MessageInputProps {
   sending?: boolean;
   disabled?: boolean;
   placeholder?: string;
+  colors?: {
+    surface: string;
+    background: string;
+    text: string;
+    muted: string;
+    border: string;
+    accent: string;
+    onAccent: string;
+  };
 }
 
 export function MessageInput({
@@ -27,8 +36,17 @@ export function MessageInput({
   sending = false,
   disabled = false,
   placeholder = "Type a message…",
+  colors,
 }: MessageInputProps) {
   const { theme } = useTheme();
+
+  const surface = colors?.surface ?? theme.surface;
+  const background = colors?.background ?? theme.background;
+  const textColor = colors?.text ?? theme.text;
+  const mutedColor = colors?.muted ?? theme.muted;
+  const borderColor = colors?.border ?? theme.border;
+  const accentColor = colors?.accent ?? theme.accent;
+  const onAccent = colors?.onAccent ?? theme.white;
   const insets = useSafeAreaInsets();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
 
@@ -58,8 +76,8 @@ export function MessageInput({
         style={[
           styles.inputWrap,
           {
-            backgroundColor: theme.surface,
-            borderColor: theme.border,
+            backgroundColor: surface,
+            borderColor: borderColor,
             paddingLeft: showInlineActions ? 6 : 14,
             paddingRight: showInlineActions ? 6 : 14,
           },
@@ -67,43 +85,43 @@ export function MessageInput({
       >
         {showInlineActions ? (
           <TouchableOpacity
-            style={[styles.inlineButton, styles.plusButton, { backgroundColor: theme.background }]}
+            style={[styles.inlineButton, styles.plusButton, { backgroundColor: background }]}
             onPress={onPlusPress}
             activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel="Add attachment"
             hitSlop={6}
           >
-            <HugeiconsIcon icon={PlusIcon} size={20} color={theme.text} strokeWidth={2} />
+            <HugeiconsIcon icon={PlusIcon} size={20} color={textColor} strokeWidth={2} />
           </TouchableOpacity>
         ) : null}
 
         <TextInput
-          style={[styles.input, { color: theme.text }]}
+          style={[styles.input, { color: textColor }]}
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={theme.muted}
+          placeholderTextColor={mutedColor}
           multiline
           editable={!disabled}
         />
 
         {showInlineActions ? (
           <TouchableOpacity
-            style={[styles.inlineButton, styles.micButton, { backgroundColor: theme.background }]}
+            style={[styles.inlineButton, styles.micButton, { backgroundColor: background }]}
             onPress={onMicPress}
             activeOpacity={0.7}
             accessibilityRole="button"
             accessibilityLabel="Record voice message"
             hitSlop={6}
           >
-            <HugeiconsIcon icon={Mic01Icon} size={18} color={theme.text} strokeWidth={2} />
+            <HugeiconsIcon icon={Mic01Icon} size={18} color={textColor} strokeWidth={2} />
           </TouchableOpacity>
         ) : null}
       </View>
 
       <TouchableOpacity
-        style={[styles.sendButton, { backgroundColor: canSend ? theme.accent : theme.surface, borderColor: theme.border }]}
+        style={[styles.sendButton, { backgroundColor: canSend ? accentColor : surface, borderColor: borderColor }]}
         onPress={onSend}
         disabled={!canSend}
         activeOpacity={0.85}
@@ -112,7 +130,7 @@ export function MessageInput({
         <HugeiconsIcon
           icon={SendIcon}
           size={18}
-          color={canSend ? theme.white : theme.muted}
+          color={canSend ? onAccent : mutedColor}
           strokeWidth={2}
         />
       </TouchableOpacity>

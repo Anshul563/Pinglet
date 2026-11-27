@@ -7,6 +7,7 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import AccountSetting01Icon from "@hugeicons/core-free-icons/AccountSetting01Icon";
 import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";
 import Notification01Icon from "@hugeicons/core-free-icons/Notification01Icon";
+import ColorsIcon from "@hugeicons/core-free-icons/ColorsIcon";
 
 function Row({
   icon,
@@ -71,6 +72,12 @@ export default function SettingsScreen() {
                 thumbColor={theme.white}
               />
             }
+            theme={theme}
+          />
+          <Row
+            icon={ColorsIcon}
+            label="Chat Theme"
+            onPress={() => router.push("/chat-theme")}
             theme={theme}
           />
         </View>

@@ -8,6 +8,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Keyboard,
+  Alert,
   type LayoutChangeEvent,
 } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
@@ -15,10 +16,23 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { ChatAppBar } from "@/components/ChatAppBar";
+import { ChatMenuSheet, type ChatMenuItem } from "@/components/ChatMenuSheet";
+import { ChatWallpaper } from "@/components/ChatWallpaper";
 import { MessageInput } from "@/components/MessageInput";
+import ColorsIcon from "@hugeicons/core-free-icons/ColorsIcon";
+import Notification03Icon from "@hugeicons/core-free-icons/Notification03Icon";
+import NotificationOff01Icon from "@hugeicons/core-free-icons/NotificationOff01Icon";
+import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
 import { getMessages, type ChatMessage, createWebSocket } from "@/lib/chat";
 import { getAccessToken } from "@/lib/api";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useChatThemeStore } from "@/stores/chatThemeStore";
+import {
+  buildChatPalette,
+  defaultChatPalette,
+  readableOn,
+  withAlpha,
+} from "@/lib/chatThemes";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export default function ChatScreen() {
   const { id, name, firstName, lastName } = useLocalSearchParams<{ id: string; name?: string; firstName?: string; lastName?: string }>();
@@ -29,7 +43,10 @@ export default function ChatScreen() {
   const initials = ((fn[0] ?? displayName[0] ?? "") + (ln[0] ?? "")).toUpperCase();
   const { theme } = useTheme();
   const { user } = useAuth();
+  const { selected: selectedChatTheme, hydrate: hydrateChatTheme } = useChatThemeStore();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -39,10 +56,18 @@ export default function ChatScreen() {
   const socketRef = useRef<WebSocket | null>(null);
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
 
-  // Fade from the screen background to a fully transparent version of it.
-  // Using `${hex}00` instead of "transparent" avoids the gray tint some
-  // Android devices render for transparent gradients.
-  const transparentBackground = `${theme.background}00`;
+  const palette = useMemo(
+    () =>
+      selectedChatTheme
+        ? buildChatPalette(selectedChatTheme.config, theme)
+        : defaultChatPalette(theme),
+    [selectedChatTheme, theme]
+  );
+
+  // Fade from the wallpaper's background colour to a fully transparent version
+  // of it. Using an explicit alpha avoids the gray tint some Android devices
+  // render for the "transparent" keyword.
+  const transparentBackground = withAlpha(palette.background, 0);
 
   const handleAppBarLayout = useCallback((event: LayoutChangeEvent) => {
     setAppBarHeight(event.nativeEvent.layout.height);
@@ -69,6 +94,10 @@ export default function ChatScreen() {
   useEffect(() => {
     loadMessages();
   }, [loadMessages]);
+
+  useEffect(() => {
+    void hydrateChatTheme();
+  }, [hydrateChatTheme]);
 
   // Keep the newest message visible when the keyboard resizes the list.
   useEffect(() => {
@@ -134,11 +163,29 @@ export default function ChatScreen() {
 
   const renderItem = ({ item }: { item: ChatMessage }) => {
     const isMine = item.senderId === user?.id;
+    const bubbleColor = isMine ? palette.myBubble : palette.otherBubble;
+    const bubbleText = isMine ? palette.myBubbleText : palette.otherBubbleText;
     return (
       <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
-        <View style={[styles.bubble, isMine ? styles.bubbleMine : styles.bubbleTheirs, { backgroundColor: isMine ? theme.accent : theme.surface }]}>
-          <Text style={[styles.bubbleText, { color: isMine ? theme.white : theme.text }]}>{item.text}</Text>
-          <Text style={[styles.bubbleTime, { color: isMine ? "rgba(255,255,255,0.7)" : theme.muted }]}>
+        <View
+          style={[
+            styles.bubble,
+            {
+              backgroundColor: bubbleColor,
+              borderTopLeftRadius: palette.radius,
+              borderTopRightRadius: palette.radius,
+              borderBottomLeftRadius: isMine ? palette.radius : 4,
+              borderBottomRightRadius: isMine ? 4 : palette.radius,
+            },
+          ]}
+        >
+          <Text style={[styles.bubbleText, { color: bubbleText }]}>{item.text}</Text>
+          <Text
+            style={[
+              styles.bubbleTime,
+              { color: isMine ? withAlpha(palette.myBubbleText, 0.7) : palette.muted },
+            ]}
+          >
             {new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </Text>
         </View>
@@ -146,80 +193,157 @@ export default function ChatScreen() {
     );
   };
 
+  const confirmClear = () => {
+    Alert.alert("Clear chat", "Remove all messages from this device?", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Clear",
+        style: "destructive",
+        onPress: () => setMessages([]),
+      },
+    ]);
+  };
+
+  const menuItems: ChatMenuItem[] = [
+    {
+      key: "theme",
+      label: "Theme",
+      icon: ColorsIcon,
+      onPress: () => {
+        setMenuOpen(false);
+        router.push("/chat-theme");
+      },
+    },
+    {
+      key: "mute",
+      label: muted ? "Unmute notifications" : "Mute notifications",
+      icon: muted ? Notification03Icon : NotificationOff01Icon,
+      onPress: () => {
+        setMuted((value) => !value);
+        setMenuOpen(false);
+      },
+    },
+    {
+      key: "clear",
+      label: "Clear chat",
+      icon: Delete02Icon,
+      destructive: true,
+      onPress: () => {
+        setMenuOpen(false);
+        confirmClear();
+      },
+    },
+  ];
+
   return (
     <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: theme.background }]}
+      style={styles.container}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       keyboardVerticalOffset={0}
     >
-      <View style={styles.body}>
-        {loading ? (
-          <View style={styles.centered}>
-            <ActivityIndicator color={theme.accent} />
-          </View>
-        ) : error ? (
-          <View style={styles.centered}>
-            <Text style={[styles.emptyText, { color: theme.muted }]}>{error}</Text>
-            <TouchableOpacity onPress={loadMessages} style={styles.retryButton}>
-              <Text style={[styles.retryText, { color: theme.accent }]}>Retry</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <FlatList
-            ref={flatListRef}
-            style={styles.list}
-            data={messages}
-            renderItem={renderItem}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={[
-              styles.listContent,
-              { paddingTop: appBarHeight, paddingBottom: composerHeight },
-            ]}
-            onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
-            ListEmptyComponent={() => (
-              <View style={styles.emptyContainer}>
-                <Text style={[styles.emptyText, { color: theme.muted }]}>No messages yet</Text>
-              </View>
-            )}
-          />
-        )}
+      <ChatWallpaper
+        wallpaper={palette.wallpaper}
+        fallbackColor={palette.background}
+      >
+        <View style={styles.body}>
+          {loading ? (
+            <View style={styles.centered}>
+              <ActivityIndicator color={palette.accent} />
+            </View>
+          ) : error ? (
+            <View style={styles.centered}>
+              <Text style={[styles.emptyText, { color: palette.muted }]}>{error}</Text>
+              <TouchableOpacity onPress={loadMessages} style={styles.retryButton}>
+                <Text style={[styles.retryText, { color: palette.accent }]}>Retry</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <FlatList
+              ref={flatListRef}
+              style={styles.list}
+              data={messages}
+              renderItem={renderItem}
+              keyExtractor={(item) => item.id}
+              contentContainerStyle={[
+                styles.listContent,
+                { paddingTop: appBarHeight, paddingBottom: composerHeight },
+              ]}
+              onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
+              ListEmptyComponent={() => (
+                <View style={styles.emptyContainer}>
+                  <Text style={[styles.emptyText, { color: palette.muted }]}>No messages yet</Text>
+                </View>
+              )}
+            />
+          )}
 
-        <View
-          style={styles.appBarDock}
-          pointerEvents="box-none"
-          onLayout={handleAppBarLayout}
-        >
-          <LinearGradient
-            pointerEvents="none"
-            colors={[theme.background, transparentBackground]}
-            style={styles.fadeFill}
-          />
-          <ChatAppBar
-            title={displayName}
-            initials={initials}
-            onBack={() => router.back()}
-            onMenuPress={() => {}}
-          />
-        </View>
+          <View
+            style={styles.appBarDock}
+            pointerEvents="box-none"
+            onLayout={handleAppBarLayout}
+          >
+            <LinearGradient
+              pointerEvents="none"
+              colors={[palette.background, transparentBackground]}
+              style={styles.fadeFill}
+            />
+            <ChatAppBar
+              title={displayName}
+              initials={initials}
+              onBack={() => router.back()}
+              onMenuPress={() => setMenuOpen(true)}
+              colors={
+                selectedChatTheme
+                  ? {
+                      surface: palette.surface,
+                      border: palette.border,
+                      text: palette.text,
+                      muted: palette.muted,
+                      accent: palette.accent,
+                    }
+                  : undefined
+              }
+            />
+          </View>
 
-        <View
-          style={styles.composerDock}
-          pointerEvents="box-none"
-          onLayout={handleComposerLayout}
-        >
-          <LinearGradient
-            pointerEvents="none"
-            colors={[transparentBackground, theme.background]}
-            style={styles.fadeFill}
-          />
-          <MessageInput
-            value={draft}
-            onChangeText={setDraft}
-            onSend={send}
-            sending={sending}
-          />
+          <View
+            style={styles.composerDock}
+            pointerEvents="box-none"
+            onLayout={handleComposerLayout}
+          >
+            <LinearGradient
+              pointerEvents="none"
+              colors={[transparentBackground, palette.background]}
+              style={styles.fadeFill}
+            />
+            <MessageInput
+              value={draft}
+              onChangeText={setDraft}
+              onSend={send}
+              sending={sending}
+              colors={
+                selectedChatTheme
+                  ? {
+                      surface: palette.surface,
+                      background: palette.background,
+                      text: palette.text,
+                      muted: palette.muted,
+                      border: palette.border,
+                      accent: palette.accent,
+                      onAccent: readableOn(palette.accent),
+                    }
+                  : undefined
+              }
+            />
+          </View>
         </View>
-      </View>
+      </ChatWallpaper>
+
+      <ChatMenuSheet
+        visible={menuOpen}
+        items={menuItems}
+        onClose={() => setMenuOpen(false)}
+      />
     </KeyboardAvoidingView>
   );
 }

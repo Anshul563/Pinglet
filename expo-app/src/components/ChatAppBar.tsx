@@ -22,6 +22,13 @@ interface ChatAppBarProps {
   onTitlePress?: () => void;
   onCallPress?: () => void;
   onMenuPress?: () => void;
+  colors?: {
+    surface: string;
+    border: string;
+    text: string;
+    muted: string;
+    accent: string;
+  };
 }
 
 const PILL_HEIGHT = 46;
@@ -36,13 +43,20 @@ export function ChatAppBar({
   onTitlePress,
   onCallPress,
   onMenuPress,
+  colors,
 }: ChatAppBarProps) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
 
+  const surface = colors?.surface ?? theme.surface;
+  const border = colors?.border ?? theme.pillBorder;
+  const textColor = colors?.text ?? theme.text;
+  const mutedColor = colors?.muted ?? theme.muted;
+  const accentColor = colors?.accent ?? theme.accent;
+
   const pillColors = {
-    backgroundColor: theme.surface,
-    borderColor: theme.pillBorder,
+    backgroundColor: surface,
+    borderColor: border,
   };
 
   return (
@@ -61,7 +75,7 @@ export function ChatAppBar({
           <HugeiconsIcon
             icon={ArrowLeft01Icon}
             size={22}
-            color={theme.text}
+            color={textColor}
             strokeWidth={2.2}
           />
         </TouchableOpacity>
@@ -74,7 +88,7 @@ export function ChatAppBar({
           accessibilityRole="button"
           accessibilityLabel={`Open ${title} profile`}
         >
-          <View style={[styles.avatar, { backgroundColor: theme.accent }]}>
+          <View style={[styles.avatar, { backgroundColor: accentColor }]}>
             {avatarUri ? (
               <Image source={{ uri: avatarUri }} style={styles.avatarImage} />
             ) : (
@@ -86,7 +100,7 @@ export function ChatAppBar({
 
           <View style={styles.textCol}>
             <Text
-              style={[styles.title, { color: theme.text }]}
+              style={[styles.title, { color: textColor }]}
               numberOfLines={1}
               maxFontSizeMultiplier={1.2}
             >
@@ -100,7 +114,7 @@ export function ChatAppBar({
                   />
                 ) : null}
                 <Text
-                  style={[styles.subtitle, { color: theme.muted }]}
+                  style={[styles.subtitle, { color: mutedColor }]}
                   numberOfLines={1}
                   maxFontSizeMultiplier={1.2}
                 >
@@ -123,7 +137,7 @@ export function ChatAppBar({
               <HugeiconsIcon
                 icon={Call02Icon}
                 size={20}
-                color={theme.text}
+                color={textColor}
                 strokeWidth={2}
               />
             </TouchableOpacity>
@@ -138,7 +152,7 @@ export function ChatAppBar({
             <HugeiconsIcon
               icon={MoreVerticalIcon}
               size={20}
-              color={theme.text}
+              color={textColor}
               strokeWidth={2.2}
             />
           </TouchableOpacity>

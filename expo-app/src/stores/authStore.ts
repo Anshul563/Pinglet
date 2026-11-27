@@ -18,6 +18,7 @@ export interface AuthUser {
   statusUntil: number | null;
   findMe: PrivacyChoice;
   friendRequests: PrivacyChoice;
+  chatThemeId?: string | null;
 }
 
 export interface AuthTokens {
@@ -199,6 +200,7 @@ function normalizeUser(user: AuthUser): AuthUser {
     statusUntil: user.statusUntil ?? null,
     findMe: user.findMe ?? "everyone",
     friendRequests: user.friendRequests ?? "everyone",
+    chatThemeId: user.chatThemeId ?? null,
   };
 }
 

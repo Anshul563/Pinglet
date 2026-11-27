@@ -59,6 +59,7 @@ function TabsStack() {
       <Stack.Screen name="profile" options={{ headerShown: false }} />
       <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
       <Stack.Screen name="chat/new" options={{ headerShown: false }} />
+      <Stack.Screen name="chat-theme" options={{ headerShown: false }} />
       <Stack.Screen name="notifications" options={{ headerShown: false }} />
       <Stack.Screen name="qr" options={{ headerShown: false }} />
       <Stack.Screen name="qr-scan" options={{ headerShown: false }} />
