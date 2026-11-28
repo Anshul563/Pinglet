@@ -6,6 +6,7 @@ import BellIcon from "@hugeicons/core-free-icons/BellIcon";
 import * as Haptics from "expo-haptics";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
+import { useNotificationStore } from "@/stores/notificationStore";
 import { useState } from "react";
 
 export function TopAppBar({
@@ -17,6 +18,7 @@ export function TopAppBar({
 }) {
   const { theme } = useTheme();
   const { user } = useAuth();
+  const unseenCount = useNotificationStore((s) => s.unseenCount);
   const avatarUrl = user?.avatarUrl ?? null;
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const showAvatar = !!avatarUrl && avatarUrl !== failedUrl;
@@ -84,6 +86,18 @@ export function TopAppBar({
             color={theme.text}
             strokeWidth={2.2}
           />
+          {unseenCount > 0 ? (
+            <View
+              style={[
+                styles.unreadBadge,
+                { backgroundColor: theme.accent, borderColor: theme.background },
+              ]}
+            >
+              <Text style={[styles.unreadBadgeText, { color: theme.white }]}>
+                {unseenCount > 9 ? "9+" : unseenCount}
+              </Text>
+            </View>
+          ) : null}
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -162,6 +176,23 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
+  },
+  unreadBadge: {
+    position: "absolute",
+    top: -2,
+    right: -2,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    paddingHorizontal: 3,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  unreadBadgeText: {
+    fontSize: 10,
+    lineHeight: 12,
+    fontFamily: "OutfitBold",
   },
   avatarRing: {
     width: 42,

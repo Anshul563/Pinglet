@@ -1,0 +1,102 @@
+import { useEffect, useRef } from "react";
+import { AppState, Platform } from "react-native";
+import * as Notifications from "expo-notifications";
+import { useAuth } from "@/context/AuthContext";
+import { useNotificationStore } from "@/stores/notificationStore";
+import {
+  ensureNotificationChannel,
+  openNotificationTarget,
+  registerForPushNotificationsAsync,
+  subscribeToPushTokenChanges,
+} from "@/lib/push";
+
+const POLL_INTERVAL_MS = 60_000;
+
+/**
+ * Headless glue for the notification system: registers the device once the
+ * user is signed in, keeps the unseen badge fresh, and routes notification
+ * taps (including a cold start) into the right chat.
+ */
+export function NotificationBridge() {
+  const { isAuthenticated, isLoading } = useAuth();
+  const refreshUnseen = useNotificationStore((s) => s.refreshUnseen);
+  const reset = useNotificationStore((s) => s.reset);
+  const unseenCount = useNotificationStore((s) => s.unseenCount);
+  const handledColdStart = useRef(false);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+
+    void (async () => {
+      await ensureNotificationChannel();
+      if (!cancelled) {
+        await registerForPushNotificationsAsync();
+      }
+    })();
+
+    const subscription = subscribeToPushTokenChanges();
+    return () => {
+      cancelled = true;
+      subscription?.remove();
+    };
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      reset();
+      return;
+    }
+
+    void refreshUnseen();
+
+    const appState = AppState.addEventListener("change", (state) => {
+      if (state === "active") void refreshUnseen();
+    });
+    const interval = setInterval(() => {
+      void refreshUnseen();
+    }, POLL_INTERVAL_MS);
+
+    return () => {
+      appState.remove();
+      clearInterval(interval);
+    };
+  }, [isAuthenticated, refreshUnseen, reset]);
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    void Notifications.setBadgeCountAsync(unseenCount).catch(() => {});
+  }, [unseenCount]);
+
+  useEffect(() => {
+    if (!isAuthenticated || isLoading || Platform.OS === "web") return;
+
+    const handleResponse = (response: Notifications.NotificationResponse) => {
+      openNotificationTarget(response.notification.request.content.data);
+      void refreshUnseen();
+      Notifications.clearLastNotificationResponse();
+    };
+
+    if (!handledColdStart.current) {
+      handledColdStart.current = true;
+      const last = Notifications.getLastNotificationResponse();
+      if (last?.notification) {
+        handleResponse(last);
+      }
+    }
+
+    const subscription =
+      Notifications.addNotificationResponseReceivedListener(handleResponse);
+    return () => subscription.remove();
+  }, [isAuthenticated, isLoading, refreshUnseen]);
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const subscription = Notifications.addNotificationReceivedListener(() => {
+      void refreshUnseen();
+    });
+    return () => subscription.remove();
+  }, [refreshUnseen]);
+
+  return null;
+}

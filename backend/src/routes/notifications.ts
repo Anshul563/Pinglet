@@ -479,6 +479,14 @@ async function deliverChannel(
       throw new Error("FCM_SERVICE_ACCOUNT_KEY and FCM_PROJECT_ID must be configured");
     }
 
+    // Respect the user's push preference. A missing row means defaults (on).
+    const [preference] = await db
+      .select({ push: notificationPreferencesTable.push })
+      .from(notificationPreferencesTable)
+      .where(eq(notificationPreferencesTable.user_id, userId))
+      .limit(1);
+    if (preference && preference.push === 0) return;
+
     const deviceTokens = await db
       .select({ token: deviceTokensTable.token })
       .from(deviceTokensTable)
@@ -490,7 +498,8 @@ async function deliverChannel(
         title: notificationsTable.title,
         body: notificationsTable.body,
         data: notificationsTable.data,
-        type: notificationsTable.type
+        type: notificationsTable.type,
+        target_conversation_id: notificationsTable.target_conversation_id
       })
       .from(notificationsTable)
       .where(eq(notificationsTable.id, notificationId))
@@ -507,6 +516,9 @@ async function deliverChannel(
       notification.body ?? "",
       {
         ...JSON.parse(notification.data ?? "{}"),
+        ...(notification.target_conversation_id
+          ? { conversationId: notification.target_conversation_id }
+          : {}),
         type: notification.type,
         notificationId
       }
@@ -534,6 +546,8 @@ async function sendFcmPush(
 ): Promise<void> {
   const accessToken = await getFcmAccessToken(serviceAccountKey);
   const url = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
+  // FCM rejects empty strings in some fields, so only include a body when set.
+  const visible = body ? { title, body } : { title };
 
   for (const token of tokens) {
     const response = await fetch(url, {
@@ -545,6 +559,10 @@ async function sendFcmPush(
       body: JSON.stringify({
         message: {
           token,
+          // Include a visible notification so the OS displays the message even
+          // when the app is backgrounded or terminated. `data` still carries
+          // the routing payload for taps.
+          notification: visible,
           data: {
             title,
             body,
@@ -555,7 +573,23 @@ async function sendFcmPush(
               ])
             )
           },
-          android: { priority: "HIGH" }
+          android: {
+            priority: "HIGH",
+            notification: {
+              channelId: "default",
+              color: "#208AEF",
+              sound: "default"
+            }
+          },
+          apns: {
+            payload: {
+              aps: {
+                alert: visible,
+                sound: "default",
+                "content-available": 1
+              }
+            }
+          }
         }
       })
     });

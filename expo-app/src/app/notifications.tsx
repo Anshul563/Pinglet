@@ -17,6 +17,7 @@ import {
   markAllNotificationsRead,
   type NotificationItem,
 } from "@/lib/notifications";
+import { useNotificationStore } from "@/stores/notificationStore";
 
 const ICONS: Record<string, any> = {
   mention: AtSignIcon,
@@ -42,6 +43,9 @@ function relativeTime(ts: number): string {
 
 export default function NotificationsScreen() {
   const { theme } = useTheme();
+  const refreshUnseen = useNotificationStore((s) => s.refreshUnseen);
+  const decrement = useNotificationStore((s) => s.decrement);
+  const setUnseenCount = useNotificationStore((s) => s.setUnseenCount);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -55,13 +59,14 @@ export default function NotificationsScreen() {
     try {
       const result = await getNotifications(50);
       setItems(result.items);
+      void refreshUnseen();
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [refreshUnseen]);
 
   useEffect(() => {
     load();
@@ -69,10 +74,13 @@ export default function NotificationsScreen() {
 
   const handlePress = async (item: NotificationItem) => {
     if (!item.readAt) {
-      await markNotificationRead(item.id);
-      setItems((prev) =>
-        prev.map((n) => (n.id === item.id ? { ...n, readAt: Date.now() } : n))
-      );
+      const ok = await markNotificationRead(item.id);
+      if (ok) {
+        decrement(1);
+        setItems((prev) =>
+          prev.map((n) => (n.id === item.id ? { ...n, readAt: Date.now() } : n))
+        );
+      }
     }
     if (item.targetConversationId) {
       router.push(`/chat/${item.targetConversationId}` as any);
@@ -82,8 +90,13 @@ export default function NotificationsScreen() {
   const handleMarkAll = async () => {
     setMarkingAll(true);
     try {
-      await markAllNotificationsRead();
-      setItems((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? Date.now() })));
+      const changed = await markAllNotificationsRead();
+      if (changed > 0) {
+        setUnseenCount(0);
+        setItems((prev) =>
+          prev.map((n) => ({ ...n, readAt: n.readAt ?? Date.now() }))
+        );
+      }
     } finally {
       setMarkingAll(false);
     }

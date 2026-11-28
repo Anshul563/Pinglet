@@ -1,5 +1,5 @@
 import { View, StyleSheet, Text, TouchableOpacity, ScrollView, Switch, Alert } from "react-native";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { router } from "expo-router";
 import { useTheme } from "@/context/ThemeContext";
 import { BackButton } from "@/components/BackButton";
@@ -8,6 +8,14 @@ import AccountSetting01Icon from "@hugeicons/core-free-icons/AccountSetting01Ico
 import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";
 import Notification01Icon from "@hugeicons/core-free-icons/Notification01Icon";
 import ColorsIcon from "@hugeicons/core-free-icons/ColorsIcon";
+import {
+  getNotificationPreferences,
+  updateNotificationPreferences,
+} from "@/lib/notifications";
+import {
+  registerForPushNotificationsAsync,
+  requestNotificationPermission,
+} from "@/lib/push";
 
 function Row({
   icon,
@@ -48,7 +56,50 @@ function Row({
 export default function SettingsScreen() {
   const { theme, toggleTheme } = useTheme();
   const [notifications, setNotifications] = useState(true);
+  const [savingPush, setSavingPush] = useState(false);
   const isDark = theme.name === "dark";
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const prefs = await getNotificationPreferences();
+      if (!cancelled && prefs) setNotifications(prefs.push);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleTogglePush = async (next: boolean) => {
+    if (savingPush) return;
+    const previous = notifications;
+    setNotifications(next);
+    setSavingPush(true);
+    try {
+      if (next) {
+        const granted = await requestNotificationPermission();
+        if (!granted) {
+          setNotifications(previous);
+          Alert.alert(
+            "Notifications are off",
+            "Allow notifications for Pinglet in your device settings to receive push alerts."
+          );
+          return;
+        }
+        await registerForPushNotificationsAsync({ requestPermission: true });
+      }
+      const saved = await updateNotificationPreferences({ push: next });
+      if (!saved) throw new Error("Could not save your notification preference");
+    } catch (e) {
+      setNotifications(previous);
+      Alert.alert(
+        "Notifications",
+        (e as Error).message || "Could not update notification settings"
+      );
+    } finally {
+      setSavingPush(false);
+    }
+  };
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -90,7 +141,8 @@ export default function SettingsScreen() {
             trailing={
               <Switch
                 value={notifications}
-                onValueChange={setNotifications}
+                onValueChange={handleTogglePush}
+                disabled={savingPush}
                 trackColor={{ false: theme.border, true: theme.accent }}
                 thumbColor={theme.white}
               />

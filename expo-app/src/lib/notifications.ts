@@ -65,3 +65,90 @@ export async function markAllNotificationsRead(): Promise<number> {
   );
   return result.data?.changed ?? 0;
 }
+
+export interface NotificationPreferences {
+  in_app: boolean;
+  push: boolean;
+  email: boolean;
+  sms: boolean;
+  mention: boolean;
+  message: boolean;
+  reaction: boolean;
+  follow: boolean;
+  system: boolean;
+  reminder: boolean;
+}
+
+const PREFERENCE_KEYS = [
+  "in_app",
+  "push",
+  "email",
+  "sms",
+  "mention",
+  "message",
+  "reaction",
+  "follow",
+  "system",
+  "reminder",
+] as const;
+
+// The API returns the raw preference row with 0/1 integers, so normalise it
+// into a typed boolean map and fall back to the server-side defaults.
+function normalizePreferences(raw: unknown): NotificationPreferences | null {
+  if (!raw || typeof raw !== "object") return null;
+  const row = raw as Record<string, unknown>;
+  const defaults: NotificationPreferences = {
+    in_app: true,
+    push: true,
+    email: false,
+    sms: false,
+    mention: true,
+    message: true,
+    reaction: true,
+    follow: true,
+    system: true,
+    reminder: true,
+  };
+  const result = { ...defaults };
+  for (const key of PREFERENCE_KEYS) {
+    const value = row[key];
+    if (typeof value === "boolean") result[key] = value;
+    else if (typeof value === "number") result[key] = value === 1;
+  }
+  return result;
+}
+
+export async function getNotificationPreferences(): Promise<NotificationPreferences | null> {
+  const result = await apiRequest<unknown>(
+    "GET",
+    "/api/notifications/preferences",
+    undefined,
+    { authenticated: true }
+  );
+  return result.success ? normalizePreferences(result.data) : null;
+}
+
+export async function updateNotificationPreferences(
+  patch: Partial<NotificationPreferences>
+): Promise<NotificationPreferences | null> {
+  const result = await apiRequest<unknown>(
+    "PUT",
+    "/api/notifications/preferences",
+    patch,
+    { authenticated: true }
+  );
+  return result.success ? normalizePreferences(result.data) : null;
+}
+
+export async function registerNotificationDevice(
+  token: string,
+  platform: "android" | "ios" | "web"
+): Promise<boolean> {
+  const result = await apiRequest(
+    "POST",
+    "/api/notifications/devices",
+    { token, platform },
+    { authenticated: true }
+  );
+  return !!result.success;
+}

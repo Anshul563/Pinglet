@@ -1,6 +1,7 @@
 import { Stack, useRouter, useSegments } from "expo-router";
 import { ThemeProvider, useTheme } from "@/context/ThemeContext";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
+import { NotificationBridge } from "@/components/NotificationBridge";
 import { setStyle } from "expo-navigation-bar";
 import { useFonts } from "expo-font";
 import { useEffect } from "react";
@@ -82,6 +83,7 @@ export default function RootLayout() {
   return (
     <ThemeProvider>
       <AuthProvider>
+        <NotificationBridge />
         <TabsStack />
       </AuthProvider>
     </ThemeProvider>
