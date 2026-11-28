@@ -4,6 +4,7 @@ import {
   Alert,
   Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -44,10 +45,22 @@ export default function ChatThemeScreen() {
   const { themes, selected, loading, error, hydrate, select } = useChatThemeStore();
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+
+  const handleRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    Haptics.selectionAsync();
+    try {
+      await hydrate(true);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const cardWidth = (width - H_PADDING * 2 - GAP) / 2;
 
@@ -100,6 +113,15 @@ export default function ChatThemeScreen() {
           { paddingBottom: insets.bottom + 32 },
         ]}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={theme.accent}
+            colors={[theme.accent]}
+            progressBackgroundColor={theme.surface}
+          />
+        }
       >
         {loading && themes.length === 0 ? (
           <View style={styles.centered}>
