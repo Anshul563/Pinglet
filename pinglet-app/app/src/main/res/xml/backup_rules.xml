@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<full-backup-content>
-    <!-- Exclude encrypted token DataStore from Auto Backup and device transfer.
-         Tokens are encrypted with a device-specific AndroidKeyStore key that
-         cannot be restored on another device, so backing up the ciphertext
-         only creates undecryptable data that would force a logout. -->
-    <exclude domain="file" path="encrypted_tokens" />
-    <exclude domain="sharedpref" path="encrypted_tokens" />
-</full-backup-content>
