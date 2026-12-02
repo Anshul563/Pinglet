@@ -19,7 +19,8 @@
       },
       "predictiveBackGestureEnabled": false,
       "softwareKeyboardLayoutMode": "resize",
-      "package": "com.anshulll_84.expoapp"
+      "package": "com.anshulll_84.expoapp",
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "output": "server",
@@ -46,7 +47,15 @@
         "expo-font",
         {
           "fonts": [
-            "./assets/fonts/Outfit/static/*.ttf",
+            "./assets/fonts/Outfit/static/Outfit-Regular.ttf",
+            "./assets/fonts/Outfit/static/Outfit-Medium.ttf",
+            "./assets/fonts/Outfit/static/Outfit-SemiBold.ttf",
+            "./assets/fonts/Outfit/static/Outfit-Bold.ttf",
+            "./assets/fonts/Outfit/static/Outfit-ExtraBold.ttf",
+            "./assets/fonts/Outfit/static/Outfit-Black.ttf",
+            "./assets/fonts/Outfit/static/Outfit-Light.ttf",
+            "./assets/fonts/Outfit/static/Outfit-ExtraLight.ttf",
+            "./assets/fonts/Outfit/static/Outfit-Thin.ttf",
             "./assets/fonts/Outfit/Outfit-VariableFont_wght.ttf"
           ]
         }
@@ -56,6 +65,7 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/notification-icon.png",
           "color": "#208AEF",
           "defaultChannel": "default"
         }
