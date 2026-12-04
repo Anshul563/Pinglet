@@ -13,6 +13,7 @@ import {
   updateNotificationPreferences,
 } from "@/lib/notifications";
 import {
+  isRemotePushAvailable,
   registerForPushNotificationsAsync,
   requestNotificationPermission,
 } from "@/lib/push";
@@ -77,6 +78,14 @@ export default function SettingsScreen() {
     setSavingPush(true);
     try {
       if (next) {
+        if (!isRemotePushAvailable) {
+          setNotifications(previous);
+          Alert.alert(
+            "Development build required",
+            "Push notifications are not available in Expo Go. Install a development build of Pinglet to receive them."
+          );
+          return;
+        }
         const granted = await requestNotificationPermission();
         if (!granted) {
           setNotifications(previous);

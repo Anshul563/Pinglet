@@ -443,13 +443,40 @@ async function deliverChannel(
   const [notification] = await db
     .select({
       title: notificationsTable.title,
-      body: notificationsTable.body
+      body: notificationsTable.body,
+      data: notificationsTable.data,
+      type: notificationsTable.type,
+      target_conversation_id: notificationsTable.target_conversation_id
     })
     .from(notificationsTable)
     .where(eq(notificationsTable.id, notificationId))
     .limit(1);
 
+  if (!notification) {
+    throw new Error(`Notification ${notificationId} not found`);
+  }
+
+  // A missing preferences row means the server defaults (all enabled).
+  const [preference] = await db
+    .select()
+    .from(notificationPreferencesTable)
+    .where(eq(notificationPreferencesTable.user_id, userId))
+    .limit(1);
+
+  // Honour the per-category switches (message, mention, reaction, ...).
+  const categoryPreferences: Record<string, number | undefined> = {
+    mention: preference?.mention,
+    message: preference?.message,
+    reaction: preference?.reaction,
+    follow: preference?.follow,
+    system: preference?.system,
+    reminder: preference?.reminder
+  };
+  if (categoryPreferences[notification.type] === 0) return;
+
   if (channel === "email") {
+    if (preference?.email === 0) return;
+
     const [user] = await db
       .select({ email: usersTable.email })
       .from(usersTable)
@@ -479,34 +506,13 @@ async function deliverChannel(
       throw new Error("FCM_SERVICE_ACCOUNT_KEY and FCM_PROJECT_ID must be configured");
     }
 
-    // Respect the user's push preference. A missing row means defaults (on).
-    const [preference] = await db
-      .select({ push: notificationPreferencesTable.push })
-      .from(notificationPreferencesTable)
-      .where(eq(notificationPreferencesTable.user_id, userId))
-      .limit(1);
-    if (preference && preference.push === 0) return;
+    if (preference?.push === 0) return;
 
     const deviceTokens = await db
       .select({ token: deviceTokensTable.token })
       .from(deviceTokensTable)
       .where(eq(deviceTokensTable.user_id, userId));
     if (!deviceTokens.length) return;
-
-    const [notification] = await db
-      .select({
-        title: notificationsTable.title,
-        body: notificationsTable.body,
-        data: notificationsTable.data,
-        type: notificationsTable.type,
-        target_conversation_id: notificationsTable.target_conversation_id
-      })
-      .from(notificationsTable)
-      .where(eq(notificationsTable.id, notificationId))
-      .limit(1);
-    if (!notification) {
-      throw new Error(`Notification ${notificationId} not found`);
-    }
 
     await sendFcmPush(
       serviceAccountKey,

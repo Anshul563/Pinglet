@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import {
@@ -12,6 +13,11 @@ export const DEFAULT_CHANNEL_ID = "default";
 
 const ACCENT = "#208AEF";
 const isNative = Platform.OS === "android" || Platform.OS === "ios";
+// Remote push was removed from Expo Go on Android in SDK 53. Its token APIs
+// throw instead of rejecting, so push registration must be skipped entirely.
+const isExpoGo =
+  Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+export const isRemotePushAvailable = isNative && !isExpoGo;
 
 // Foreground presentation. Registered at module scope so it is in place before
 // the first notification can arrive.
@@ -89,7 +95,7 @@ async function saveDeviceToken(token: string): Promise<boolean> {
 export async function registerForPushNotificationsAsync(
   { requestPermission = false }: { requestPermission?: boolean } = {}
 ): Promise<boolean> {
-  if (Platform.OS !== "android") return false;
+  if (!isRemotePushAvailable || Platform.OS !== "android") return false;
   if (!Device.isDevice) return false;
 
   await ensureNotificationChannel();
@@ -112,12 +118,18 @@ export async function registerForPushNotificationsAsync(
 
 /** Re-register automatically if FCM rolls the device token. */
 export function subscribeToPushTokenChanges(): Notifications.EventSubscription | null {
-  if (Platform.OS !== "android") return null;
-  return Notifications.addPushTokenListener((token) => {
-    if (typeof token.data === "string" && token.data) {
-      void saveDeviceToken(token.data);
-    }
-  });
+  if (!isRemotePushAvailable || Platform.OS !== "android") return null;
+  try {
+    return Notifications.addPushTokenListener((token) => {
+      if (typeof token.data === "string" && token.data) {
+        void saveDeviceToken(token.data);
+      }
+    });
+  } catch (error) {
+    // Guard against builds without native push support (e.g. Expo Go).
+    console.warn("Push token listener unavailable", error);
+    return null;
+  }
 }
 
 /** Route a tapped notification to the conversation (or the inbox). */
