@@ -1,4 +1,4 @@
-import { View, StyleSheet, Text, TouchableOpacity, ScrollView, Switch, Alert } from "react-native";
+import { View, StyleSheet, Text, TouchableOpacity, ScrollView, Switch, Alert, Platform } from "react-native";
 import React, { useEffect, useState } from "react";
 import { router } from "expo-router";
 import { useTheme } from "@/context/ThemeContext";
@@ -13,6 +13,7 @@ import {
   updateNotificationPreferences,
 } from "@/lib/notifications";
 import {
+  getNotificationPermission,
   isRemotePushAvailable,
   registerForPushNotificationsAsync,
   requestNotificationPermission,
@@ -63,8 +64,14 @@ export default function SettingsScreen() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const prefs = await getNotificationPreferences();
-      if (!cancelled && prefs) setNotifications(prefs.push);
+      // The switch should reflect both the saved preference and the OS
+      // permission, otherwise it can look enabled while alerts are blocked.
+      const [prefs, granted] = await Promise.all([
+        getNotificationPreferences(),
+        getNotificationPermission(),
+      ]);
+      if (cancelled) return;
+      setNotifications((prefs?.push ?? true) && granted);
     })();
     return () => {
       cancelled = true;
@@ -78,6 +85,14 @@ export default function SettingsScreen() {
     setSavingPush(true);
     try {
       if (next) {
+        if (Platform.OS === "ios") {
+          setNotifications(previous);
+          Alert.alert(
+            "iOS push not set up",
+            "Push notifications currently work on Android. iOS needs an APNs or Expo push service configured on the backend."
+          );
+          return;
+        }
         if (!isRemotePushAvailable) {
           setNotifications(previous);
           Alert.alert(

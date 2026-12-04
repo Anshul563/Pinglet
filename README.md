@@ -38,6 +38,22 @@ cd admin-web && pnpm install && pnpm dev
 cd backend && pnpm install && pnpm dev
 ```
 
+## Push notifications (FCM)
+
+Android push is delivered through Firebase Cloud Messaging.
+
+- `expo-app/google-services.json` registers the `com.anshulll_84.expoapp`
+  Android app with the `pinglet-514a8` Firebase project. It is referenced from
+  `expo-app/app.json` via `android.googleServicesFile`.
+- Remote push needs a development build; it is not available in Expo Go. Build
+  and install it with `cd expo-app && npx expo run:android` (run
+  `npx expo prebuild -p android` first if `android/` is missing).
+- The backend sends pushes with the `FCM_SERVICE_ACCOUNT_KEY` and
+  `FCM_PROJECT_ID` Worker secrets. Both are already configured in production.
+- In the app, notification permission is requested from **Settings → Push
+  notifications**. Once granted, the FCM token is registered with the backend
+  automatically on every launch and whenever FCM rotates it.
+
 ## Backend database
 
 The backend uses a D1 database binding and Drizzle ORM. Generate and apply local

@@ -51,7 +51,12 @@ export function NotificationBridge() {
     void refreshUnseen();
 
     const appState = AppState.addEventListener("change", (state) => {
-      if (state === "active") void refreshUnseen();
+      if (state === "active") {
+        void refreshUnseen();
+        // Retry device registration in case it failed earlier (offline launch,
+        // permission granted from system settings, or a rotated token).
+        void registerForPushNotificationsAsync();
+      }
     });
     const interval = setInterval(() => {
       void refreshUnseen();

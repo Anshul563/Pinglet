@@ -17,7 +17,9 @@ const isNative = Platform.OS === "android" || Platform.OS === "ios";
 // throw instead of rejecting, so push registration must be skipped entirely.
 const isExpoGo =
   Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
-export const isRemotePushAvailable = isNative && !isExpoGo;
+// The backend delivers pushes through FCM, so only Android device tokens are
+// supported. iOS would need APNs or the Expo push service on the server.
+export const isRemotePushAvailable = Platform.OS === "android" && !isExpoGo;
 
 // Foreground presentation. Registered at module scope so it is in place before
 // the first notification can arrive.
