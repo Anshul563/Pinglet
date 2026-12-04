@@ -1,0 +1,164 @@
+import { Platform } from "react-native";
+import * as SQLite from "expo-sqlite";
+import type { ChatMessage } from "@/lib/chat";
+
+/**
+ * On-device cache for chat history.
+ *
+ * The chat screen renders these rows immediately on open (before the network
+ * request finishes) and every incoming/sent message is appended here. Only the
+ * last 24 hours are retained, both to keep the cache small and to avoid keeping
+ * stale conversations on the device indefinitely.
+ */
+const DATABASE_NAME = "pinglet-chat-cache.db";
+export const MESSAGE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+type CachedMessageRow = {
+  id: string;
+  sender_id: string;
+  client_message_id: string;
+  text: string;
+  created_at: number;
+};
+
+let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
+
+// expo-sqlite needs extra web setup (wasm/worker); the app is used on native,
+// so skip the cache on web rather than failing chat rendering there.
+function isSupported(): boolean {
+  return Platform.OS !== "web";
+}
+
+async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
+  if (!databasePromise) {
+    databasePromise = SQLite.openDatabaseAsync(DATABASE_NAME)
+      .then(async (db) => {
+        await db.execAsync(`
+          PRAGMA journal_mode = WAL;
+          CREATE TABLE IF NOT EXISTS cached_messages (
+            conversation_id TEXT NOT NULL,
+            id TEXT NOT NULL,
+            sender_id TEXT NOT NULL,
+            client_message_id TEXT NOT NULL,
+            text TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (conversation_id, id)
+          );
+          CREATE INDEX IF NOT EXISTS idx_cached_messages_conversation
+            ON cached_messages (conversation_id, created_at);
+          CREATE INDEX IF NOT EXISTS idx_cached_messages_created
+            ON cached_messages (created_at);
+        `);
+        return db;
+      })
+      .catch((error) => {
+        databasePromise = null;
+        throw error;
+      });
+  }
+  return databasePromise;
+}
+
+/**
+ * Return the cached messages for a conversation from the last 24 hours,
+ * oldest first. Expired rows are pruned as a side effect.
+ */
+export async function loadCachedMessages(
+  conversationId: string,
+  now = Date.now()
+): Promise<ChatMessage[]> {
+  if (!isSupported()) return [];
+  try {
+    const db = await getDatabase();
+    const cutoff = now - MESSAGE_CACHE_TTL_MS;
+    await db.runAsync(
+      "DELETE FROM cached_messages WHERE created_at < ?",
+      cutoff
+    );
+    const rows = await db.getAllAsync<CachedMessageRow>(
+      `SELECT id, sender_id, client_message_id, text, created_at
+       FROM cached_messages
+       WHERE conversation_id = ? AND created_at >= ?
+       ORDER BY created_at ASC, id ASC`,
+      conversationId,
+      cutoff
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      senderId: row.sender_id,
+      clientMessageId: row.client_message_id,
+      text: row.text,
+      createdAt: row.created_at,
+    }));
+  } catch (error) {
+    console.warn("Could not read cached chat history", error);
+    return [];
+  }
+}
+
+/**
+ * Insert or update messages in the cache and drop anything older than 24h.
+ * Upserts make it safe to re-save a page that was already cached.
+ */
+export async function cacheMessages(
+  conversationId: string,
+  messages: ChatMessage[],
+  now = Date.now()
+): Promise<void> {
+  if (!isSupported() || messages.length === 0) return;
+  try {
+    const db = await getDatabase();
+    await db.withExclusiveTransactionAsync(async (txn) => {
+      const statement = await txn.prepareAsync(
+        `INSERT INTO cached_messages
+           (conversation_id, id, sender_id, client_message_id, text, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(conversation_id, id) DO UPDATE SET
+           sender_id = excluded.sender_id,
+           client_message_id = excluded.client_message_id,
+           text = excluded.text,
+           created_at = excluded.created_at`
+      );
+      try {
+        for (const message of messages) {
+          await statement.executeAsync([
+            conversationId,
+            message.id,
+            message.senderId,
+            message.clientMessageId,
+            message.text,
+            message.createdAt,
+          ]);
+        }
+      } finally {
+        await statement.finalizeAsync();
+      }
+      await txn.runAsync(
+        "DELETE FROM cached_messages WHERE created_at < ?",
+        now - MESSAGE_CACHE_TTL_MS
+      );
+    });
+  } catch (error) {
+    console.warn("Could not cache chat history", error);
+  }
+}
+
+/** Remove the cache for one conversation, or every conversation on logout. */
+export async function clearCachedMessages(
+  conversationId?: string
+): Promise<void> {
+  if (!isSupported()) return;
+  try {
+    const db = await getDatabase();
+    if (conversationId) {
+      await db.runAsync(
+        "DELETE FROM cached_messages WHERE conversation_id = ?",
+        conversationId
+      );
+    } else {
+      await db.runAsync("DELETE FROM cached_messages");
+    }
+  } catch (error) {
+    console.warn("Could not clear cached chat history", error);
+  }
+}

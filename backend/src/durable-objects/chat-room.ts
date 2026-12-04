@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { and, eq, ne } from "drizzle-orm";
 import { createDb } from "../db";
 import { chatParticipantsTable } from "../db/schema";
+import { invalidateHistoryCache } from "../lib/chat-history-cache";
 import { NotificationService } from "../services/notifications";
 import type { AppEnv } from "../types";
 
@@ -221,6 +222,11 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       stored.client_message_id,
       stored.body,
       stored.created_at
+    );
+
+    // Drop the Worker-side history cache so the next open sees this message.
+    this.ctx.waitUntil(
+      invalidateHistoryCache(this.env, this.ctx.id.name as string)
     );
 
     const message = toPublicMessage(stored);

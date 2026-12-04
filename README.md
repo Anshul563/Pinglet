@@ -54,6 +54,24 @@ Android push is delivered through Firebase Cloud Messaging.
   notifications**. Once granted, the FCM token is registered with the backend
   automatically on every launch and whenever FCM rotates it.
 
+## Chat history caching
+
+Chat history is cached at two layers so conversations open instantly:
+
+- **On device:** the last 24 hours of each conversation are stored in SQLite
+  (`expo-app/src/lib/messageCache.ts`). The chat screen renders cached messages
+  immediately, then reconciles with the server in the background. Expired rows
+  are pruned on every read/write, and the cache is cleared on logout.
+- **On the backend:** the first page (`limit=100`, no cursor) of each
+  conversation is cached in Upstash Redis for 60 seconds
+  (`backend/src/lib/chat-history-cache.ts`). New messages delete the key, so a
+  fresh open always sees the latest state. This avoids the Worker → Durable
+  Object round trip for repeat opens.
+
+Redis is optional: if `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`
+are missing, reads fall back to the Durable Object and the cache becomes a
+no-op.
+
 ## Backend database
 
 The backend uses a D1 database binding and Drizzle ORM. Generate and apply local

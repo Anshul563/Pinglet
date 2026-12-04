@@ -11,6 +11,11 @@ import {
   usernamesTable
 } from "../db/schema";
 import { requireAuth } from "../middleware/auth";
+import {
+  cacheHistory,
+  getCachedHistory,
+  isCacheableHistoryRequest,
+} from "../lib/chat-history-cache";
 import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
 import { CreateDirectChatSchema } from "../validators/chat";
@@ -225,12 +230,23 @@ chatRoutes.get("/:conversationId/messages", async (c) => {
     return ApiResponse.unprocessable(c, "Invalid message cursor");
   }
 
+  const cacheable = isCacheableHistoryRequest(requestedLimit, cursor);
+  if (cacheable) {
+    const cached = await getCachedHistory(c.env, conversationId);
+    if (cached) {
+      return ApiResponse.ok(c, "Messages retrieved", cached);
+    }
+  }
+
   const room = c.env.CHAT_ROOMS.getByName(conversationId);
   try {
     const page = await room.getMessages({
       limit: requestedLimit,
       ...(cursor && { cursor })
     });
+    if (cacheable) {
+      c.executionCtx.waitUntil(cacheHistory(c.env, conversationId, page));
+    }
     return ApiResponse.ok(
       c,
       "Messages retrieved",

@@ -38,6 +38,20 @@ export async function openDirectChat(username: string): Promise<ChatConversation
   return result.data;
 }
 
+/**
+ * Merge message lists by id and return them oldest-first. Later lists win, so
+ * pass cached messages first and fresh server data last.
+ */
+export function mergeMessages(...groups: ChatMessage[][]): ChatMessage[] {
+  const byId = new Map<string, ChatMessage>();
+  for (const group of groups) {
+    for (const message of group) byId.set(message.id, message);
+  }
+  return [...byId.values()].sort(
+    (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)
+  );
+}
+
 export async function getMessages(conversationId: string, limit = 100): Promise<{ messages: ChatMessage[]; nextCursor: string | null }> {
   const result = await apiRequest<{ messages: ChatMessage[]; nextCursor: string | null }>(
     "GET",

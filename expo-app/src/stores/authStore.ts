@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { apiRequest, setTokens, clearTokens, getAccessToken } from "@/lib/api";
 import { toAbsoluteAvatarUrl } from "@/lib/avatars";
 import { onAuthCleared } from "@/lib/storage";
+import { clearCachedMessages } from "@/lib/messageCache";
 import type { PrivacyChoice, ProfileStatus } from "@/types/profile";
 
 export interface AuthUser {
@@ -135,6 +136,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
+    // Drop cached conversations so the next account cannot read them.
+    await clearCachedMessages();
     await clearTokens();
     set({ user: null, isAuthenticated: false });
   },

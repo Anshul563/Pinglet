@@ -23,7 +23,17 @@ import ColorsIcon from "@hugeicons/core-free-icons/ColorsIcon";
 import Notification03Icon from "@hugeicons/core-free-icons/Notification03Icon";
 import NotificationOff01Icon from "@hugeicons/core-free-icons/NotificationOff01Icon";
 import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
-import { getMessages, type ChatMessage, createWebSocket } from "@/lib/chat";
+import {
+  getMessages,
+  mergeMessages,
+  type ChatMessage,
+  createWebSocket,
+} from "@/lib/chat";
+import {
+  cacheMessages,
+  clearCachedMessages,
+  loadCachedMessages,
+} from "@/lib/messageCache";
 import { getAccessToken } from "@/lib/api";
 import { useChatThemeStore } from "@/stores/chatThemeStore";
 import {
@@ -79,13 +89,28 @@ export default function ChatScreen() {
 
   const loadMessages = useCallback(async () => {
     if (!conversationId) return;
-    setLoading(true);
     setError(null);
+
+    // Show the last 24h from the device immediately, then reconcile with the
+    // server. This keeps chat opens instant even on a slow connection.
+    let hasCachedMessages = false;
+    const cached = await loadCachedMessages(conversationId);
+    if (cached.length > 0) {
+      hasCachedMessages = true;
+      setMessages(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
       const page = await getMessages(conversationId);
-      setMessages(page.messages);
+      setMessages((previous) => mergeMessages(previous, page.messages));
+      void cacheMessages(conversationId, page.messages);
     } catch (e) {
-      setError((e as Error).message);
+      // Keep showing cached history when the refresh fails; only surface the
+      // error when there is nothing to display.
+      if (!hasCachedMessages) setError((e as Error).message);
     } finally {
       setLoading(false);
     }
@@ -128,6 +153,7 @@ export default function ChatScreen() {
               if (prev.some((x) => x.id === m.id)) return prev;
               return [...prev, m];
             });
+            void cacheMessages(conversationId, [m]);
           }
         } catch {
           // ignore malformed events
@@ -199,7 +225,10 @@ export default function ChatScreen() {
       {
         text: "Clear",
         style: "destructive",
-        onPress: () => setMessages([]),
+        onPress: () => {
+          setMessages([]);
+          if (conversationId) void clearCachedMessages(conversationId);
+        },
       },
     ]);
   };
