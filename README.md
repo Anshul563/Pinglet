@@ -60,8 +60,10 @@ Chat history is cached at two layers so conversations open instantly:
 
 - **On device:** the last 24 hours of each conversation are stored in SQLite
   (`expo-app/src/lib/messageCache.ts`). The chat screen renders cached messages
-  immediately, then reconciles with the server in the background. Expired rows
-  are pruned on every read/write, and the cache is cleared on logout.
+  immediately, then reconciles with the server in the background and walks
+  older pages (bounded to four extra pages) until the 24h window is covered.
+  Expired rows are pruned on every read/write, and the cache is cleared on
+  logout.
 - **On the backend:** the first page (`limit=100`, no cursor) of each
   conversation is cached in Upstash Redis for 60 seconds
   (`backend/src/lib/chat-history-cache.ts`). New messages delete the key, so a
