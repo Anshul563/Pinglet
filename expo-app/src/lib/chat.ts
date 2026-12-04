@@ -52,10 +52,15 @@ export function mergeMessages(...groups: ChatMessage[][]): ChatMessage[] {
   );
 }
 
-export async function getMessages(conversationId: string, limit = 100): Promise<{ messages: ChatMessage[]; nextCursor: string | null }> {
+export async function getMessages(
+  conversationId: string,
+  limit = 100,
+  before?: string
+): Promise<{ messages: ChatMessage[]; nextCursor: string | null }> {
+  const cursor = before ? `&before=${encodeURIComponent(before)}` : "";
   const result = await apiRequest<{ messages: ChatMessage[]; nextCursor: string | null }>(
     "GET",
-    `/api/chats/${encodeURIComponent(conversationId)}/messages?limit=${limit}`,
+    `/api/chats/${encodeURIComponent(conversationId)}/messages?limit=${limit}${cursor}`,
     undefined,
     { authenticated: true }
   );

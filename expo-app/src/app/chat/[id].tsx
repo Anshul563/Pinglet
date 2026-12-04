@@ -30,6 +30,7 @@ import {
   createWebSocket,
 } from "@/lib/chat";
 import {
+  MESSAGE_CACHE_TTL_MS,
   cacheMessages,
   clearCachedMessages,
   loadCachedMessages,
@@ -107,6 +108,30 @@ export default function ChatScreen() {
       const page = await getMessages(conversationId);
       setMessages((previous) => mergeMessages(previous, page.messages));
       void cacheMessages(conversationId, page.messages);
+
+      // The first page may only cover a few hours in busy chats. Walk older
+      // pages in the background until the 24h window is covered (bounded so a
+      // long-running chat cannot trigger unbounded requests).
+      void (async () => {
+        const cutoff = Date.now() - MESSAGE_CACHE_TTL_MS;
+        let cursor = page.nextCursor;
+        let oldest = page.messages[0]?.createdAt;
+        let fetchedPages = 0;
+        while (
+          cursor &&
+          oldest !== undefined &&
+          oldest > cutoff &&
+          fetchedPages < 4
+        ) {
+          const older = await getMessages(conversationId, 100, cursor);
+          if (older.messages.length === 0) break;
+          setMessages((previous) => mergeMessages(previous, older.messages));
+          void cacheMessages(conversationId, older.messages);
+          oldest = older.messages[0]?.createdAt;
+          cursor = older.nextCursor;
+          fetchedPages += 1;
+        }
+      })();
     } catch (e) {
       // Keep showing cached history when the refresh fails; only surface the
       // error when there is nothing to display.
