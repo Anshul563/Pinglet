@@ -61,10 +61,16 @@ export default function ChatScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  const [sending, setSending] = useState(false);
+  const [connectionState, setConnectionState] = useState<
+    "connecting" | "open" | "reconnecting"
+  >("connecting");
   const [appBarHeight, setAppBarHeight] = useState(0);
   const [composerHeight, setComposerHeight] = useState(0);
   const socketRef = useRef<WebSocket | null>(null);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingMessagesRef = useRef<
+    { clientMessageId: string; text: string }[]
+  >([]);
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
 
   const palette = useMemo(
@@ -157,18 +163,34 @@ export default function ChatScreen() {
     return () => sub.remove();
   }, []);
 
-  // WebSocket connection for real-time messages
+  // WebSocket connection for real-time messages. The socket reconnects with
+  // backoff if it drops, and messages typed while it is connecting are queued
+  // and flushed on open instead of failing with "Not connected".
   useEffect(() => {
     if (!conversationId) return;
-    let socket: WebSocket | null = null;
-    (async () => {
+    let cancelled = false;
+    let attempt = 0;
+
+    const connect = async () => {
+      if (cancelled) return;
       const token = await getAccessToken();
-      if (!token) return;
-      socket = createWebSocket(conversationId, token);
+      if (!token || cancelled) return;
+
+      setConnectionState(attempt === 0 ? "connecting" : "reconnecting");
+      const socket = createWebSocket(conversationId, token);
       socketRef.current = socket;
+
       socket.onopen = () => {
-        // connection established
+        if (cancelled) return;
+        attempt = 0;
+        setConnectionState("open");
+        const pending = pendingMessagesRef.current;
+        pendingMessagesRef.current = [];
+        for (const message of pending) {
+          socket.send(JSON.stringify({ type: "message", ...message }));
+        }
       };
+
       socket.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data as string);
@@ -184,32 +206,58 @@ export default function ChatScreen() {
           // ignore malformed events
         }
       };
+
       socket.onerror = () => {
-        // ignore; polling fallback
+        // onclose schedules the reconnect.
       };
+
       socket.onclose = () => {
-        socketRef.current = null;
+        if (socketRef.current === socket) socketRef.current = null;
+        if (cancelled) return;
+        setConnectionState("reconnecting");
+        const delay = Math.min(1000 * 2 ** attempt, 10_000);
+        attempt += 1;
+        reconnectTimerRef.current = setTimeout(() => {
+          reconnectTimerRef.current = null;
+          void connect();
+        }, delay);
       };
-    })();
+    };
+
+    void connect();
+
     return () => {
-      socket?.close();
+      cancelled = true;
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      const socket = socketRef.current;
       socketRef.current = null;
+      socket?.close();
     };
   }, [conversationId]);
 
-  const send = async () => {
+  const send = () => {
     const text = draft.trim();
-    if (!text || sending) return;
+    if (!text) return;
+
+    const message = {
+      clientMessageId: `cm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      text,
+    };
     const socket = socketRef.current;
-    if (!socket || socket.readyState !== WebSocket.OPEN) {
-      setError("Not connected. Please try again.");
-      return;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "message", ...message }));
+    } else {
+      // Hold it until the socket opens; the same clientMessageId makes the
+      // server deduplicate if a retry happens.
+      pendingMessagesRef.current.push(message);
+      if (!socket || socket.readyState === WebSocket.CLOSED) {
+        setConnectionState("reconnecting");
+      }
     }
-    setSending(true);
-    const clientMessageId = `cm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    socket.send(JSON.stringify({ type: "message", clientMessageId, text }));
     setDraft("");
-    setSending(false);
   };
 
   const renderItem = ({ item }: { item: ChatMessage }) => {
@@ -370,11 +418,19 @@ export default function ChatScreen() {
               colors={[transparentBackground, palette.background]}
               style={styles.fadeFill}
             />
+            {connectionState !== "open" && (
+              <View style={styles.connectionBanner} pointerEvents="none">
+                <Text style={[styles.connectionText, { color: palette.muted }]}>
+                  {connectionState === "connecting"
+                    ? "Connecting…"
+                    : "Reconnecting…"}
+                </Text>
+              </View>
+            )}
             <MessageInput
               value={draft}
               onChangeText={setDraft}
               onSend={send}
-              sending={sending}
               colors={
                 selectedChatTheme
                   ? {
@@ -443,4 +499,6 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 16, fontFamily: "Outfit" },
   retryButton: { paddingVertical: 8, paddingHorizontal: 16 },
   retryText: { fontSize: 14, fontWeight: "600" },
+  connectionBanner: { alignItems: "center", paddingBottom: 4 },
+  connectionText: { fontSize: 12, fontFamily: "Outfit" },
 });

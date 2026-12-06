@@ -82,6 +82,16 @@ export async function searchUsers(query: string): Promise<ChatUser[]> {
 
 export function createWebSocket(conversationId: string, token: string): WebSocket {
   const url = `wss://backend.anshulshakya18168.workers.dev/api/chats/${encodeURIComponent(conversationId)}/ws`;
-  const socket = new WebSocket(url, { headers: { Authorization: `Bearer ${token}` } } as any);
-  return socket;
+  // React Native's WebSocket takes the subprotocol list as the second argument
+  // and connection options (including headers) as the third. Passing the
+  // options object second silently drops the Authorization header, which makes
+  // the server reject the handshake.
+  const Socket = WebSocket as unknown as new (
+    url: string,
+    protocols?: string | string[],
+    options?: { headers?: Record<string, string> }
+  ) => WebSocket;
+  return new Socket(url, undefined, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
 }
