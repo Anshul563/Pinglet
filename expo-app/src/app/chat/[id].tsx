@@ -9,6 +9,7 @@ import {
   Platform,
   Keyboard,
   Alert,
+  AppState,
   type LayoutChangeEvent,
 } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
@@ -24,11 +25,19 @@ import Notification03Icon from "@hugeicons/core-free-icons/Notification03Icon";
 import NotificationOff01Icon from "@hugeicons/core-free-icons/NotificationOff01Icon";
 import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
 import {
+  getConversation,
   getMessages,
   mergeMessages,
   type ChatMessage,
+  type ChatUser,
   createWebSocket,
 } from "@/lib/chat";
+import {
+  EMPTY_PRESENCE,
+  formatLastSeen,
+  getPresence,
+  type PresenceState,
+} from "@/lib/presence";
 import {
   MESSAGE_CACHE_TTL_MS,
   cacheMessages,
@@ -46,12 +55,26 @@ import {
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export default function ChatScreen() {
-  const { id, name, firstName, lastName } = useLocalSearchParams<{ id: string; name?: string; firstName?: string; lastName?: string }>();
+  const {
+    id,
+    name,
+    firstName,
+    lastName,
+    userId: peerUserIdParam,
+  } = useLocalSearchParams<{
+    id: string;
+    name?: string;
+    firstName?: string;
+    lastName?: string;
+    userId?: string;
+  }>();
   const conversationId = Array.isArray(id) ? id[0] : id;
-  const displayName = (Array.isArray(name) ? name[0] : name) || "Chat";
-  const fn = (Array.isArray(firstName) ? firstName[0] : firstName) || "";
-  const ln = (Array.isArray(lastName) ? lastName[0] : lastName) || "";
-  const initials = ((fn[0] ?? displayName[0] ?? "") + (ln[0] ?? "")).toUpperCase();
+  const paramName = (Array.isArray(name) ? name[0] : name) || "";
+  const paramFirstName = (Array.isArray(firstName) ? firstName[0] : firstName) || "";
+  const paramLastName = (Array.isArray(lastName) ? lastName[0] : lastName) || "";
+  const peerUserIdFromRoute = Array.isArray(peerUserIdParam)
+    ? peerUserIdParam[0]
+    : peerUserIdParam;
   const { theme } = useTheme();
   const { user } = useAuth();
   const { selected: selectedChatTheme, hydrate: hydrateChatTheme } = useChatThemeStore();
@@ -72,6 +95,21 @@ export default function ChatScreen() {
     { clientMessageId: string; text: string }[]
   >([]);
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
+  const [peerInfo, setPeerInfo] = useState<ChatUser | null>(null);
+  const [peerPresence, setPeerPresence] = useState<PresenceState | null>(null);
+  const peerUserIdRef = useRef<string | undefined>(undefined);
+  const refreshPeerPresenceRef = useRef<(() => void) | null>(null);
+
+  const peerUserId = peerInfo?.id ?? peerUserIdFromRoute;
+  const peerFirstName = peerInfo?.firstName ?? paramFirstName;
+  const peerLastName = peerInfo?.lastName ?? paramLastName;
+  const displayName =
+    (peerInfo
+      ? `${peerInfo.firstName} ${peerInfo.lastName}`.trim() || peerInfo.username
+      : paramName) || "Chat";
+  const initials = (
+    (peerFirstName[0] ?? displayName[0] ?? "") + (peerLastName[0] ?? "")
+  ).toUpperCase();
 
   const palette = useMemo(
     () =>
@@ -80,6 +118,25 @@ export default function ChatScreen() {
         : defaultChatPalette(theme),
     [selectedChatTheme, theme]
   );
+
+  const presenceLabel = useMemo(() => {
+    if (connectionState === "connecting") {
+      return { label: "connecting", color: palette.muted };
+    }
+    if (connectionState === "reconnecting") {
+      return { label: "reconnecting", color: palette.muted };
+    }
+    if (!peerPresence) {
+      return { label: "connecting", color: palette.muted };
+    }
+    if (peerPresence.online) {
+      return { label: "online", color: "#22C55E" };
+    }
+    return {
+      label: formatLastSeen(peerPresence.lastSeenAt),
+      color: palette.muted,
+    };
+  }, [connectionState, peerPresence, palette.muted]);
 
   // Fade from the wallpaper's background colour to a fully transparent version
   // of it. Using an explicit alpha avoids the gray tint some Android devices
@@ -151,6 +208,61 @@ export default function ChatScreen() {
     loadMessages();
   }, [loadMessages]);
 
+  // Resolve the other participant (also covers chats opened from a push,
+  // where the route only has the conversation id).
+  useEffect(() => {
+    if (!conversationId) return;
+    let cancelled = false;
+    void (async () => {
+      const conversation = await getConversation(conversationId);
+      if (cancelled || !conversation) return;
+      setPeerInfo(conversation.participant);
+      setPeerPresence({
+        online: conversation.participant.online ?? false,
+        lastSeenAt: conversation.participant.lastSeenAt ?? null,
+      });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [conversationId]);
+
+  useEffect(() => {
+    peerUserIdRef.current = peerUserId;
+  }, [peerUserId]);
+
+  // Global presence polling keeps "online" / "last online" accurate even when
+  // the other user is not connected to this chat's socket.
+  useEffect(() => {
+    if (!peerUserId) return;
+    let cancelled = false;
+
+    const refresh = async () => {
+      const presence = await getPresence([peerUserId]);
+      if (!cancelled) {
+        setPeerPresence(presence[peerUserId] ?? EMPTY_PRESENCE);
+      }
+    };
+
+    refreshPeerPresenceRef.current = () => {
+      void refresh();
+    };
+    void refresh();
+    const interval = setInterval(() => {
+      void refresh();
+    }, 15_000);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void refresh();
+    });
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      subscription.remove();
+      refreshPeerPresenceRef.current = null;
+    };
+  }, [peerUserId]);
+
   useEffect(() => {
     void hydrateChatTheme();
   }, [hydrateChatTheme]);
@@ -194,6 +306,36 @@ export default function ChatScreen() {
       socket.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data as string);
+
+          // The room's socket presence is an immediate signal (the global
+          // heartbeat may lag by a few seconds). Offline events trigger a
+          // presence refresh because the user may still be online elsewhere.
+          if (data?.type === "presence") {
+            const peerId = peerUserIdRef.current;
+            if (!peerId) return;
+            if (Array.isArray(data.onlineUserIds)) {
+              // This list only covers users connected to this chat's socket,
+              // so absence does not mean offline globally. Presence polling is
+              // authoritative for "offline".
+              if (data.onlineUserIds.includes(peerId)) {
+                setPeerPresence((previous) => ({
+                  online: true,
+                  lastSeenAt: previous?.lastSeenAt ?? null,
+                }));
+              }
+            } else if (data.userId === peerId) {
+              if (data.status === "online") {
+                setPeerPresence((previous) => ({
+                  online: true,
+                  lastSeenAt: previous?.lastSeenAt ?? null,
+                }));
+              } else if (data.status === "offline") {
+                refreshPeerPresenceRef.current?.();
+              }
+            }
+            return;
+          }
+
           if (data?.type === "message" && data?.message) {
             const m = data.message as ChatMessage;
             setMessages((prev) => {
@@ -392,6 +534,8 @@ export default function ChatScreen() {
             <ChatAppBar
               title={displayName}
               initials={initials}
+              subtitle={presenceLabel.label}
+              statusDotColor={presenceLabel.color}
               onBack={() => router.back()}
               onMenuPress={() => setMenuOpen(true)}
               colors={

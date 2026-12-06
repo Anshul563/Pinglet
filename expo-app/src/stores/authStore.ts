@@ -3,6 +3,7 @@ import { apiRequest, setTokens, clearTokens, getAccessToken } from "@/lib/api";
 import { toAbsoluteAvatarUrl } from "@/lib/avatars";
 import { onAuthCleared } from "@/lib/storage";
 import { clearCachedMessages } from "@/lib/messageCache";
+import { sendPresenceOffline } from "@/lib/presence";
 import type { PrivacyChoice, ProfileStatus } from "@/types/profile";
 
 export interface AuthUser {
@@ -136,6 +137,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
+    // Go offline before the access token is removed, but never let a slow
+    // network block logout. The 90s presence TTL is the safety net.
+    await Promise.race([
+      sendPresenceOffline().catch(() => undefined),
+      new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+    ]);
     // Drop cached conversations so the next account cannot read them.
     await clearCachedMessages();
     await clearTokens();

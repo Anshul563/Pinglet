@@ -6,6 +6,7 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
+  AppState,
 } from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import Add01Icon from "@hugeicons/core-free-icons/Add01Icon";
@@ -17,12 +18,14 @@ import { FilterSheet } from "@/components/FilterSheet";
 import { useFilterStore, type CustomFilter } from "@/stores/filterStore";
 import { router } from "expo-router";
 import { useAuth } from "@/context/AuthContext";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { getConversations } from "@/lib/chat";
 import { getAccessToken } from "@/lib/api";
+import { getPresence } from "@/lib/presence";
 
 type Chat = {
   id: string;
+  participantId: string;
   name: string;
   firstName?: string;
   lastName?: string;
@@ -31,6 +34,8 @@ type Chat = {
   unreadCount: number;
   favorite?: boolean;
   group?: boolean;
+  online: boolean;
+  lastSeenAt: number | null;
 };
 
 type Filter = "all" | "unread" | "favorite" | "groups";
@@ -76,12 +81,15 @@ export default function Chats() {
       const convs = await getConversations();
       const mapped: Chat[] = convs.map((c) => ({
         id: c.id,
+        participantId: c.participant.id,
         name: `${c.participant.firstName} ${c.participant.lastName}`.trim() || c.participant.username,
         firstName: c.participant.firstName,
         lastName: c.participant.lastName,
         lastMessage: "",
         time: "",
         unreadCount: 0,
+        online: c.participant.online ?? false,
+        lastSeenAt: c.participant.lastSeenAt ?? null,
       }));
       setChats(mapped);
     } catch (e) {
@@ -98,6 +106,54 @@ export default function Chats() {
       setLoading(false);
     }
   }, [isAuthenticated, load]);
+
+  // Keep the green online dots fresh while the home screen is visible.
+  const participantKey = useMemo(
+    () => chats.map((chat) => chat.participantId).filter(Boolean).join(","),
+    [chats]
+  );
+
+  useEffect(() => {
+    if (!isAuthenticated || !participantKey) return;
+    const userIds = participantKey.split(",");
+    let cancelled = false;
+
+    const refresh = async () => {
+      const presence = await getPresence(userIds);
+      if (cancelled) return;
+      setChats((previous) =>
+        previous.map((chat) => {
+          const state = presence[chat.participantId];
+          if (!state) return chat;
+          if (
+            chat.online === state.online &&
+            chat.lastSeenAt === state.lastSeenAt
+          ) {
+            return chat;
+          }
+          return {
+            ...chat,
+            online: state.online,
+            lastSeenAt: state.lastSeenAt,
+          };
+        })
+      );
+    };
+
+    void refresh();
+    const interval = setInterval(() => {
+      void refresh();
+    }, 30_000);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void refresh();
+    });
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      subscription.remove();
+    };
+  }, [isAuthenticated, participantKey]);
 
   const onProfilePress = () => {
     router.push("/profile");
@@ -164,7 +220,11 @@ export default function Chats() {
   const renderItem = ({ item }: { item: Chat }) => (
     <ChatItem
       chat={item}
-      onPress={() => router.push(`/chat/${item.id}?name=${encodeURIComponent(item.name)}&firstName=${encodeURIComponent(item.firstName ?? "")}&lastName=${encodeURIComponent(item.lastName ?? "")}` as any)}
+      onPress={() =>
+        router.push(
+          `/chat/${item.id}?name=${encodeURIComponent(item.name)}&firstName=${encodeURIComponent(item.firstName ?? "")}&lastName=${encodeURIComponent(item.lastName ?? "")}&userId=${encodeURIComponent(item.participantId)}` as any
+        )
+      }
     />
   );
 

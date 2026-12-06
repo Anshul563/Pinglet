@@ -5,6 +5,8 @@ export interface ChatUser {
   username: string;
   firstName: string;
   lastName: string;
+  online?: boolean;
+  lastSeenAt?: number | null;
 }
 
 export interface ChatConversation {
@@ -29,6 +31,19 @@ export async function getConversations(): Promise<ChatConversation[]> {
     { authenticated: true }
   );
   if (!result.success || !result.data) return [];
+  return result.data;
+}
+
+export async function getConversation(
+  conversationId: string
+): Promise<ChatConversation | null> {
+  const result = await apiRequest<ChatConversation>(
+    "GET",
+    `/api/chats/${encodeURIComponent(conversationId)}`,
+    undefined,
+    { authenticated: true }
+  );
+  if (!result.success || !result.data) return null;
   return result.data;
 }
 

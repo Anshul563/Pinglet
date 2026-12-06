@@ -12,6 +12,7 @@ type Chat = {
   time: string;
   avatar?: any;
   unreadCount: number;
+  online?: boolean;
 };
 
 export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void }) {
@@ -44,28 +45,38 @@ export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void })
       accessibilityLabel={`${chat.name}${unread ? `, ${chat.unreadCount} unread` : ""}. ${preview}`}
       accessibilityHint="Opens this chat"
     >
-      <View
-        style={[
-          styles.avatar,
-          {
-            backgroundColor: unread ? theme.accent : theme.surface,
-            borderColor: unread ? "transparent" : theme.border,
-          },
-        ]}
-      >
-        {chat.avatar ? (
-          <Image source={chat.avatar} style={styles.avatarImage} contentFit="cover" />
-        ) : (
-          <Text
+      <View style={styles.avatarWrap}>
+        <View
+          style={[
+            styles.avatar,
+            {
+              backgroundColor: unread ? theme.accent : theme.surface,
+              borderColor: unread ? "transparent" : theme.border,
+            },
+          ]}
+        >
+          {chat.avatar ? (
+            <Image source={chat.avatar} style={styles.avatarImage} contentFit="cover" />
+          ) : (
+            <Text
+              style={[
+                styles.avatarInitials,
+                { color: unread ? theme.white : theme.accent },
+              ]}
+              maxFontSizeMultiplier={1.2}
+            >
+              {initials || "?"}
+            </Text>
+          )}
+        </View>
+        {chat.online ? (
+          <View
             style={[
-              styles.avatarInitials,
-              { color: unread ? theme.white : theme.accent },
+              styles.onlineDot,
+              { borderColor: unread ? theme.accentSoft : theme.background },
             ]}
-            maxFontSizeMultiplier={1.2}
-          >
-            {initials || "?"}
-          </Text>
-        )}
+          />
+        ) : null}
       </View>
 
       <View style={styles.body}>
@@ -140,6 +151,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
+  avatarWrap: {
+    width: AVATAR_SIZE,
+    height: AVATAR_SIZE,
+    marginRight: 12,
+  },
   avatar: {
     width: AVATAR_SIZE,
     height: AVATAR_SIZE,
@@ -148,7 +164,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
-    marginRight: 12,
+  },
+  onlineDot: {
+    position: "absolute",
+    right: -1,
+    bottom: -1,
+    width: 13,
+    height: 13,
+    borderRadius: 6.5,
+    borderWidth: 2,
+    backgroundColor: "#22C55E",
   },
   avatarImage: {
     width: "100%",

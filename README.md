@@ -54,6 +54,26 @@ Android push is delivered through Firebase Cloud Messaging.
   notifications**. Once granted, the FCM token is registered with the backend
   automatically on every launch and whenever FCM rotates it.
 
+## Online presence
+
+Presence is global (not tied to a single chat) and backed by Upstash Redis:
+
+- While the app is in the foreground, `PresenceBridge` sends
+  `POST /api/presence/heartbeat` immediately and every 45 seconds.
+  `POST /api/presence/offline` is sent when the app backgrounds or the user
+  logs out.
+- `presence:online:<userId>` expires after 90 seconds, so a killed app or lost
+  connection falls back to offline automatically. `presence:lastseen:<userId>`
+  is kept for 30 days for the "last online" label.
+- `GET /api/presence?userIds=...` returns `{ online, lastSeenAt }` for up to
+  100 users. The chat list and `GET /api/chats/:id` include the same fields.
+- The home screen shows a green dot on online chat avatars and refreshes
+  presence every 30 seconds. The chat app bar shows `connecting` /
+  `reconnecting` from the socket, then `online`, `offline`, or
+  `last online …` for the other participant, refreshing every 15 seconds.
+- If Redis is not configured, everyone reads as offline; the rest of the app
+  keeps working.
+
 ## Chat history caching
 
 Chat history is cached at two layers so conversations open instantly:

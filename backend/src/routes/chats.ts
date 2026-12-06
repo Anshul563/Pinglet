@@ -16,6 +16,7 @@ import {
   getCachedHistory,
   isCacheableHistoryRequest,
 } from "../lib/chat-history-cache";
+import { getPresence } from "../services/presence";
 import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
 import { CreateDirectChatSchema } from "../validators/chat";
@@ -81,7 +82,79 @@ chatRoutes.get("/", async (c) => {
     .orderBy(desc(chatConversationsTable.created_at))
     .limit(50);
 
-  return ApiResponse.ok(c, "Chats retrieved", conversations);
+  const presence = await getPresence(
+    c.env,
+    conversations.map((conversation) => conversation.participant.id)
+  );
+
+  return ApiResponse.ok(
+    c,
+    "Chats retrieved",
+    conversations.map((conversation) => ({
+      ...conversation,
+      participant: {
+        ...conversation.participant,
+        online: presence[conversation.participant.id]?.online ?? false,
+        lastSeenAt: presence[conversation.participant.id]?.lastSeenAt ?? null
+      }
+    }))
+  );
+});
+
+chatRoutes.get("/:conversationId", async (c) => {
+  const conversationId = c.req.param("conversationId");
+  const userId = c.get("userId");
+  const db = c.get("db");
+  const peerParticipant = alias(chatParticipantsTable, "peer_participant");
+  const peerUser = alias(usersTable, "peer_user");
+  const peerUsername = alias(usernamesTable, "peer_username");
+
+  const [conversation] = await db
+    .select({
+      id: chatConversationsTable.id,
+      createdAt: chatConversationsTable.created_at,
+      participant: {
+        id: peerUser.id,
+        firstName: peerUser.first_name,
+        lastName: peerUser.last_name,
+        username: peerUsername.username
+      }
+    })
+    .from(chatParticipantsTable)
+    .innerJoin(
+      chatConversationsTable,
+      eq(chatConversationsTable.id, chatParticipantsTable.conversation_id)
+    )
+    .innerJoin(
+      peerParticipant,
+      and(
+        eq(peerParticipant.conversation_id, chatParticipantsTable.conversation_id),
+        ne(peerParticipant.user_id, userId)
+      )
+    )
+    .innerJoin(peerUser, eq(peerUser.id, peerParticipant.user_id))
+    .leftJoin(peerUsername, eq(peerUsername.user_id, peerParticipant.user_id))
+    .where(
+      and(
+        eq(chatParticipantsTable.user_id, userId),
+        eq(chatConversationsTable.id, conversationId)
+      )
+    )
+    .limit(1);
+
+  if (!conversation) {
+    return ApiResponse.notFound(c, "Chat not found");
+  }
+
+  const presence = await getPresence(c.env, [conversation.participant.id]);
+  return ApiResponse.ok(c, "Chat retrieved", {
+    ...conversation,
+    participant: {
+      ...conversation.participant,
+      online: presence[conversation.participant.id]?.online ?? false,
+      lastSeenAt: presence[conversation.participant.id]?.lastSeenAt ?? null
+    }
+  });
 });
 
 chatRoutes.post("/direct", async (c) => {
