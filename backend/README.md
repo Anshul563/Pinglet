@@ -180,3 +180,32 @@ or secrets.
 The Android app registers its FCM token after sign-in and whenever Firebase
 refreshes it. Android 13 and later also require the user to grant notification
 permission before notifications can appear in the device panel.
+
+## Sideload APK releases
+
+Create the separate APK bucket once with
+`pnpm exec wrangler r2 bucket create pinglet-app-releases`, then apply the checked-in
+D1 migration. Admin release management requires a valid access token for a user
+whose database role is `admin`.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/app/version?channel=sideload` | Public latest active release, with ETag |
+| `GET` | `/app/releases/:id/apk` | Public streamed APK download |
+| `GET` | `/api/admin/app/releases` | Admin release list |
+| `POST` | `/api/admin/app/releases` | Create an inactive release and receive its authenticated APK `uploadUrl` |
+| `PUT` | `/api/admin/app/releases/:id/apk` | Upload APK bytes to R2 |
+| `POST` | `/api/admin/app/releases/:id/activate` | Activate an uploaded release |
+| `POST` | `/api/admin/app/releases/:id/deactivate` | Deactivate a release |
+
+Supply `versionCode`, `versionName`, `minSupportedVersionCode`, `sha256`,
+`sizeBytes`, and optional string-array `notes` when creating a release. Compute
+`sha256` from the exact APK file before creation (for example with `sha256sum`).
+Use the returned `uploadHeaders` in the PUT request; the upload checks the
+declared byte size and supplied SHA-256 and stores the digest with the R2 object.
+Android independently checks both size and SHA-256 before installation.
+Only activate a release after its upload succeeds. The APK upload URL is a
+server-authenticated Worker endpoint that streams the body into the
+`APP_RELEASES` R2 binding. The declared APK size is capped at 100 MiB to fit
+Cloudflare's standard incoming Worker request-body limit; larger APKs need a
+direct-to-R2 presigned upload flow.

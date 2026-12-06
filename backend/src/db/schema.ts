@@ -338,6 +338,30 @@ export const appMetaTable = sqliteTable("app_meta", {
   value: text().notNull()
 });
 
+export const appReleasesTable = sqliteTable("app_releases", {
+  id: text().primaryKey().notNull(),
+  version_code: int().notNull().unique(),
+  version_name: text().notNull(),
+  min_supported_version_code: int().notNull(),
+  apk_key: text().notNull().unique(),
+  sha256: text().notNull(),
+  size_bytes: int().notNull(),
+  notes: text().notNull().default("[]"),
+  is_active: int().notNull().default(0),
+  created_at: int().notNull()
+}, (table) => [
+  index("idx_app_releases_active_version")
+    .on(table.is_active, table.version_code),
+  check(
+    "app_releases_min_version_check",
+    sql`${table.min_supported_version_code} >= 0
+      AND ${table.min_supported_version_code} <= ${table.version_code}`
+  ),
+  check("app_releases_size_check", sql`${table.size_bytes} > 0`),
+  check("app_releases_active_check", sql`${table.is_active} IN (0, 1)`),
+  check("app_releases_notes_json_check", sql`json_valid(${table.notes}) = 1`)
+]);
+
 export const themeAuditLogTable = sqliteTable("theme_audit_log", {
   id: text().primaryKey().$defaultFn(() => crypto.randomUUID()),
   admin_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),

@@ -54,3 +54,31 @@ Join our community of developers creating universal apps.
 
 - [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
 - [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+
+## Sideload APK updates
+
+The in-app APK updater is enabled only when the native Android build is configured
+with `SIDELOAD_BUILD=true`. Leave that variable unset for Play builds; they do not
+request `REQUEST_INSTALL_PACKAGES`. A sideload build must be installed as a native
+development or release build, not run in Expo Go.
+
+For a release build, configure the sideload environment before running Expo
+prebuild/build so the generated Android manifest includes the install permission:
+
+```sh
+cd expo-app
+SIDELOAD_BUILD=true pnpm exec expo prebuild --platform android
+SIDELOAD_BUILD=true pnpm exec expo run:android --variant release
+```
+
+In the admin API, create a release with its version code/name, minimum supported
+version code, APK SHA-256, byte size, and notes. PUT the APK bytes to the returned
+`uploadUrl` using `application/vnd.android.package-archive`, then activate that
+release. The app streams APKs from `/app/releases/:id/apk` over HTTPS and checks
+the APK's exact size and SHA-256 before opening Android's package installer.
+
+To test end to end, build and install sideload v1 with `android.versionCode: 1`,
+publish and activate v2 with version code `2`, then open v1. Keep the same Android
+application ID and signing key for both builds. Set v2's
+`minSupportedVersionCode` to `1` for an optional update, or `2` to verify the
+forced-update flow.

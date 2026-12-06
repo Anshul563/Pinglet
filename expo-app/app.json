@@ -20,6 +20,7 @@
       "predictiveBackGestureEnabled": false,
       "softwareKeyboardLayoutMode": "resize",
       "package": "com.anshulll_84.expoapp",
+      "versionCode": 1,
       "googleServicesFile": "./google-services.json"
     },
     "web": {

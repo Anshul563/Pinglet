@@ -3,6 +3,7 @@ import { ThemeProvider, useTheme } from "@/context/ThemeContext";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { NotificationBridge } from "@/components/NotificationBridge";
 import { PresenceBridge } from "@/components/PresenceBridge";
+import { AppUpdateBridge } from "@/components/AppUpdateBridge";
 import { setStyle } from "expo-navigation-bar";
 import { useFonts } from "expo-font";
 import { useEffect } from "react";
@@ -86,6 +87,7 @@ export default function RootLayout() {
       <AuthProvider>
         <NotificationBridge />
         <PresenceBridge />
+        <AppUpdateBridge />
         <TabsStack />
       </AuthProvider>
     </ThemeProvider>
