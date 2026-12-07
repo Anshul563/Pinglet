@@ -1,23 +1,23 @@
-import type { ExpoConfig } from "expo/config";
-import appJson from "./app.json";
+import type { ConfigContext, ExpoConfig } from "expo/config";
 
 const sideloadBuild = process.env.SIDELOAD_BUILD === "true";
 
-export default (): ExpoConfig => {
-  const { expo } = appJson;
-  const { permissions = [], ...android } = expo.android;
+export default ({ config }: ConfigContext): ExpoConfig => {
+  const { permissions = [], ...android } = config.android ?? {};
 
   return {
-    ...expo,
+    ...config,
     android: {
       ...android,
       permissions: sideloadBuild
         ? [...new Set([...permissions, "android.permission.REQUEST_INSTALL_PACKAGES"])]
-        : permissions.filter((permission) => permission !== "android.permission.REQUEST_INSTALL_PACKAGES")
+        : permissions.filter(
+            (permission) => permission !== "android.permission.REQUEST_INSTALL_PACKAGES"
+          ),
     },
     extra: {
-      ...expo.extra,
-      sideloadBuild
-    }
-  };
+      ...config.extra,
+      sideloadBuild,
+    },
+  } as ExpoConfig;
 };
