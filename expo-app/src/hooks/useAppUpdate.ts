@@ -163,7 +163,6 @@ function getSideloadPackageName(): string | null {
     Platform.OS !== "android"
     || Constants.expoConfig?.extra?.sideloadBuild !== true
     || !Application.applicationId
-    || Application.applicationId !== Constants.expoConfig.android?.package
   ) {
     return null;
   }
