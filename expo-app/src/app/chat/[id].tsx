@@ -20,6 +20,7 @@ import { ChatAppBar } from "@/components/ChatAppBar";
 import { ChatMenuSheet, type ChatMenuItem } from "@/components/ChatMenuSheet";
 import { ChatWallpaper } from "@/components/ChatWallpaper";
 import { MessageInput } from "@/components/MessageInput";
+import { TypingIndicator } from "@/components/TypingIndicator";
 import ColorsIcon from "@hugeicons/core-free-icons/ColorsIcon";
 import Notification03Icon from "@hugeicons/core-free-icons/Notification03Icon";
 import NotificationOff01Icon from "@hugeicons/core-free-icons/NotificationOff01Icon";
@@ -99,8 +100,14 @@ export default function ChatScreen() {
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
   const [peerInfo, setPeerInfo] = useState<ChatUser | null>(null);
   const [peerPresence, setPeerPresence] = useState<PresenceState | null>(null);
+  const [peerTyping, setPeerTyping] = useState(false);
   const peerUserIdRef = useRef<string | undefined>(undefined);
+  const currentUserIdRef = useRef<string | undefined>(user?.id);
   const refreshPeerPresenceRef = useRef<(() => void) | null>(null);
+  const typingSentRef = useRef(false);
+  const typingLastSentAtRef = useRef(0);
+  const typingStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const peerTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const peerUserId = peerInfo?.id ?? peerUserIdFromRoute;
   const peerFirstName = peerInfo?.firstName ?? paramFirstName;
@@ -237,6 +244,10 @@ export default function ChatScreen() {
     peerUserIdRef.current = peerUserId;
   }, [peerUserId]);
 
+  useEffect(() => {
+    currentUserIdRef.current = user?.id;
+  }, [user?.id]);
+
   // Global presence polling keeps "online" / "last online" accurate even when
   // the other user is not connected to this chat's socket.
   useEffect(() => {
@@ -281,6 +292,73 @@ export default function ChatScreen() {
     return () => sub.remove();
   }, []);
 
+  /** Tell the peer we started/stopped typing. */
+  const sendTypingState = useCallback((isTyping: boolean) => {
+    const socket = socketRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+
+    const now = Date.now();
+    if (isTyping) {
+      // Refresh the peer's short-lived indicator while typing continues, but
+      // avoid sending on every keystroke.
+      if (typingSentRef.current && now - typingLastSentAtRef.current < 2000) {
+        return;
+      }
+    } else if (!typingSentRef.current) {
+      return;
+    }
+
+    socket.send(JSON.stringify({ type: "typing", isTyping }));
+    typingSentRef.current = isTyping;
+    typingLastSentAtRef.current = now;
+  }, []);
+
+  const stopTyping = useCallback(() => {
+    if (typingStopTimerRef.current) {
+      clearTimeout(typingStopTimerRef.current);
+      typingStopTimerRef.current = null;
+    }
+    sendTypingState(false);
+  }, [sendTypingState]);
+
+  const handleDraftChange = useCallback(
+    (text: string) => {
+      setDraft(text);
+      if (typingStopTimerRef.current) {
+        clearTimeout(typingStopTimerRef.current);
+        typingStopTimerRef.current = null;
+      }
+
+      if (!text.trim()) {
+        sendTypingState(false);
+        return;
+      }
+
+      sendTypingState(true);
+      // If the user pauses (or sends and the message is queued), stop the
+      // indicator shortly after the last keystroke. The peer also clears it on
+      // a timeout in case a stop event is lost.
+      typingStopTimerRef.current = setTimeout(() => {
+        typingStopTimerRef.current = null;
+        sendTypingState(false);
+      }, 2500);
+    },
+    [sendTypingState]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (typingStopTimerRef.current) {
+        clearTimeout(typingStopTimerRef.current);
+        typingStopTimerRef.current = null;
+      }
+      if (peerTypingTimerRef.current) {
+        clearTimeout(peerTypingTimerRef.current);
+        peerTypingTimerRef.current = null;
+      }
+    };
+  }, []);
+
   // WebSocket connection for real-time messages. The socket reconnects with
   // backoff if it drops, and messages typed while it is connecting are queued
   // and flushed on open instead of failing with "Not connected".
@@ -302,6 +380,9 @@ export default function ChatScreen() {
         if (cancelled) return;
         attempt = 0;
         setConnectionState("open");
+        // A new socket has not seen our typing state yet.
+        typingSentRef.current = false;
+        typingLastSentAtRef.current = 0;
         const pending = pendingMessagesRef.current;
         pendingMessagesRef.current = [];
         for (const message of pending) {
@@ -342,8 +423,43 @@ export default function ChatScreen() {
             return;
           }
 
+          if (data?.type === "typing") {
+            const senderId =
+              typeof data.userId === "string" ? data.userId : null;
+            const peerId = peerUserIdRef.current;
+            if (
+              !senderId ||
+              senderId === currentUserIdRef.current ||
+              (peerId && senderId !== peerId)
+            ) {
+              return;
+            }
+
+            if (peerTypingTimerRef.current) {
+              clearTimeout(peerTypingTimerRef.current);
+              peerTypingTimerRef.current = null;
+            }
+
+            const isTyping = data.isTyping === true;
+            setPeerTyping(isTyping);
+            if (isTyping) {
+              // Safety net for a lost "stopped typing" event.
+              peerTypingTimerRef.current = setTimeout(() => {
+                peerTypingTimerRef.current = null;
+                setPeerTyping(false);
+              }, 5000);
+            }
+            return;
+          }
+
           if (data?.type === "message" && data?.message) {
             const m = data.message as ChatMessage;
+            // A delivered message means they are done typing.
+            if (peerTypingTimerRef.current) {
+              clearTimeout(peerTypingTimerRef.current);
+              peerTypingTimerRef.current = null;
+            }
+            setPeerTyping(false);
             setMessages((prev) => {
               if (prev.some((x) => x.id === m.id)) return prev;
               return [...prev, m];
@@ -361,7 +477,10 @@ export default function ChatScreen() {
 
       socket.onclose = () => {
         if (socketRef.current === socket) socketRef.current = null;
+        typingSentRef.current = false;
+        typingLastSentAtRef.current = 0;
         if (cancelled) return;
+        setPeerTyping(false);
         setConnectionState("reconnecting");
         const delay = Math.min(1000 * 2 ** attempt, 10_000);
         attempt += 1;
@@ -380,7 +499,24 @@ export default function ChatScreen() {
         clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
       }
+      if (typingStopTimerRef.current) {
+        clearTimeout(typingStopTimerRef.current);
+        typingStopTimerRef.current = null;
+      }
+      if (peerTypingTimerRef.current) {
+        clearTimeout(peerTypingTimerRef.current);
+        peerTypingTimerRef.current = null;
+      }
       const socket = socketRef.current;
+      if (
+        socket &&
+        socket.readyState === WebSocket.OPEN &&
+        typingSentRef.current
+      ) {
+        // Best effort: clear the peer's bubble immediately on leaving.
+        socket.send(JSON.stringify({ type: "typing", isTyping: false }));
+      }
+      typingSentRef.current = false;
       socketRef.current = null;
       socket?.close();
     };
@@ -389,6 +525,8 @@ export default function ChatScreen() {
   const send = () => {
     const text = draft.trim();
     if (!text) return;
+
+    stopTyping();
 
     const message = {
       clientMessageId: `cm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -524,6 +662,15 @@ export default function ChatScreen() {
                   <Text style={[styles.emptyText, { color: palette.muted }]}>No messages yet</Text>
                 </View>
               )}
+              ListFooterComponent={
+                peerTyping ? (
+                  <TypingIndicator
+                    backgroundColor={palette.otherBubble}
+                    dotColor={withAlpha(palette.otherBubbleText, 0.65)}
+                    radius={palette.radius}
+                  />
+                ) : undefined
+              }
             />
           )}
 
@@ -541,7 +688,7 @@ export default function ChatScreen() {
               title={displayName}
               initials={initials}
               avatarUri={peerAvatarUri}
-              subtitle={presenceLabel}
+              subtitle={peerTyping ? "typing…" : presenceLabel}
               onBack={() => router.back()}
               onMenuPress={() => setMenuOpen(true)}
               colors={
@@ -579,7 +726,7 @@ export default function ChatScreen() {
             )}
             <MessageInput
               value={draft}
-              onChangeText={setDraft}
+              onChangeText={handleDraftChange}
               onSend={send}
               colors={
                 selectedChatTheme
