@@ -7,11 +7,19 @@ import type { ChatMessage } from "@/lib/chat";
  *
  * The chat screen renders these rows immediately on open (before the network
  * request finishes) and every incoming/sent message is appended here. Only the
- * last 24 hours are retained, both to keep the cache small and to avoid keeping
- * stale conversations on the device indefinitely.
+ * last 30 days are retained, both to keep the cache bounded and to avoid
+ * keeping very old conversations on the device indefinitely.
  */
 const DATABASE_NAME = "pinglet-chat-cache.db";
-export const MESSAGE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+export const MESSAGE_CACHE_RETENTION_DAYS = 30;
+export const MESSAGE_CACHE_TTL_MS =
+  MESSAGE_CACHE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+/**
+ * Cap background history walks so a very busy chat cannot trigger an unbounded
+ * number of requests. 100 messages per page, so this covers up to 4,000 recent
+ * messages within the 30-day window.
+ */
+export const MESSAGE_CACHE_MAX_BACKFILL_PAGES = 40;
 
 type CachedMessageRow = {
   id: string;
@@ -60,7 +68,7 @@ async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
 }
 
 /**
- * Return the cached messages for a conversation from the last 24 hours,
+ * Return the cached messages for a conversation from the last 30 days,
  * oldest first. Expired rows are pruned as a side effect.
  */
 export async function loadCachedMessages(
@@ -97,7 +105,7 @@ export async function loadCachedMessages(
 }
 
 /**
- * Insert or update messages in the cache and drop anything older than 24h.
+ * Insert or update messages in the cache and drop anything older than 30 days.
  * Upserts make it safe to re-save a page that was already cached.
  */
 export async function cacheMessages(

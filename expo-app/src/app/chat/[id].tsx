@@ -40,6 +40,7 @@ import {
   type PresenceState,
 } from "@/lib/presence";
 import {
+  MESSAGE_CACHE_MAX_BACKFILL_PAGES,
   MESSAGE_CACHE_TTL_MS,
   cacheMessages,
   clearCachedMessages,
@@ -156,8 +157,8 @@ export default function ChatScreen() {
     if (!conversationId) return;
     setError(null);
 
-    // Show the last 24h from the device immediately, then reconcile with the
-    // server. This keeps chat opens instant even on a slow connection.
+    // Show the last 30 days from the device immediately, then reconcile with
+    // the server. This keeps chat opens instant even on a slow connection.
     let hasCachedMessages = false;
     const cached = await loadCachedMessages(conversationId);
     if (cached.length > 0) {
@@ -174,28 +175,32 @@ export default function ChatScreen() {
       void cacheMessages(conversationId, page.messages);
 
       // The first page may only cover a few hours in busy chats. Walk older
-      // pages in the background until the 24h window is covered (bounded so a
-      // long-running chat cannot trigger unbounded requests).
-      void (async () => {
-        const cutoff = Date.now() - MESSAGE_CACHE_TTL_MS;
-        let cursor = page.nextCursor;
-        let oldest = page.messages[0]?.createdAt;
-        let fetchedPages = 0;
-        while (
-          cursor &&
-          oldest !== undefined &&
-          oldest > cutoff &&
-          fetchedPages < 4
-        ) {
-          const older = await getMessages(conversationId, 100, cursor);
-          if (older.messages.length === 0) break;
-          setMessages((previous) => mergeMessages(previous, older.messages));
-          void cacheMessages(conversationId, older.messages);
-          oldest = older.messages[0]?.createdAt;
-          cursor = older.nextCursor;
-          fetchedPages += 1;
-        }
-      })();
+      // pages in the background until the 30-day window is covered. Skip the
+      // walk when the local cache already reaches past the cutoff.
+      const cutoff = Date.now() - MESSAGE_CACHE_TTL_MS;
+      const cacheCoversWindow =
+        cached.length > 0 && cached[0].createdAt <= cutoff;
+      if (!cacheCoversWindow) {
+        void (async () => {
+          let cursor = page.nextCursor;
+          let oldest = page.messages[0]?.createdAt;
+          let fetchedPages = 0;
+          while (
+            cursor &&
+            oldest !== undefined &&
+            oldest > cutoff &&
+            fetchedPages < MESSAGE_CACHE_MAX_BACKFILL_PAGES
+          ) {
+            const older = await getMessages(conversationId, 100, cursor);
+            if (older.messages.length === 0) break;
+            setMessages((previous) => mergeMessages(previous, older.messages));
+            void cacheMessages(conversationId, older.messages);
+            oldest = older.messages[0]?.createdAt;
+            cursor = older.nextCursor;
+            fetchedPages += 1;
+          }
+        })();
+      }
     } catch (e) {
       // Keep showing cached history when the refresh fails; only surface the
       // error when there is nothing to display.
