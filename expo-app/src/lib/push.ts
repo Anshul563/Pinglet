@@ -66,6 +66,20 @@ export async function getNotificationPermission(): Promise<boolean> {
   }
 }
 
+/**
+ * Current OS permission status. Used to decide whether asking on launch is
+ * appropriate: `undetermined` means the user has never seen the prompt, while
+ * `denied` means they made a choice we should respect.
+ */
+export async function getNotificationPermissionStatus(): Promise<Notifications.PermissionStatus | null> {
+  if (!isNative) return null;
+  try {
+    return (await Notifications.getPermissionsAsync()).status;
+  } catch {
+    return null;
+  }
+}
+
 export async function requestNotificationPermission(): Promise<boolean> {
   if (!isNative) return false;
   try {
@@ -91,8 +105,9 @@ async function saveDeviceToken(token: string): Promise<boolean> {
  *
  * The backend delivers push through FCM directly, so only Android FCM tokens
  * are registered. iOS would need APNs (or Expo push tokens) on the server.
- * Pass `requestPermission: true` only from an explicit user action so the app
- * does not prompt on launch.
+ * Pass `requestPermission: true` only when the caller has decided a prompt is
+ * appropriate (first sign-in with an undetermined permission, or an explicit
+ * toggle in Settings).
  */
 export async function registerForPushNotificationsAsync(
   { requestPermission = false }: { requestPermission?: boolean } = {}

@@ -514,7 +514,7 @@ async function deliverChannel(
       .where(eq(deviceTokensTable.user_id, userId));
     if (!deviceTokens.length) return;
 
-    await sendFcmPush(
+    const result = await sendFcmPush(
       serviceAccountKey,
       projectId,
       deviceTokens.map((device) => device.token),
@@ -529,6 +529,15 @@ async function deliverChannel(
         notificationId
       }
     );
+
+    // FCM reports uninstalled/reinstalled apps as UNREGISTERED. Remove those
+    // tokens so one dead device can never keep the whole user's push fan-out
+    // from reaching their current devices.
+    if (result.staleTokens.length) {
+      await db
+        .delete(deviceTokensTable)
+        .where(inArray(deviceTokensTable.token, result.staleTokens));
+    }
     return;
   }
 
@@ -541,6 +550,10 @@ async function deliverChannel(
 /**
  * Send push notification via FCM HTTP v1 API.
  * Uses a service account key to mint an OAuth2 access token.
+ *
+ * Each token is sent independently: one dead token must not block delivery to
+ * the user's other devices. Invalid registrations are returned to the caller so
+ * they can be deleted from the device-token table.
  */
 async function sendFcmPush(
   serviceAccountKey: string,
@@ -549,62 +562,102 @@ async function sendFcmPush(
   title: string,
   body: string,
   data: Record<string, unknown>
-): Promise<void> {
+): Promise<{ staleTokens: string[] }> {
   const accessToken = await getFcmAccessToken(serviceAccountKey);
   const url = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
   // FCM rejects empty strings in some fields, so only include a body when set.
   const visible = body ? { title, body } : { title };
+  const staleTokens: string[] = [];
+  let delivered = 0;
+  let lastRetryableError: Error | null = null;
 
   for (const token of tokens) {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        message: {
-          token,
-          // Include a visible notification so the OS displays the message even
-          // when the app is backgrounded or terminated. `data` still carries
-          // the routing payload for taps.
-          notification: visible,
-          data: {
-            title,
-            body,
-            ...Object.fromEntries(
-              Object.entries(data).map(([key, value]) => [
-                key,
-                typeof value === "string" ? value : JSON.stringify(value)
-              ])
-            )
-          },
-          android: {
-            priority: "HIGH",
-            notification: {
-              channelId: "default",
-              color: "#208AEF",
-              sound: "default"
-            }
-          },
-          apns: {
-            payload: {
-              aps: {
-                alert: visible,
-                sound: "default",
-                "content-available": 1
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          message: {
+            token,
+            // Include a visible notification so the OS displays the message even
+            // when the app is backgrounded or terminated. `data` still carries
+            // the routing payload for taps.
+            notification: visible,
+            data: {
+              title,
+              body,
+              ...Object.fromEntries(
+                Object.entries(data).map(([key, value]) => [
+                  key,
+                  typeof value === "string" ? value : JSON.stringify(value)
+                ])
+              )
+            },
+            android: {
+              priority: "HIGH",
+              notification: {
+                channelId: "default",
+                color: "#CF07FF",
+                sound: "default"
+              }
+            },
+            apns: {
+              payload: {
+                aps: {
+                  alert: visible,
+                  sound: "default",
+                  "content-available": 1
+                }
               }
             }
           }
-        }
-      })
-    });
+        })
+      });
 
-    if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`FCM send failed (${response.status}): ${error}`);
+      if (response.ok) {
+        delivered += 1;
+        continue;
+      }
+
+      const errorBody = await response.text();
+      // UNREGISTERED (404) and INVALID_ARGUMENT (400) both mean the token will
+      // never work again; anything else may be a transient FCM/network issue.
+      const isInvalidToken =
+        response.status === 404 ||
+        (response.status === 400 &&
+          (errorBody.includes("INVALID_ARGUMENT") ||
+            errorBody.includes("registration token is not a valid")));
+
+      if (isInvalidToken) {
+        staleTokens.push(token);
+        console.warn(
+          `Removing invalid FCM token ending in ${token.slice(-6)} (${response.status})`
+        );
+        continue;
+      }
+
+      lastRetryableError = new Error(
+        `FCM send failed (${response.status}): ${errorBody}`
+      );
+      console.error(lastRetryableError.message);
+    } catch (error) {
+      lastRetryableError =
+        error instanceof Error ? error : new Error(String(error));
+      console.error("FCM send request failed", lastRetryableError.message);
     }
   }
+
+  // Let QStash retry only when every device failed for a reason that might be
+  // temporary. If at least one token accepted the notification (or only stale
+  // tokens were found), the delivery should be considered done.
+  if (delivered === 0 && staleTokens.length === 0 && lastRetryableError) {
+    throw lastRetryableError;
+  }
+
+  return { staleTokens };
 }
 
 async function getFcmAccessToken(serviceAccountKey: string): Promise<string | null> {

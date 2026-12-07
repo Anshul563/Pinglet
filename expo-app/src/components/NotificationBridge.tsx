@@ -5,6 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useNotificationStore } from "@/stores/notificationStore";
 import {
   ensureNotificationChannel,
+  getNotificationPermissionStatus,
   openNotificationTarget,
   registerForPushNotificationsAsync,
   subscribeToPushTokenChanges,
@@ -30,8 +31,16 @@ export function NotificationBridge() {
 
     void (async () => {
       await ensureNotificationChannel();
+      const permission = await getNotificationPermissionStatus();
       if (!cancelled) {
-        await registerForPushNotificationsAsync();
+        // On a fresh install the permission is `undetermined`; ask once, after
+        // sign-in, so a token can actually be registered. A previous denial is
+        // respected and only retried after the user grants it in system
+        // settings or uses the toggle in Settings.
+        await registerForPushNotificationsAsync({
+          requestPermission:
+            permission === Notifications.PermissionStatus.UNDETERMINED,
+        });
       }
     })();
 
