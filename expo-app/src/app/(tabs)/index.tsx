@@ -29,6 +29,7 @@ type Chat = {
   name: string;
   firstName?: string;
   lastName?: string;
+  avatarUrl?: string | null;
   lastMessage: string;
   time: string;
   unreadCount: number;
@@ -85,6 +86,7 @@ export default function Chats() {
         name: `${c.participant.firstName} ${c.participant.lastName}`.trim() || c.participant.username,
         firstName: c.participant.firstName,
         lastName: c.participant.lastName,
+        avatarUrl: c.participant.avatarUrl ?? null,
         lastMessage: "",
         time: "",
         unreadCount: 0,

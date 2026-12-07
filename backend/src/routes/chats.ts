@@ -7,6 +7,7 @@ import {
   chatConversationsTable,
   chatParticipantsTable,
   friendshipsTable,
+  profilesTable,
   usersTable,
   usernamesTable
 } from "../db/schema";
@@ -40,7 +41,8 @@ chatRoutes.get("/", async (c) => {
         id: peerUser.id,
         firstName: peerUser.first_name,
         lastName: peerUser.last_name,
-        username: peerUsername.username
+        username: peerUsername.username,
+        avatarKey: profilesTable.avatar_key
       }
     })
     .from(chatParticipantsTable)
@@ -57,6 +59,7 @@ chatRoutes.get("/", async (c) => {
     )
     .innerJoin(peerUser, eq(peerUser.id, peerParticipant.user_id))
     .leftJoin(peerUsername, eq(peerUsername.user_id, peerParticipant.user_id))
+    .leftJoin(profilesTable, eq(profilesTable.user_id, peerParticipant.user_id))
     .where(
       and(
         eq(chatParticipantsTable.user_id, userId),
@@ -90,14 +93,18 @@ chatRoutes.get("/", async (c) => {
   return ApiResponse.ok(
     c,
     "Chats retrieved",
-    conversations.map((conversation) => ({
-      ...conversation,
-      participant: {
-        ...conversation.participant,
-        online: presence[conversation.participant.id]?.online ?? false,
-        lastSeenAt: presence[conversation.participant.id]?.lastSeenAt ?? null
-      }
-    }))
+    conversations.map((conversation) => {
+      const { avatarKey, ...participant } = conversation.participant;
+      return {
+        ...conversation,
+        participant: {
+          ...participant,
+          avatarUrl: avatarKey ? `/api/avatars/${avatarKey}` : null,
+          online: presence[conversation.participant.id]?.online ?? false,
+          lastSeenAt: presence[conversation.participant.id]?.lastSeenAt ?? null
+        }
+      };
+    })
   );
 });
 
@@ -117,7 +124,8 @@ chatRoutes.get("/:conversationId", async (c) => {
         id: peerUser.id,
         firstName: peerUser.first_name,
         lastName: peerUser.last_name,
-        username: peerUsername.username
+        username: peerUsername.username,
+        avatarKey: profilesTable.avatar_key
       }
     })
     .from(chatParticipantsTable)
@@ -134,6 +142,7 @@ chatRoutes.get("/:conversationId", async (c) => {
     )
     .innerJoin(peerUser, eq(peerUser.id, peerParticipant.user_id))
     .leftJoin(peerUsername, eq(peerUsername.user_id, peerParticipant.user_id))
+    .leftJoin(profilesTable, eq(profilesTable.user_id, peerParticipant.user_id))
     .where(
       and(
         eq(chatParticipantsTable.user_id, userId),
@@ -147,10 +156,12 @@ chatRoutes.get("/:conversationId", async (c) => {
   }
 
   const presence = await getPresence(c.env, [conversation.participant.id]);
+  const { avatarKey, ...participant } = conversation.participant;
   return ApiResponse.ok(c, "Chat retrieved", {
     ...conversation,
     participant: {
-      ...conversation.participant,
+      ...participant,
+      avatarUrl: avatarKey ? `/api/avatars/${avatarKey}` : null,
       online: presence[conversation.participant.id]?.online ?? false,
       lastSeenAt: presence[conversation.participant.id]?.lastSeenAt ?? null
     }

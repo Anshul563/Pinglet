@@ -5,6 +5,7 @@ export interface ChatUser {
   username: string;
   firstName: string;
   lastName: string;
+  avatarUrl?: string | null;
   online?: boolean;
   lastSeenAt?: number | null;
 }

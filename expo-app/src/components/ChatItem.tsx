@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { View, StyleSheet, Text, TouchableOpacity } from "react-native";
 import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
 import { useTheme } from "@/context/ThemeContext";
+import { toAbsoluteAvatarUrl } from "@/lib/avatars";
 
 type Chat = {
   id: string;
@@ -10,13 +12,17 @@ type Chat = {
   lastName?: string;
   lastMessage: string;
   time: string;
-  avatar?: any;
+  avatarUrl?: string | null;
   unreadCount: number;
   online?: boolean;
 };
 
 export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void }) {
   const { theme } = useTheme();
+  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
+
+  const avatarUrl = toAbsoluteAvatarUrl(chat.avatarUrl);
+  const showAvatar = Boolean(avatarUrl) && avatarUrl !== failedAvatar;
 
   const initials = (
     (chat.firstName?.[0] ?? chat.name?.[0] ?? "") +
@@ -25,7 +31,6 @@ export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void })
 
   const unread = chat.unreadCount > 0;
   const preview = chat.lastMessage?.trim() || "No messages yet";
-  const hasMessage = Boolean(chat.lastMessage?.trim());
   const countLabel = chat.unreadCount > 99 ? "99+" : String(chat.unreadCount);
 
   const handlePress = () => {
@@ -35,34 +40,27 @@ export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void })
 
   return (
     <TouchableOpacity
-      style={[
-        styles.row,
-        unread && { backgroundColor: theme.accentSoft },
-      ]}
+      style={styles.row}
       onPress={handlePress}
-      activeOpacity={0.75}
+      activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityLabel={`${chat.name}${unread ? `, ${chat.unreadCount} unread` : ""}. ${preview}`}
       accessibilityHint="Opens this chat"
     >
       <View style={styles.avatarWrap}>
-        <View
-          style={[
-            styles.avatar,
-            {
-              backgroundColor: unread ? theme.accent : theme.surface,
-              borderColor: unread ? "transparent" : theme.border,
-            },
-          ]}
-        >
-          {chat.avatar ? (
-            <Image source={chat.avatar} style={styles.avatarImage} contentFit="cover" />
+        <View style={[styles.avatar, { backgroundColor: theme.accentSoft }]}>
+          {showAvatar && avatarUrl ? (
+            <Image
+              source={{ uri: avatarUrl }}
+              style={styles.avatarImage}
+              contentFit="cover"
+              recyclingKey={chat.id}
+              transition={120}
+              onError={() => setFailedAvatar(avatarUrl)}
+            />
           ) : (
             <Text
-              style={[
-                styles.avatarInitials,
-                { color: unread ? theme.white : theme.accent },
-              ]}
+              style={[styles.avatarInitials, { color: theme.accent }]}
               maxFontSizeMultiplier={1.2}
             >
               {initials || "?"}
@@ -71,22 +69,19 @@ export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void })
         </View>
         {chat.online ? (
           <View
-            style={[
-              styles.onlineDot,
-              { borderColor: unread ? theme.accentSoft : theme.background },
-            ]}
+            style={[styles.onlineDot, { borderColor: theme.background }]}
           />
         ) : null}
       </View>
 
       <View style={styles.body}>
-        <View style={styles.headerRow}>
+        <View style={styles.topRow}>
           <Text
             style={[
               styles.name,
               {
                 color: theme.text,
-                fontFamily: unread ? "OutfitBold" : "OutfitSemiBold",
+                fontFamily: unread ? "OutfitSemiBold" : "OutfitMedium",
               },
             ]}
             numberOfLines={1}
@@ -100,7 +95,7 @@ export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void })
                 styles.time,
                 {
                   color: unread ? theme.accent : theme.muted,
-                  fontFamily: unread ? "OutfitSemiBold" : "OutfitMedium",
+                  fontFamily: unread ? "OutfitSemiBold" : "Outfit",
                 },
               ]}
               numberOfLines={1}
@@ -111,13 +106,13 @@ export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void })
           ) : null}
         </View>
 
-        <View style={styles.previewRow}>
+        <View style={styles.bottomRow}>
           <Text
             style={[
               styles.preview,
               {
-                color: unread && hasMessage ? theme.text : theme.muted,
-                fontFamily: unread && hasMessage ? "OutfitMedium" : "Outfit",
+                color: unread ? theme.text : theme.muted,
+                fontFamily: unread ? "OutfitMedium" : "Outfit",
               },
             ]}
             numberOfLines={1}
@@ -149,7 +144,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 10,
   },
   avatarWrap: {
     width: AVATAR_SIZE,
@@ -160,38 +155,36 @@ const styles = StyleSheet.create({
     width: AVATAR_SIZE,
     height: AVATAR_SIZE,
     borderRadius: AVATAR_SIZE / 2,
-    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
-  },
-  onlineDot: {
-    position: "absolute",
-    right: -1,
-    bottom: -1,
-    width: 13,
-    height: 13,
-    borderRadius: 6.5,
-    borderWidth: 2,
-    backgroundColor: "#22C55E",
   },
   avatarImage: {
     width: "100%",
     height: "100%",
   },
   avatarInitials: {
-    fontSize: 17,
-    fontFamily: "OutfitBold",
+    fontSize: 16,
+    fontFamily: "OutfitSemiBold",
+  },
+  onlineDot: {
+    position: "absolute",
+    right: 0,
+    bottom: 0,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 2,
+    backgroundColor: "#22C55E",
   },
   body: {
     flex: 1,
     justifyContent: "center",
   },
-  headerRow: {
+  topRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginBottom: 3,
   },
   name: {
     flex: 1,
@@ -203,10 +196,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
   },
-  previewRow: {
+  bottomRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+    marginTop: 2,
   },
   preview: {
     flex: 1,
