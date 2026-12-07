@@ -454,12 +454,14 @@ export default function ChatScreen() {
 
           if (data?.type === "message" && data?.message) {
             const m = data.message as ChatMessage;
-            // A delivered message means they are done typing.
-            if (peerTypingTimerRef.current) {
-              clearTimeout(peerTypingTimerRef.current);
-              peerTypingTimerRef.current = null;
+            if (m.senderId !== currentUserIdRef.current) {
+              // A message from the peer means they are done typing.
+              if (peerTypingTimerRef.current) {
+                clearTimeout(peerTypingTimerRef.current);
+                peerTypingTimerRef.current = null;
+              }
+              setPeerTyping(false);
             }
-            setPeerTyping(false);
             setMessages((prev) => {
               if (prev.some((x) => x.id === m.id)) return prev;
               return [...prev, m];
