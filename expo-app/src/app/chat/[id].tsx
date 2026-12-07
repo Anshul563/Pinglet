@@ -57,6 +57,44 @@ import {
 } from "@/lib/chatThemes";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+const MONTHS_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+type ChatListRow =
+  | { type: "date"; key: string; label: string }
+  | { type: "message"; key: string; message: ChatMessage };
+
+/** Calendar-day number in UTC so DST changes cannot shift the day boundary. */
+function dayNumber(date: Date): number {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
+}
+
+function formatDateChip(timestamp: number): string {
+  const date = new Date(timestamp);
+  const today = new Date();
+  const dayDifference = dayNumber(today) - dayNumber(date);
+
+  if (dayDifference === 0) return "Today";
+  if (dayDifference === 1) return "Yesterday";
+
+  const dayAndMonth = `${date.getDate()} ${MONTHS_SHORT[date.getMonth()]}`;
+  return date.getFullYear() === today.getFullYear()
+    ? dayAndMonth
+    : `${dayAndMonth} ${date.getFullYear()}`;
+}
+
 export default function ChatScreen() {
   const {
     id,
@@ -91,13 +129,12 @@ export default function ChatScreen() {
     "connecting" | "open" | "reconnecting"
   >("connecting");
   const [appBarHeight, setAppBarHeight] = useState(0);
-  const [composerHeight, setComposerHeight] = useState(0);
   const socketRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingMessagesRef = useRef<
     { clientMessageId: string; text: string }[]
   >([]);
-  const flatListRef = useRef<FlatList<ChatMessage>>(null);
+  const flatListRef = useRef<FlatList<ChatListRow>>(null);
   const [peerInfo, setPeerInfo] = useState<ChatUser | null>(null);
   const [peerPresence, setPeerPresence] = useState<PresenceState | null>(null);
   const [peerTyping, setPeerTyping] = useState(false);
@@ -156,9 +193,27 @@ export default function ChatScreen() {
     setAppBarHeight(event.nativeEvent.layout.height);
   }, []);
 
-  const handleComposerLayout = useCallback((event: LayoutChangeEvent) => {
-    setComposerHeight(event.nativeEvent.layout.height);
-  }, []);
+  // Insert a date chip whenever the calendar day changes so long histories stay
+  // readable at a glance.
+  const listRows = useMemo<ChatListRow[]>(() => {
+    const rows: ChatListRow[] = [];
+    let previousDay: number | null = null;
+
+    for (const message of messages) {
+      const day = dayNumber(new Date(message.createdAt));
+      if (day !== previousDay) {
+        rows.push({
+          type: "date",
+          key: `date-${message.id}`,
+          label: formatDateChip(message.createdAt),
+        });
+        previousDay = day;
+      }
+      rows.push({ type: "message", key: message.id, message });
+    }
+
+    return rows;
+  }, [messages]);
 
   const loadMessages = useCallback(async () => {
     if (!conversationId) return;
@@ -548,8 +603,26 @@ export default function ChatScreen() {
     setDraft("");
   };
 
-  const renderItem = ({ item }: { item: ChatMessage }) => {
-    const isMine = item.senderId === user?.id;
+  const renderItem = ({ item }: { item: ChatListRow }) => {
+    if (item.type === "date") {
+      return (
+        <View style={styles.dateRow}>
+          <View
+            style={[
+              styles.dateChip,
+              { backgroundColor: withAlpha(palette.text, 0.08) },
+            ]}
+          >
+            <Text style={[styles.dateChipText, { color: palette.muted }]}>
+              {item.label}
+            </Text>
+          </View>
+        </View>
+      );
+    }
+
+    const message = item.message;
+    const isMine = message.senderId === user?.id;
     const bubbleColor = isMine ? palette.myBubble : palette.otherBubble;
     const bubbleText = isMine ? palette.myBubbleText : palette.otherBubbleText;
     return (
@@ -566,14 +639,14 @@ export default function ChatScreen() {
             },
           ]}
         >
-          <Text style={[styles.bubbleText, { color: bubbleText }]}>{item.text}</Text>
+          <Text style={[styles.bubbleText, { color: bubbleText }]}>{message.text}</Text>
           <Text
             style={[
               styles.bubbleTime,
               { color: isMine ? withAlpha(palette.myBubbleText, 0.7) : palette.muted },
             ]}
           >
-            {new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+            {new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </Text>
         </View>
       </View>
@@ -651,12 +724,12 @@ export default function ChatScreen() {
             <FlatList
               ref={flatListRef}
               style={styles.list}
-              data={messages}
+              data={listRows}
               renderItem={renderItem}
-              keyExtractor={(item) => item.id}
+              keyExtractor={(item) => item.key}
               contentContainerStyle={[
                 styles.listContent,
-                { paddingTop: appBarHeight, paddingBottom: composerHeight },
+                { paddingTop: appBarHeight },
               ]}
               onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
               ListEmptyComponent={() => (
@@ -710,7 +783,6 @@ export default function ChatScreen() {
           <View
             style={styles.composerDock}
             pointerEvents="box-none"
-            onLayout={handleComposerLayout}
           >
             <LinearGradient
               pointerEvents="none"
@@ -772,12 +844,7 @@ const styles = StyleSheet.create({
     paddingBottom: 16,
   },
   composerDock: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 10,
-    paddingTop: 16,
+    paddingTop: 12,
   },
   fadeFill: {
     position: "absolute",
@@ -787,6 +854,18 @@ const styles = StyleSheet.create({
     bottom: 0,
   },
   bubbleRow: { marginVertical: 4, flexDirection: "row" },
+  dateRow: { alignItems: "center", marginTop: 12, marginBottom: 4 },
+  dateChip: {
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  dateChipText: {
+    fontSize: 11,
+    fontFamily: "Outfit",
+    letterSpacing: 0.2,
+    textTransform: "uppercase",
+  },
   bubbleRowMine: { justifyContent: "flex-end" },
   bubbleRowTheirs: { justifyContent: "flex-start" },
   bubble: { maxWidth: "78%", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16 },
