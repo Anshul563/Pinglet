@@ -5,6 +5,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import ArrowLeft01Icon from "@hugeicons/core-free-icons/ArrowLeft01Icon";
@@ -17,7 +18,6 @@ interface ChatAppBarProps {
   initials?: string;
   avatarUri?: string | null;
   subtitle?: string;
-  statusDotColor?: string;
   onBack: () => void;
   onTitlePress?: () => void;
   onCallPress?: () => void;
@@ -38,7 +38,6 @@ export function ChatAppBar({
   initials,
   avatarUri,
   subtitle,
-  statusDotColor,
   onBack,
   onTitlePress,
   onCallPress,
@@ -47,6 +46,9 @@ export function ChatAppBar({
 }: ChatAppBarProps) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
+  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
+
+  const showAvatar = Boolean(avatarUri) && avatarUri !== failedAvatar;
 
   const surface = colors?.surface ?? theme.surface;
   const border = colors?.border ?? theme.pillBorder;
@@ -89,8 +91,13 @@ export function ChatAppBar({
           accessibilityLabel={`Open ${title} profile`}
         >
           <View style={[styles.avatar, { backgroundColor: accentColor }]}>
-            {avatarUri ? (
-              <Image source={{ uri: avatarUri }} style={styles.avatarImage} />
+            {showAvatar && avatarUri ? (
+              <Image
+                source={{ uri: avatarUri }}
+                style={styles.avatarImage}
+                resizeMode="cover"
+                onError={() => setFailedAvatar(avatarUri)}
+              />
             ) : (
               <Text style={[styles.avatarInitials, { color: theme.white }]}>
                 {initials || "?"}
@@ -107,20 +114,13 @@ export function ChatAppBar({
               {title}
             </Text>
             {subtitle ? (
-              <View style={styles.subtitleRow}>
-                {statusDotColor ? (
-                  <View
-                    style={[styles.dot, { backgroundColor: statusDotColor }]}
-                  />
-                ) : null}
-                <Text
-                  style={[styles.subtitle, { color: mutedColor }]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.2}
-                >
-                  {subtitle}
-                </Text>
-              </View>
+              <Text
+                style={[styles.subtitle, { color: mutedColor }]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+              >
+                {subtitle}
+              </Text>
             ) : null}
           </View>
         </TouchableOpacity>
@@ -215,21 +215,11 @@ const styles = StyleSheet.create({
     fontFamily: "OutfitSemiBold",
     includeFontPadding: false,
   },
-  subtitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
   subtitle: {
     flexShrink: 1,
     fontSize: 13,
     lineHeight: 16,
-    fontFamily: "OutfitMedium",
+    fontFamily: "Outfit",
     includeFontPadding: false,
   },
   actions: {

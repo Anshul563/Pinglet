@@ -32,6 +32,7 @@ import {
   type ChatUser,
   createWebSocket,
 } from "@/lib/chat";
+import { toAbsoluteAvatarUrl } from "@/lib/avatars";
 import {
   EMPTY_PRESENCE,
   formatLastSeen,
@@ -110,6 +111,9 @@ export default function ChatScreen() {
   const initials = (
     (peerFirstName[0] ?? displayName[0] ?? "") + (peerLastName[0] ?? "")
   ).toUpperCase();
+  const peerAvatarUri = peerInfo?.avatarUrl
+    ? toAbsoluteAvatarUrl(peerInfo.avatarUrl)
+    : null;
 
   const palette = useMemo(
     () =>
@@ -121,22 +125,19 @@ export default function ChatScreen() {
 
   const presenceLabel = useMemo(() => {
     if (connectionState === "connecting") {
-      return { label: "connecting", color: palette.muted };
+      return "connecting";
     }
     if (connectionState === "reconnecting") {
-      return { label: "reconnecting", color: palette.muted };
+      return "reconnecting";
     }
     if (!peerPresence) {
-      return { label: "connecting", color: palette.muted };
+      return "connecting";
     }
     if (peerPresence.online) {
-      return { label: "online", color: "#22C55E" };
+      return "online";
     }
-    return {
-      label: formatLastSeen(peerPresence.lastSeenAt),
-      color: palette.muted,
-    };
-  }, [connectionState, peerPresence, palette.muted]);
+    return formatLastSeen(peerPresence.lastSeenAt);
+  }, [connectionState, peerPresence]);
 
   // Fade from the wallpaper's background colour to a fully transparent version
   // of it. Using an explicit alpha avoids the gray tint some Android devices
@@ -534,8 +535,8 @@ export default function ChatScreen() {
             <ChatAppBar
               title={displayName}
               initials={initials}
-              subtitle={presenceLabel.label}
-              statusDotColor={presenceLabel.color}
+              avatarUri={peerAvatarUri}
+              subtitle={presenceLabel}
               onBack={() => router.back()}
               onMenuPress={() => setMenuOpen(true)}
               colors={
