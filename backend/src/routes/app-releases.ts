@@ -62,16 +62,43 @@ appReleaseRoutes.get("/releases/:id/apk", async (c) => {
     return c.body(null, 304, { ETag: etag });
   }
 
-  const object = await c.env.APP_RELEASES.get(release.apkKey);
-  if (!object || object.size !== release.sizeBytes) {
+  const rangeHeader = c.req.header("Range");
+  let range: { offset: number; length: number } | undefined;
+  let contentRange: string | undefined;
+  if (rangeHeader) {
+    const match = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader.trim());
+    if (match) {
+      const start = Number(match[1]);
+      const requestedEnd = match[2]
+        ? Number(match[2])
+        : release.sizeBytes - 1;
+      if (start >= release.sizeBytes || requestedEnd < start) {
+        return c.body(null, 416, {
+          "Accept-Ranges": "bytes",
+          "Content-Range": `bytes */${release.sizeBytes}`
+        });
+      }
+      const end = Math.min(requestedEnd, release.sizeBytes - 1);
+      range = { offset: start, length: end - start + 1 };
+      contentRange = `bytes ${start}-${end}/${release.sizeBytes}`;
+    }
+  }
+
+  const object = await c.env.APP_RELEASES.get(
+    release.apkKey,
+    range ? { range } : undefined
+  );
+  if (!object || (!range && object.size !== release.sizeBytes)) {
     return ApiResponse.notFound(c, "Release APK not found");
   }
 
-  return c.body(object.body, 200, {
+  return c.body(object.body, range ? 206 : 200, {
     "Content-Type": "application/vnd.android.package-archive",
-    "Content-Length": String(object.size),
+    "Content-Length": String(range ? range.length : object.size),
     "Content-Disposition": `attachment; filename="pinglet-${c.req.param("id")}.apk"`,
     "Cache-Control": "public, max-age=31536000, immutable",
+    "Accept-Ranges": "bytes",
+    ...(contentRange ? { "Content-Range": contentRange } : {}),
     ETag: etag
   });
 });

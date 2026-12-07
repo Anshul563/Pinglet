@@ -76,9 +76,26 @@ version code, APK SHA-256, byte size, and notes. PUT the APK bytes to the return
 `uploadUrl` using `application/vnd.android.package-archive`, then activate that
 release. The app streams APKs from `/app/releases/:id/apk` over HTTPS and checks
 the APK's exact size and SHA-256 before opening Android's package installer.
+Downloads resume after a pause or network interruption and fall back to a fresh
+retry if the server cannot resume them.
 
-To test end to end, build and install sideload v1 with `android.versionCode: 1`,
-publish and activate v2 with version code `2`, then open v1. Keep the same Android
-application ID and signing key for both builds. Set v2's
+To test end to end, build and install sideload v1 with `android.versionCode: 1`
+in `app.json`, publish and activate v2 with version code `2` and the same Android
+application ID and signing key, then open v1. Set v2's
 `minSupportedVersionCode` to `1` for an optional update, or `2` to verify the
-forced-update flow.
+forced-update flow. The update modal only appears in a native sideload build, so
+build v1 with `SIDELOAD_BUILD=true` and install the resulting APK before opening
+it. Bump `android.versionCode` to `2` for the second build.
+
+A minimal admin upload looks like this (the token must belong to an admin user):
+
+```sh
+SHA=$(sha256sum app-release.apk | cut -d' ' -f1)
+SIZE=$(stat -c%s app-release.apk)
+curl -X POST "$API/api/admin/app/releases" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d "{\"versionCode\":2,\"versionName\":\"1.0.1\",\"minSupportedVersionCode\":1,\"sha256\":\"$SHA\",\"sizeBytes\":$SIZE,\"notes\":[\"Bug fixes\"]}"
+# PUT app-release.apk to data.uploadUrl with the same Authorization header and
+# Content-Type: application/vnd.android.package-archive
+# Then POST /api/admin/app/releases/<id>/activate
+```

@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
-import { Directory, File, Paths } from "expo-file-system";
+import {
+  Directory,
+  DownloadTask,
+  File,
+  Paths,
+  type DownloadPauseState
+} from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 import { AppState, Platform } from "react-native";
 import { API_BASE_URL } from "@/lib/api";
@@ -10,8 +16,10 @@ const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 const LAST_CHECK_KEY = "app_update_last_check";
 const LAST_RELEASE_KEY = "app_update_last_release";
 const DISMISSED_VERSION_KEY = "app_update_dismissed_version";
+const DOWNLOAD_STATE_KEY = "app_update_download_state";
 const APK_MIME_TYPE = "application/vnd.android.package-archive";
 const INSTALL_PERMISSION_FLAG = 1;
+const DISK_SPACE_MARGIN_BYTES = 5 * 1024 * 1024;
 
 export type AppUpdateStatus =
   | "idle"
@@ -77,6 +85,68 @@ function apkFileForRelease(release: AppRelease): File {
   );
 }
 
+type SavedDownloadState = {
+  versionCode: number;
+  sha256: string;
+  apkUrl: string;
+  state: DownloadPauseState;
+};
+
+async function readSavedDownload(
+  release: AppRelease,
+  file: File
+): Promise<DownloadPauseState | null> {
+  try {
+    const raw = await SecureStore.getItemAsync(DOWNLOAD_STATE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedDownloadState>;
+    const state = parsed.state;
+    if (
+      parsed.versionCode !== release.latestVersionCode
+      || parsed.sha256?.toLowerCase() !== release.sha256.toLowerCase()
+      || parsed.apkUrl !== release.apkUrl
+      || !state
+      || typeof state !== "object"
+      || state.fileUri !== file.uri
+      || typeof state.url !== "string"
+    ) {
+      return null;
+    }
+    return state;
+  } catch (error) {
+    console.warn("Could not restore the paused APK download", error);
+    return null;
+  }
+}
+
+async function persistPausedDownload(
+  release: AppRelease,
+  task: DownloadTask
+): Promise<boolean> {
+  try {
+    if (task.state !== "paused") return false;
+    const saved: SavedDownloadState = {
+      versionCode: release.latestVersionCode,
+      sha256: release.sha256.toLowerCase(),
+      apkUrl: release.apkUrl,
+      state: task.savable()
+    };
+    await SecureStore.setItemAsync(DOWNLOAD_STATE_KEY, JSON.stringify(saved));
+    return true;
+  } catch (error) {
+    console.warn("Could not save the paused APK download", error);
+    return false;
+  }
+}
+
+async function clearSavedDownload(): Promise<void> {
+  try {
+    await SecureStore.deleteItemAsync(DOWNLOAD_STATE_KEY);
+  } catch (error) {
+    console.warn("Could not clear the paused APK download", error);
+  }
+}
+
 function getErrorMessage(error: unknown): string {
   const detail = error instanceof Error ? error.message : String(error);
   if (/no space|enospc|disk full|not enough storage/i.test(detail)) {
@@ -111,6 +181,7 @@ export function useAppUpdate(): AppUpdateController | undefined {
   });
   const snapshotRef = useRef(snapshot);
   const checkingRef = useRef(false);
+  const downloadTaskRef = useRef<DownloadTask | null>(null);
 
   const updateSnapshot = useCallback((patch: Partial<UpdateSnapshot>) => {
     const next = { ...snapshotRef.current, ...patch };
@@ -181,6 +252,7 @@ export function useAppUpdate(): AppUpdateController | undefined {
         headers: { Accept: "application/json" }
       });
       if (response.status === 404) {
+        void clearSavedDownload();
         updateSnapshot({
           status: "idle",
           release: null,
@@ -218,6 +290,7 @@ export function useAppUpdate(): AppUpdateController | undefined {
       }
 
       if (data.latestVersionCode <= currentVersionCode) {
+        void clearSavedDownload();
         updateSnapshot({
           status: "idle",
           release: null,
@@ -244,7 +317,13 @@ export function useAppUpdate(): AppUpdateController | undefined {
         dismissedVersionCode: storedDismissedVersionCode
       });
     } catch (error) {
-      updateSnapshot({ status: "error", error: getErrorMessage(error) });
+      if (!snapshotRef.current.release) {
+        updateSnapshot({ status: "error", error: getErrorMessage(error) });
+      } else {
+        // Keep an already available release visible; a failed background
+        // re-check should not turn its Update button into a download retry.
+        console.warn("App update check failed", error);
+      }
     } finally {
       checkingRef.current = false;
     }
@@ -274,19 +353,39 @@ export function useAppUpdate(): AppUpdateController | undefined {
 
     void checkForUpdate();
     const subscription = AppState.addEventListener("change", (nextState) => {
-      if (nextState !== "active") return;
+      if (nextState !== "active") {
+        const task = downloadTaskRef.current;
+        if (
+          snapshotRef.current.status === "downloading"
+          && task?.state === "active"
+        ) {
+          // Resolve the pending download promise with null so it can record a
+          // resumable pause state before the app is suspended.
+          task.pause();
+        }
+        return;
+      }
       if (snapshotRef.current.status === "installing") {
         updateSnapshot({ status: "downloaded", error: null });
       }
       void checkForUpdate();
     });
 
-    return () => subscription.remove();
+    return () => {
+      const task = downloadTaskRef.current;
+      if (task?.state === "active") task.pause();
+      subscription.remove();
+    };
   }, [enabled, checkForUpdate, updateSnapshot]);
 
   const download = useCallback(async () => {
     const release = snapshotRef.current.release;
-    if (!enabled || !release) return;
+    if (
+      !enabled
+      || !release
+      || snapshotRef.current.status === "downloading"
+      || snapshotRef.current.status === "installing"
+    ) return;
 
     const file = apkFileForRelease(release);
     updateSnapshot({ status: "downloading", progress: 0, error: null });
@@ -296,37 +395,81 @@ export function useAppUpdate(): AppUpdateController | undefined {
         throw new Error("APK downloads must use HTTPS.");
       }
 
+      let savedState: DownloadPauseState | null = null;
       if (file.exists) {
         const cachedHash = file.size === release.sizeBytes
           ? await file.digest("SHA-256")
           : "";
         if (cachedHash.toLowerCase() === release.sha256.toLowerCase()) {
+          await clearSavedDownload();
           updateSnapshot({ status: "downloaded", progress: 1, error: null });
           return;
         }
-        file.delete();
+        savedState = await readSavedDownload(release, file);
+        if (!savedState) file.delete();
       }
 
-      const downloaded = await File.downloadFileAsync(apkUrl.toString(), file, {
-        idempotent: true,
-        onProgress: ({ bytesWritten, totalBytes }) => {
-          const progress = totalBytes > 0
-            ? Math.min(1, bytesWritten / totalBytes)
-            : 0;
-          updateSnapshot({ progress });
-        }
-      });
+      const remainingBytes = savedState
+        ? Math.max(0, release.sizeBytes - file.size)
+        : release.sizeBytes;
+      const availableBytes = Paths.availableDiskSpace;
+      if (
+        Number.isFinite(availableBytes)
+        && availableBytes > 0
+        && availableBytes < remainingBytes + DISK_SPACE_MARGIN_BYTES
+      ) {
+        throw new Error(
+          "There is not enough free storage to download this update. Free some space, then retry."
+        );
+      }
+
+      const onProgress = ({
+        bytesWritten,
+        totalBytes
+      }: {
+        bytesWritten: number;
+        totalBytes: number;
+      }) => {
+        const progress = totalBytes > 0
+          ? Math.min(1, bytesWritten / totalBytes)
+          : 0;
+        updateSnapshot({ progress });
+      };
+
+      const task = savedState
+        ? DownloadTask.fromSavable(savedState, { onProgress })
+        : File.createDownloadTask(apkUrl.toString(), file, { onProgress });
+      downloadTaskRef.current = task;
+
+      const downloaded = savedState
+        ? await task.resumeAsync()
+        : await task.downloadAsync();
+      if (!downloaded) {
+        // The app backgrounded (or the task paused itself) before finishing.
+        // Keep the partial file and its resume state for the next attempt.
+        const saved = await persistPausedDownload(release, task);
+        updateSnapshot({
+          status: "available",
+          error: saved
+            ? null
+            : "The download was paused. Tap Update to try again."
+        });
+        return;
+      }
       if (downloaded.size !== release.sizeBytes) {
         throw new Error("The downloaded APK size does not match the published release.");
       }
       const digest = await downloaded.digest("SHA-256");
       if (digest.toLowerCase() !== release.sha256.toLowerCase()) {
+        await clearSavedDownload();
         downloaded.delete();
         throw new Error("The APK failed SHA-256 verification and was deleted.");
       }
 
+      await clearSavedDownload();
       updateSnapshot({ status: "downloaded", progress: 1, error: null });
     } catch (error) {
+      await clearSavedDownload();
       let cleanupError: unknown;
       if (file.exists) {
         try {
@@ -342,12 +485,18 @@ export function useAppUpdate(): AppUpdateController | undefined {
           ? `${message} The incomplete APK could not be removed, so it will not be installed.`
           : message
       });
+    } finally {
+      downloadTaskRef.current = null;
     }
   }, [enabled, updateSnapshot]);
 
   const install = useCallback(async () => {
     const release = snapshotRef.current.release;
-    if (!enabled || !release) return;
+    if (
+      !enabled
+      || !release
+      || snapshotRef.current.status === "installing"
+    ) return;
 
     const file = apkFileForRelease(release);
     updateSnapshot({ status: "installing", error: null });

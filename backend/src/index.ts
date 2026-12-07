@@ -29,9 +29,20 @@ app.use("*", cors({
     }
     return "";
   },
-  allowHeaders: ["Content-Type", "Authorization"],
+  allowHeaders: [
+    "Content-Type",
+    "Authorization",
+    "X-Content-SHA256",
+    "If-None-Match",
+    "Range"
+  ],
   allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-  exposeHeaders: ["Content-Length"],
+  exposeHeaders: [
+    "Content-Length",
+    "Content-Range",
+    "Accept-Ranges",
+    "ETag"
+  ],
   maxAge: 600,
   credentials: true,
 }));

@@ -198,6 +198,11 @@ whose database role is `admin`.
 | `POST` | `/api/admin/app/releases/:id/activate` | Activate an uploaded release |
 | `POST` | `/api/admin/app/releases/:id/deactivate` | Deactivate a release |
 
+Uploads are checked against the declared byte size and SHA-256 before R2 stores
+them, and activation only succeeds once the stored object matches both. The
+public APK route supports HTTP `Range` requests so an interrupted app download
+can resume where it stopped; it also returns an `ETag` for immutable releases.
+
 Supply `versionCode`, `versionName`, `minSupportedVersionCode`, `sha256`,
 `sizeBytes`, and optional string-array `notes` when creating a release. Compute
 `sha256` from the exact APK file before creation (for example with `sha256sum`).

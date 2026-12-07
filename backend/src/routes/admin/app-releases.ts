@@ -137,8 +137,26 @@ adminAppReleaseRoutes.put("/:id/apk", async (c) => {
     return ApiResponse.unprocessable(c, "Uploaded APK size does not match release metadata");
   }
 
-  const body = c.req.raw.body;
-  if (!body) return ApiResponse.badRequest(c, "APK body is required");
+  const body = await c.req.arrayBuffer();
+  if (body.byteLength === 0) {
+    return ApiResponse.badRequest(c, "APK body is required");
+  }
+  if (body.byteLength !== release.size_bytes) {
+    return ApiResponse.unprocessable(c, "Uploaded APK size does not match release metadata");
+  }
+
+  // Verify the bytes we actually received, not just the client-supplied header,
+  // so R2 can only ever hold the APK that the release metadata describes.
+  const digest = await crypto.subtle.digest("SHA-256", body);
+  const actualSha256 = [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  if (actualSha256 !== release.sha256) {
+    return ApiResponse.unprocessable(
+      c,
+      "Uploaded APK SHA-256 does not match release metadata"
+    );
+  }
 
   await c.env.APP_RELEASES.put(release.apk_key, body, {
     httpMetadata: { contentType: "application/vnd.android.package-archive" },
@@ -150,9 +168,13 @@ adminAppReleaseRoutes.put("/:id/apk", async (c) => {
   });
 
   const object = await c.env.APP_RELEASES.head(release.apk_key);
-  if (!object || object.size !== release.size_bytes) {
+  if (
+    !object
+    || object.size !== release.size_bytes
+    || object.customMetadata?.sha256 !== release.sha256
+  ) {
     await c.env.APP_RELEASES.delete(release.apk_key);
-    return ApiResponse.unprocessable(c, "Uploaded APK size does not match release metadata");
+    return ApiResponse.unprocessable(c, "Uploaded APK could not be stored correctly");
   }
 
   return ApiResponse.ok(c, "APK uploaded", {
