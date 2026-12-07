@@ -23,7 +23,7 @@ type AuthActions = {
   setUser: (user: User) => void
 }
 
-const AUTH_STORAGE_KEY = "pinglet_admin_token"
+export const AUTH_STORAGE_KEY = "pinglet_admin_token"
 const USER_STORAGE_KEY = "pinglet_admin_user"
 
 const defaultState: AuthState = {
