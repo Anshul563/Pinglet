@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { createDb } from "../db";
-import { chatParticipantsTable } from "../db/schema";
+import { chatConversationsTable, chatParticipantsTable } from "../db/schema";
 import {
   publishChatMessage,
   publishTypingEvent
@@ -221,7 +221,46 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     );
 
     try {
-      const recipients = await createDb(this.env.DB)
+      const db = createDb(this.env.DB);
+
+      // Keep the D1 chat-list projection in sync. The DO stays the source of
+      // truth; this only mirrors the newest message and per-user unread state
+      // so `GET /api/chats` never has to fan out to every conversation.
+      await db.batch([
+        db
+          .update(chatConversationsTable)
+          .set({
+            last_message_id: stored.id,
+            last_message_text: stored.body,
+            last_message_sender_id: userId,
+            last_message_at: stored.created_at,
+            summary_synced_at: stored.created_at
+          })
+          .where(eq(chatConversationsTable.id, conversationId)),
+        db
+          .update(chatParticipantsTable)
+          .set({
+            unread_count: sql`${chatParticipantsTable.unread_count} + 1`
+          })
+          .where(
+            and(
+              eq(chatParticipantsTable.conversation_id, conversationId),
+              ne(chatParticipantsTable.user_id, userId)
+            )
+          ),
+        // Sending implies the sender has seen everything up to this message.
+        db
+          .update(chatParticipantsTable)
+          .set({ unread_count: 0, last_read_at: stored.created_at })
+          .where(
+            and(
+              eq(chatParticipantsTable.conversation_id, conversationId),
+              eq(chatParticipantsTable.user_id, userId)
+            )
+          )
+      ]);
+
+      const recipients = await db
         .select({ userId: chatParticipantsTable.user_id })
         .from(chatParticipantsTable)
         .where(
@@ -232,23 +271,22 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
         );
 
       if (recipients.length) {
-        await new NotificationService(createDb(this.env.DB), this.env)
-          .createNotification({
-            type: "message",
-            actorId: userId,
-            targetUserIds: recipients.map((recipient) => recipient.userId),
-            targetConversationId: conversationId,
-            title: "New message",
-            body: stored.body,
-            data: {
-              conversationId,
-              messageId: stored.id
-            },
-            channels: ["in_app", "push"]
-          });
+        await new NotificationService(db, this.env).createNotification({
+          type: "message",
+          actorId: userId,
+          targetUserIds: recipients.map((recipient) => recipient.userId),
+          targetConversationId: conversationId,
+          title: "New message",
+          body: stored.body,
+          data: {
+            conversationId,
+            messageId: stored.id
+          },
+          channels: ["in_app", "push"]
+        });
       }
     } catch (error) {
-      console.error("Could not create chat message notification", error);
+      console.error("Could not update chat summary or notification", error);
     }
 
     return { message, duplicate: false };

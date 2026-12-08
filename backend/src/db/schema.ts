@@ -70,13 +70,27 @@ export const chatConversationsTable = sqliteTable("chat_conversations", {
   id: text().primaryKey(),
   direct_key: text().notNull().unique(),
   created_by: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
-  created_at: int().notNull()
-});
+  created_at: int().notNull(),
+  // Denormalised copy of the newest message so the chat list can be rendered
+  // with one D1 query instead of calling the per-conversation Durable Object.
+  last_message_id: text(),
+  last_message_text: text(),
+  last_message_sender_id: text(),
+  last_message_at: int(),
+  // Set once the summary above has been backfilled from the Durable Object.
+  summary_synced_at: int()
+}, (table) => [
+  index("idx_chat_conversations_last_message").on(table.last_message_at)
+]);
 
 export const chatParticipantsTable = sqliteTable("chat_participants", {
   conversation_id: text().notNull().references(() => chatConversationsTable.id, { onDelete: "cascade" }),
   user_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
-  joined_at: int().notNull()
+  joined_at: int().notNull(),
+  // Per-user read cursor: unread_count is incremented when the peer sends a
+  // message and reset when this user opens the conversation.
+  last_read_at: int(),
+  unread_count: int().notNull().default(0)
 }, (table) => [
   primaryKey({ columns: [table.conversation_id, table.user_id] }),
   index("idx_chat_participants_user").on(table.user_id, table.conversation_id)

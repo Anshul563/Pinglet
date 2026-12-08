@@ -26,6 +26,11 @@ export const chatRoutes = new Hono<AppEnv>();
 
 chatRoutes.use("*", requireAuth);
 
+// Older conversations predate the D1 last-message projection. Backfill a small
+// batch per list request from the Durable Object so existing chats show their
+// real preview without making the list endpoint fan out to every room.
+const CHAT_SUMMARY_BACKFILL_LIMIT = 10;
+
 chatRoutes.get("/", async (c) => {
   const userId = c.get("userId");
   const db = c.get("db");
@@ -37,6 +42,11 @@ chatRoutes.get("/", async (c) => {
     .select({
       id: chatConversationsTable.id,
       createdAt: chatConversationsTable.created_at,
+      lastMessage: chatConversationsTable.last_message_text,
+      lastMessageAt: chatConversationsTable.last_message_at,
+      lastMessageSenderId: chatConversationsTable.last_message_sender_id,
+      summarySyncedAt: chatConversationsTable.summary_synced_at,
+      unreadCount: chatParticipantsTable.unread_count,
       participant: {
         id: peerUser.id,
         firstName: peerUser.first_name,
@@ -82,8 +92,75 @@ chatRoutes.get("/", async (c) => {
         )
       )
     )
-    .orderBy(desc(chatConversationsTable.created_at))
+    .orderBy(
+      desc(
+        sql`COALESCE(${chatConversationsTable.last_message_at}, ${chatConversationsTable.created_at})`
+      )
+    )
     .limit(50);
+
+  const backfill = conversations
+    .filter((conversation) => conversation.summarySyncedAt === null)
+    .slice(0, CHAT_SUMMARY_BACKFILL_LIMIT);
+
+  const summaries = new Map<
+    string,
+    {
+      lastMessage: string | null;
+      lastMessageAt: number | null;
+      lastMessageSenderId: string | null;
+    }
+  >();
+
+  if (backfill.length > 0) {
+    const fetched = await Promise.all(
+      backfill.map(async (conversation) => {
+        try {
+          const page = await c.env.CHAT_ROOMS.getByName(
+            conversation.id
+          ).getMessages({ limit: 1 });
+          return { conversation, latest: page.messages[0] ?? null };
+        } catch (error) {
+          console.error(
+            "Could not backfill chat summary",
+            conversation.id,
+            error
+          );
+          return { conversation, latest: null };
+        }
+      })
+    );
+
+    const now = Date.now();
+    const updates = fetched.map(({ conversation, latest }) => {
+      summaries.set(conversation.id, {
+        lastMessage: latest?.text ?? null,
+        lastMessageAt: latest?.createdAt ?? null,
+        lastMessageSenderId: latest?.senderId ?? null
+      });
+      return db
+        .update(chatConversationsTable)
+        .set({
+          last_message_id: latest?.id ?? null,
+          last_message_text: latest?.text ?? null,
+          last_message_sender_id: latest?.senderId ?? null,
+          last_message_at: latest?.createdAt ?? null,
+          summary_synced_at: now
+        })
+        .where(eq(chatConversationsTable.id, conversation.id));
+    });
+
+    try {
+      await db.batch(
+        updates as [
+          (typeof updates)[number],
+          ...(typeof updates)[number][]
+        ]
+      );
+    } catch (error) {
+      console.error("Could not persist backfilled chat summaries", error);
+    }
+  }
 
   const presence = await getPresence(
     c.env,
@@ -95,8 +172,20 @@ chatRoutes.get("/", async (c) => {
     "Chats retrieved",
     conversations.map((conversation) => {
       const { avatarKey, ...participant } = conversation.participant;
+      const summary = summaries.get(conversation.id);
       return {
-        ...conversation,
+        id: conversation.id,
+        createdAt: conversation.createdAt,
+        lastMessage: summary
+          ? summary.lastMessage
+          : conversation.lastMessage,
+        lastMessageAt: summary
+          ? summary.lastMessageAt
+          : conversation.lastMessageAt,
+        lastMessageSenderId: summary
+          ? summary.lastMessageSenderId
+          : conversation.lastMessageSenderId,
+        unreadCount: conversation.unreadCount,
         participant: {
           ...participant,
           avatarUrl: avatarKey ? `/api/avatars/${avatarKey}` : null,
@@ -120,6 +209,10 @@ chatRoutes.get("/:conversationId", async (c) => {
     .select({
       id: chatConversationsTable.id,
       createdAt: chatConversationsTable.created_at,
+      lastMessage: chatConversationsTable.last_message_text,
+      lastMessageAt: chatConversationsTable.last_message_at,
+      lastMessageSenderId: chatConversationsTable.last_message_sender_id,
+      unreadCount: chatParticipantsTable.unread_count,
       participant: {
         id: peerUser.id,
         firstName: peerUser.first_name,
@@ -166,6 +259,32 @@ chatRoutes.get("/:conversationId", async (c) => {
       lastSeenAt: presence[conversation.participant.id]?.lastSeenAt ?? null
     }
   });
+});
+
+/**
+ * POST /api/chats/:conversationId/read
+ * Clear the caller's unread counter for this conversation.
+ */
+chatRoutes.post("/:conversationId/read", async (c) => {
+  const conversationId = c.req.param("conversationId");
+  const userId = c.get("userId");
+  if (!(await isChatParticipant(c.get("db"), conversationId, userId))) {
+    return ApiResponse.notFound(c, "Chat not found");
+  }
+
+  const readAt = Date.now();
+  await c
+    .get("db")
+    .update(chatParticipantsTable)
+    .set({ unread_count: 0, last_read_at: readAt })
+    .where(
+      and(
+        eq(chatParticipantsTable.conversation_id, conversationId),
+        eq(chatParticipantsTable.user_id, userId)
+      )
+    );
+
+  return ApiResponse.ok(c, "Chat marked read", { lastReadAt: readAt });
 });
 
 chatRoutes.post("/direct", async (c) => {

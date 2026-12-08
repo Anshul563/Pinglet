@@ -14,6 +14,12 @@ export interface ChatConversation {
   id: string;
   createdAt: number;
   participant: ChatUser;
+  /** Newest message preview, mirrored from the Durable Object by the API. */
+  lastMessage?: string | null;
+  lastMessageAt?: number | null;
+  lastMessageSenderId?: string | null;
+  /** Unread messages for the signed-in user in this conversation. */
+  unreadCount?: number;
 }
 
 export interface ChatMessage {
@@ -25,7 +31,7 @@ export interface ChatMessage {
 }
 
 export async function getConversations(): Promise<ChatConversation[] | null> {
-  const result = await apiRequest<{ id: string; createdAt: number; participant: ChatUser }[]>(
+  const result = await apiRequest<ChatConversation[]>(
     "GET",
     "/api/chats",
     undefined,
@@ -98,6 +104,19 @@ export async function sendChatMessage(
   );
   if (!result.success || !result.data) return null;
   return result.data;
+}
+
+/** Clear this user's unread counter for a conversation. */
+export async function markConversationRead(
+  conversationId: string
+): Promise<boolean> {
+  const result = await apiRequest(
+    "POST",
+    `/api/chats/${encodeURIComponent(conversationId)}/read`,
+    {},
+    { authenticated: true }
+  );
+  return !!result.success;
 }
 
 export async function searchUsers(query: string): Promise<ChatUser[]> {

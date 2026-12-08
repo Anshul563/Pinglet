@@ -16,9 +16,9 @@ import { TopAppBar } from "@/components/TopAppBar";
 import { ChatItem } from "@/components/ChatItem";
 import { FilterSheet } from "@/components/FilterSheet";
 import { useFilterStore, type CustomFilter } from "@/stores/filterStore";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useAuth } from "@/context/AuthContext";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getConversations, type ChatConversation } from "@/lib/chat";
 import { getAccessToken } from "@/lib/api";
 import { getPresence } from "@/lib/presence";
@@ -37,6 +37,7 @@ type Chat = {
   lastMessage: string;
   time: string;
   unreadCount: number;
+  lastMessageIsMine: boolean;
   favorite?: boolean;
   group?: boolean;
   online: boolean;
@@ -54,9 +55,48 @@ const FILTERS: { key: Filter; label: string }[] = [
 
 const CUSTOM_PREFIX = "custom:";
 
+/**
+ * Compact timestamp for the chat list, similar to WhatsApp: the time for
+ * today, "Yesterday", the weekday within the last week, then a date.
+ */
+function formatChatListTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) {
+    return date.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) {
+    return "Yesterday";
+  }
+
+  const dayStart = (value: Date) =>
+    new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const daysAgo = Math.round((dayStart(now) - dayStart(date)) / 86_400_000);
+  if (daysAgo >= 0 && daysAgo < 7) {
+    return date.toLocaleDateString([], { weekday: "short" });
+  }
+
+  return date.toLocaleDateString([], {
+    day: "2-digit",
+    month: "2-digit",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "2-digit" }),
+  });
+}
+
 /** Map the API conversation shape to the row rendered by the chat list. */
-function toChat(conversation: ChatConversation): Chat {
+function toChat(
+  conversation: ChatConversation,
+  currentUserId: string | undefined
+): Chat {
   const { participant } = conversation;
+  const lastMessage = conversation.lastMessage?.trim() ?? "";
+  const lastMessageAt = conversation.lastMessageAt;
   return {
     id: conversation.id,
     participantId: participant.id,
@@ -66,9 +106,13 @@ function toChat(conversation: ChatConversation): Chat {
     firstName: participant.firstName,
     lastName: participant.lastName,
     avatarUrl: participant.avatarUrl ?? null,
-    lastMessage: "",
-    time: "",
-    unreadCount: 0,
+    lastMessage,
+    time: lastMessageAt ? formatChatListTime(lastMessageAt) : "",
+    unreadCount: conversation.unreadCount ?? 0,
+    lastMessageIsMine:
+      lastMessage.length > 0 &&
+      !!currentUserId &&
+      conversation.lastMessageSenderId === currentUserId,
     online: participant.online ?? false,
     lastSeenAt: participant.lastSeenAt ?? null,
   };
@@ -84,6 +128,7 @@ export default function Chats() {
   const [error, setError] = useState<string | null>(null);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [editingFilter, setEditingFilter] = useState<CustomFilter | null>(null);
+  const hasLoadedRef = useRef(false);
 
   const customFilters = useFilterStore((state) => state.filters);
   const hydrateFilters = useFilterStore((state) => state.hydrate);
@@ -107,9 +152,9 @@ export default function Chats() {
     const cached = await loadCachedConversations(userId);
     const hasCached = cached.length > 0;
     if (hasCached) {
-      setChats(cached.map(toChat));
+      setChats(cached.map((conversation) => toChat(conversation, userId)));
       setLoading(false);
-    } else {
+    } else if (!hasLoadedRef.current) {
       setLoading(true);
     }
 
@@ -130,24 +175,40 @@ export default function Chats() {
         return;
       }
 
-      setChats(convs.map(toChat));
+      setChats(convs.map((conversation) => toChat(conversation, userId)));
       // Store the raw server shape so the next launch can restore it.
       void cacheConversations(userId, convs);
     } catch (e) {
       if (!hasCached) setError((e as Error).message);
     } finally {
+      hasLoadedRef.current = true;
       setLoading(false);
     }
   }, [userId]);
 
+  // A different account starts its own first load.
   useEffect(() => {
-    if (isAuthenticated) {
-      load();
-    } else {
-      setChats([]);
-      setLoading(false);
-    }
-  }, [isAuthenticated, load]);
+    hasLoadedRef.current = false;
+  }, [userId]);
+
+  // Refresh the preview/unread list when the tab regains focus (for example
+  // after reading a chat) and poll lightly while it is visible so new messages
+  // appear without reopening the app.
+  useFocusEffect(
+    useCallback(() => {
+      if (!isAuthenticated) {
+        setChats([]);
+        setLoading(false);
+        return;
+      }
+
+      void load();
+      const interval = setInterval(() => {
+        void load();
+      }, 30_000);
+      return () => clearInterval(interval);
+    }, [isAuthenticated, load])
+  );
 
   // Keep the green online dots fresh while the home screen is visible.
   const participantKey = useMemo(

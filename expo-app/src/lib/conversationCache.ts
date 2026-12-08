@@ -90,3 +90,29 @@ export async function clearCachedConversations(
     // Nothing to do: the next successful refresh overwrites the cache.
   }
 }
+
+/**
+ * Zero a conversation's unread badge in the cached list so the home screen
+ * stays correct even if it is opened offline after reading the chat.
+ */
+export async function markCachedConversationRead(
+  userId: string,
+  conversationId: string
+): Promise<void> {
+  try {
+    const conversations = await loadCachedConversations(userId);
+    if (conversations.length === 0) return;
+    let changed = false;
+    const next = conversations.map((conversation) => {
+      if (conversation.id !== conversationId) return conversation;
+      if ((conversation.unreadCount ?? 0) === 0) return conversation;
+      changed = true;
+      return { ...conversation, unreadCount: 0 };
+    });
+    if (changed) {
+      await cacheConversations(userId, next);
+    }
+  } catch {
+    // A stale badge is harmless; the next refresh corrects it.
+  }
+}

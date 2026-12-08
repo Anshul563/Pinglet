@@ -14,6 +14,7 @@ type Chat = {
   time: string;
   avatarUrl?: string | null;
   unreadCount: number;
+  lastMessageIsMine?: boolean;
   online?: boolean;
 };
 
@@ -30,7 +31,12 @@ export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void })
   ).toUpperCase();
 
   const unread = chat.unreadCount > 0;
-  const preview = chat.lastMessage?.trim() || "No messages yet";
+  const previewText = chat.lastMessage?.trim();
+  const preview = previewText
+    ? chat.lastMessageIsMine
+      ? `You: ${previewText}`
+      : previewText
+    : "No messages yet";
   const countLabel = chat.unreadCount > 99 ? "99+" : String(chat.unreadCount);
 
   const handlePress = () => {

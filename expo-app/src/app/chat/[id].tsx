@@ -30,6 +30,7 @@ import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
 import {
   getConversation,
   getMessages,
+  markConversationRead,
   mergeMessages,
   sendChatMessage,
   type ChatMessage,
@@ -57,6 +58,7 @@ import {
   clearCachedMessages,
   loadCachedMessages,
 } from "@/lib/messageCache";
+import { markCachedConversationRead } from "@/lib/conversationCache";
 import { getAccessToken } from "@/lib/api";
 import { useChatThemeStore } from "@/stores/chatThemeStore";
 import {
@@ -184,6 +186,7 @@ export default function ChatScreen() {
   const typingLastSentAtRef = useRef(0);
   const typingStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const peerTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const markReadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const peerUserId = peerInfo?.id ?? peerUserIdFromRoute;
   const peerFirstName = peerInfo?.firstName ?? paramFirstName;
@@ -321,6 +324,12 @@ export default function ChatScreen() {
     hasPositionedRef.current = false;
     isNearBottomRef.current = true;
     setListReady(false);
+    return () => {
+      if (markReadTimerRef.current) {
+        clearTimeout(markReadTimerRef.current);
+        markReadTimerRef.current = null;
+      }
+    };
   }, [conversationId]);
 
   // Resolve the other participant (also covers chats opened from a push,
@@ -409,6 +418,19 @@ export default function ChatScreen() {
     []
   );
 
+  // Clear this user's unread badge shortly after the latest message is on
+  // screen. The small delay coalesces bursts of messages into one request.
+  const markRead = useCallback(() => {
+    if (!conversationId) return;
+    if (markReadTimerRef.current) return;
+    markReadTimerRef.current = setTimeout(() => {
+      markReadTimerRef.current = null;
+      void markConversationRead(conversationId);
+      const userId = currentUserIdRef.current;
+      if (userId) void markCachedConversationRead(userId, conversationId);
+    }, 400);
+  }, [conversationId]);
+
   const handleListContentSizeChange = useCallback(() => {
     const list = flatListRef.current;
     if (!list) return;
@@ -418,6 +440,8 @@ export default function ChatScreen() {
       // Jump straight to the newest message instead of animating the whole
       // history from the top like a scroll.
       list.scrollToEnd({ animated: false });
+      // The newest message is now visible, so this conversation is read.
+      markRead();
       // Reveal on the next frame, once the offset has been applied, so the
       // first paint the user sees is already at the bottom.
       requestAnimationFrame(() => setListReady(true));
@@ -430,7 +454,7 @@ export default function ChatScreen() {
     if (isNearBottomRef.current) {
       list.scrollToEnd({ animated: false });
     }
-  }, []);
+  }, [markRead]);
 
   /** Tell the peer we started/stopped typing. */
   const sendTypingState = useCallback((isTyping: boolean) => {
@@ -545,6 +569,16 @@ export default function ChatScreen() {
 
       setMessages((previous) => upsertMessage(previous, incoming));
       void cacheMessages(conversationId, [incoming]);
+
+      // If the newest message is already visible, the user has effectively
+      // read it. When they are scrolled up, keep the unread badge instead.
+      if (
+        incoming.senderId !== currentUserIdRef.current &&
+        isNearBottomRef.current &&
+        AppState.currentState === "active"
+      ) {
+        markRead();
+      }
     };
 
     const handleTyping = (senderId: string | undefined, isTyping: boolean) => {
@@ -778,7 +812,7 @@ export default function ChatScreen() {
       client?.close();
       transportRef.current = null;
     };
-  }, [conversationId]);
+  }, [conversationId, markRead]);
 
   const send = () => {
     const text = draft.trim();
