@@ -11,6 +11,7 @@
 		"db:migrate:remote": "wrangler d1 migrations apply pinglet-db --remote"
 	},
 	"dependencies": {
+		"@ably/pubsub-server": "^3.3.0",
 		"@upstash/qstash": "^2.12.2",
 		"@upstash/redis": "^1.41.0",
 		"bcryptjs": "^3.0.3",

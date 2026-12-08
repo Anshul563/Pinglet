@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@ably/pubsub-device": "^3.3.0",
     "@expo/ui": "~58.1.0",
     "@expo/vector-icons": "^15.1.1",
     "@hugeicons/core-free-icons": "^4.4.0",

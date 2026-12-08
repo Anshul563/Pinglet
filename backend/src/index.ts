@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { createDb } from "./db";
 import { authRoutes } from "./routes/auth";
+import { ablyRoutes } from "./routes/ably";
 import { chatRoutes } from "./routes/chats";
 import { usernameRoutes } from "./routes/usernames";
 import { notificationRoutes } from "./routes/notifications";
@@ -58,6 +59,7 @@ app.get("/message", (c) => {
 
 app.route("/api/usernames", usernameRoutes);
 app.route("/api/auth", authRoutes);
+app.route("/api/ably", ablyRoutes);
 app.route("/api/chats", chatRoutes);
 app.route("/api/presence", presenceRoutes);
 app.route("/api/notifications", notificationRoutes);

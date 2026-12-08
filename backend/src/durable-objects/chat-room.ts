@@ -2,6 +2,10 @@ import { DurableObject } from "cloudflare:workers";
 import { and, eq, ne } from "drizzle-orm";
 import { createDb } from "../db";
 import { chatParticipantsTable } from "../db/schema";
+import {
+  publishChatMessage,
+  publishTypingEvent
+} from "../lib/ably";
 import { invalidateHistoryCache } from "../lib/chat-history-cache";
 import { NotificationService } from "../services/notifications";
 import type { AppEnv } from "../types";
@@ -12,6 +16,17 @@ type ChatRoomMessage = {
   clientMessageId: string;
   text: string;
   createdAt: number;
+};
+
+type SendMessageInput = {
+  userId: string;
+  clientMessageId: string;
+  text: string;
+};
+
+type SendMessageResult = {
+  message: ChatRoomMessage;
+  duplicate: boolean;
 };
 
 type StoredMessage = {
@@ -147,6 +162,98 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     };
   }
 
+  /**
+   * Persists a message, fans it out to connected WebSocket clients, publishes
+   * it to Ably, and queues recipient notifications. Shared by the legacy
+   * WebSocket path and `POST /api/chats/:conversationId/messages`.
+   */
+  async sendMessage({
+    userId,
+    clientMessageId,
+    text
+  }: SendMessageInput): Promise<SendMessageResult> {
+    const duplicate = this.ctx.storage.sql
+      .exec<StoredMessage>(
+        `SELECT id, sender_id, client_message_id, body, created_at
+         FROM messages WHERE sender_id = ? AND client_message_id = ? LIMIT 1`,
+        userId,
+        clientMessageId
+      )
+      .toArray()[0];
+
+    if (duplicate) {
+      return { message: toPublicMessage(duplicate), duplicate: true };
+    }
+
+    const stored: StoredMessage = {
+      id: crypto.randomUUID(),
+      sender_id: userId,
+      client_message_id: clientMessageId,
+      body: text,
+      created_at: Date.now()
+    };
+    this.ctx.storage.sql.exec(
+      `INSERT INTO messages (id, sender_id, client_message_id, body, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+      stored.id,
+      stored.sender_id,
+      stored.client_message_id,
+      stored.body,
+      stored.created_at
+    );
+
+    const conversationId = this.ctx.id.name as string;
+
+    // Drop the Worker-side history cache so the next open sees this message.
+    this.ctx.waitUntil(invalidateHistoryCache(this.env, conversationId));
+
+    const message = toPublicMessage(stored);
+    for (const connectedSocket of this.ctx.getWebSockets()) {
+      sendMessageEvent(connectedSocket, message);
+    }
+
+    // Ably is fan-out only; a failure must not fail the send because the
+    // message is already durably stored and delivered to live sockets.
+    this.ctx.waitUntil(
+      publishChatMessage(this.env, conversationId, message).catch((error) => {
+        console.error("Could not publish chat message to Ably", error);
+      })
+    );
+
+    try {
+      const recipients = await createDb(this.env.DB)
+        .select({ userId: chatParticipantsTable.user_id })
+        .from(chatParticipantsTable)
+        .where(
+          and(
+            eq(chatParticipantsTable.conversation_id, conversationId),
+            ne(chatParticipantsTable.user_id, userId)
+          )
+        );
+
+      if (recipients.length) {
+        await new NotificationService(createDb(this.env.DB), this.env)
+          .createNotification({
+            type: "message",
+            actorId: userId,
+            targetUserIds: recipients.map((recipient) => recipient.userId),
+            targetConversationId: conversationId,
+            title: "New message",
+            body: stored.body,
+            data: {
+              conversationId,
+              messageId: stored.id
+            },
+            channels: ["in_app", "push"]
+          });
+      }
+    } catch (error) {
+      console.error("Could not create chat message notification", error);
+    }
+
+    return { message, duplicate: false };
+  }
+
   async webSocketMessage(
     socket: WebSocket,
     data: string | ArrayBuffer
@@ -182,6 +289,18 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
             );
           }
         }
+        // Old clients publish typing over the socket; new clients listen on
+        // Ably. Bridge the event so both generations see it.
+        this.ctx.waitUntil(
+          publishTypingEvent(
+            this.env,
+            this.ctx.id.name as string,
+            userId,
+            payload.isTyping
+          ).catch((error) => {
+            console.error("Could not publish typing event to Ably", error);
+          })
+        );
         return;
       }
 
@@ -193,76 +312,16 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       return;
     }
 
-    const duplicate = this.ctx.storage.sql
-      .exec<StoredMessage>(
-        `SELECT id, sender_id, client_message_id, body, created_at
-         FROM messages WHERE sender_id = ? AND client_message_id = ? LIMIT 1`,
-        userId,
-        payload.clientMessageId
-      )
-      .toArray()[0];
+    const { message, duplicate } = await this.sendMessage({
+      userId,
+      clientMessageId: payload.clientMessageId,
+      text: payload.text
+    });
 
     if (duplicate) {
-      sendMessage(socket, toPublicMessage(duplicate), true);
-      return;
-    }
-
-    const stored: StoredMessage = {
-      id: crypto.randomUUID(),
-      sender_id: userId,
-      client_message_id: payload.clientMessageId,
-      body: payload.text,
-      created_at: Date.now()
-    };
-    this.ctx.storage.sql.exec(
-      `INSERT INTO messages (id, sender_id, client_message_id, body, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
-      stored.id,
-      stored.sender_id,
-      stored.client_message_id,
-      stored.body,
-      stored.created_at
-    );
-
-    // Drop the Worker-side history cache so the next open sees this message.
-    this.ctx.waitUntil(
-      invalidateHistoryCache(this.env, this.ctx.id.name as string)
-    );
-
-    const message = toPublicMessage(stored);
-    for (const connectedSocket of this.ctx.getWebSockets()) {
-      sendMessage(connectedSocket, message);
-    }
-
-    try {
-      const recipients = await createDb(this.env.DB)
-        .select({ userId: chatParticipantsTable.user_id })
-        .from(chatParticipantsTable)
-        .where(
-          and(
-            eq(chatParticipantsTable.conversation_id, this.ctx.id.name as string),
-            ne(chatParticipantsTable.user_id, userId)
-          )
-        );
-
-      if (recipients.length) {
-        await new NotificationService(createDb(this.env.DB), this.env)
-          .createNotification({
-            type: "message",
-            actorId: userId,
-            targetUserIds: recipients.map((recipient) => recipient.userId),
-            targetConversationId: this.ctx.id.name,
-            title: "New message",
-            body: stored.body,
-            data: {
-              conversationId: this.ctx.id.name,
-              messageId: stored.id
-            },
-            channels: ["in_app", "push"]
-          });
-      }
-    } catch (error) {
-      console.error("Could not create chat message notification", error);
+      // sendMessage already broadcast new messages; a duplicate is only sent
+      // back to the original sender so it can reconcile its optimistic copy.
+      sendMessageEvent(socket, message, true);
     }
   }
 
@@ -364,7 +423,7 @@ function toPublicMessage(row: StoredMessage): ChatRoomMessage {
   };
 }
 
-function sendMessage(
+function sendMessageEvent(
   socket: WebSocket,
   message: ChatRoomMessage,
   duplicate = false

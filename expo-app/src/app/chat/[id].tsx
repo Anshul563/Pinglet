@@ -29,10 +29,18 @@ import {
   getConversation,
   getMessages,
   mergeMessages,
+  sendChatMessage,
   type ChatMessage,
   type ChatUser,
   createWebSocket,
 } from "@/lib/chat";
+import {
+  chatChannelName,
+  createChatAblyClient,
+  getAblyToken,
+  typingChannelName,
+  type ChatAblyClient,
+} from "@/lib/ably";
 import { toAbsoluteAvatarUrl } from "@/lib/avatars";
 import {
   EMPTY_PRESENCE,
@@ -95,6 +103,27 @@ function formatDateChip(timestamp: number): string {
     : `${dayAndMonth} ${date.getFullYear()}`;
 }
 
+/**
+ * Add or replace a message, matching on the server id or the client id. This
+ * lets the optimistic copy, the Ably echo, and the HTTP response converge on
+ * one row no matter which arrives first.
+ */
+function upsertMessage(
+  messages: ChatMessage[],
+  incoming: ChatMessage
+): ChatMessage[] {
+  const next = messages.filter(
+    (message) =>
+      message.id !== incoming.id &&
+      message.clientMessageId !== incoming.clientMessageId
+  );
+  next.push(incoming);
+  next.sort(
+    (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)
+  );
+  return next;
+}
+
 export default function ChatScreen() {
   const {
     id,
@@ -131,9 +160,11 @@ export default function ChatScreen() {
   const [appBarHeight, setAppBarHeight] = useState(0);
   const socketRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingMessagesRef = useRef<
-    { clientMessageId: string; text: string }[]
-  >([]);
+  const ablyClientRef = useRef<ChatAblyClient | null>(null);
+  const typingChannelRef = useRef<
+    ReturnType<ChatAblyClient["channels"]["get"]> | null
+  >(null);
+  const transportRef = useRef<"ably" | "ws" | null>(null);
   const flatListRef = useRef<FlatList<ChatListRow>>(null);
   const [peerInfo, setPeerInfo] = useState<ChatUser | null>(null);
   const [peerPresence, setPeerPresence] = useState<PresenceState | null>(null);
@@ -349,9 +380,6 @@ export default function ChatScreen() {
 
   /** Tell the peer we started/stopped typing. */
   const sendTypingState = useCallback((isTyping: boolean) => {
-    const socket = socketRef.current;
-    if (!socket || socket.readyState !== WebSocket.OPEN) return;
-
     const now = Date.now();
     if (isTyping) {
       // Refresh the peer's short-lived indicator while typing continues, but
@@ -363,7 +391,23 @@ export default function ChatScreen() {
       return;
     }
 
-    socket.send(JSON.stringify({ type: "typing", isTyping }));
+    if (transportRef.current === "ably") {
+      const channel = typingChannelRef.current;
+      const userId = currentUserIdRef.current;
+      if (!channel || !userId) return;
+      void channel
+        .publish("typing", { userId, isTyping })
+        .catch(() => {
+          // Typing is best-effort; the peer also clears it on a timeout.
+        });
+    } else if (transportRef.current === "ws") {
+      const socket = socketRef.current;
+      if (!socket || socket.readyState !== WebSocket.OPEN) return;
+      socket.send(JSON.stringify({ type: "typing", isTyping }));
+    } else {
+      return;
+    }
+
     typingSentRef.current = isTyping;
     typingLastSentAtRef.current = now;
   }, []);
@@ -414,19 +458,72 @@ export default function ChatScreen() {
     };
   }, []);
 
-  // WebSocket connection for real-time messages. The socket reconnects with
-  // backoff if it drops, and messages typed while it is connecting are queued
-  // and flushed on open instead of failing with "Not connected".
+  // Realtime transport. Messages are always sent over HTTP so they are
+  // persisted even when the realtime link is down; Ably fans them out to the
+  // other participant. If the backend has no Ably key (or the token request
+  // fails), the screen falls back to the legacy Durable Object WebSocket so
+  // existing deployments keep working during the migration.
   useEffect(() => {
     if (!conversationId) return;
     let cancelled = false;
     let attempt = 0;
 
-    const connect = async () => {
+    const handleIncomingMessage = (incoming: ChatMessage) => {
+      if (
+        !incoming ||
+        typeof incoming.id !== "string" ||
+        typeof incoming.senderId !== "string" ||
+        typeof incoming.clientMessageId !== "string" ||
+        typeof incoming.text !== "string" ||
+        typeof incoming.createdAt !== "number"
+      ) {
+        return;
+      }
+
+      if (incoming.senderId !== currentUserIdRef.current) {
+        // A message from the peer means they are done typing.
+        if (peerTypingTimerRef.current) {
+          clearTimeout(peerTypingTimerRef.current);
+          peerTypingTimerRef.current = null;
+        }
+        setPeerTyping(false);
+      }
+
+      setMessages((previous) => upsertMessage(previous, incoming));
+      void cacheMessages(conversationId, [incoming]);
+    };
+
+    const handleTyping = (senderId: string | undefined, isTyping: boolean) => {
+      const peerId = peerUserIdRef.current;
+      if (
+        !senderId ||
+        senderId === currentUserIdRef.current ||
+        (peerId && senderId !== peerId)
+      ) {
+        return;
+      }
+
+      if (peerTypingTimerRef.current) {
+        clearTimeout(peerTypingTimerRef.current);
+        peerTypingTimerRef.current = null;
+      }
+
+      setPeerTyping(isTyping);
+      if (isTyping) {
+        // Safety net for a lost "stopped typing" event.
+        peerTypingTimerRef.current = setTimeout(() => {
+          peerTypingTimerRef.current = null;
+          setPeerTyping(false);
+        }, 5000);
+      }
+    };
+
+    const startWebSocket = async () => {
       if (cancelled) return;
       const token = await getAccessToken();
       if (!token || cancelled) return;
 
+      transportRef.current = "ws";
       setConnectionState(attempt === 0 ? "connecting" : "reconnecting");
       const socket = createWebSocket(conversationId, token);
       socketRef.current = socket;
@@ -438,11 +535,6 @@ export default function ChatScreen() {
         // A new socket has not seen our typing state yet.
         typingSentRef.current = false;
         typingLastSentAtRef.current = 0;
-        const pending = pendingMessagesRef.current;
-        pendingMessagesRef.current = [];
-        for (const message of pending) {
-          socket.send(JSON.stringify({ type: "message", ...message }));
-        }
       };
 
       socket.onmessage = (event) => {
@@ -479,49 +571,15 @@ export default function ChatScreen() {
           }
 
           if (data?.type === "typing") {
-            const senderId =
-              typeof data.userId === "string" ? data.userId : null;
-            const peerId = peerUserIdRef.current;
-            if (
-              !senderId ||
-              senderId === currentUserIdRef.current ||
-              (peerId && senderId !== peerId)
-            ) {
-              return;
-            }
-
-            if (peerTypingTimerRef.current) {
-              clearTimeout(peerTypingTimerRef.current);
-              peerTypingTimerRef.current = null;
-            }
-
-            const isTyping = data.isTyping === true;
-            setPeerTyping(isTyping);
-            if (isTyping) {
-              // Safety net for a lost "stopped typing" event.
-              peerTypingTimerRef.current = setTimeout(() => {
-                peerTypingTimerRef.current = null;
-                setPeerTyping(false);
-              }, 5000);
-            }
+            handleTyping(
+              typeof data.userId === "string" ? data.userId : undefined,
+              data.isTyping === true
+            );
             return;
           }
 
           if (data?.type === "message" && data?.message) {
-            const m = data.message as ChatMessage;
-            if (m.senderId !== currentUserIdRef.current) {
-              // A message from the peer means they are done typing.
-              if (peerTypingTimerRef.current) {
-                clearTimeout(peerTypingTimerRef.current);
-                peerTypingTimerRef.current = null;
-              }
-              setPeerTyping(false);
-            }
-            setMessages((prev) => {
-              if (prev.some((x) => x.id === m.id)) return prev;
-              return [...prev, m];
-            });
-            void cacheMessages(conversationId, [m]);
+            handleIncomingMessage(data.message as ChatMessage);
           }
         } catch {
           // ignore malformed events
@@ -536,19 +594,91 @@ export default function ChatScreen() {
         if (socketRef.current === socket) socketRef.current = null;
         typingSentRef.current = false;
         typingLastSentAtRef.current = 0;
-        if (cancelled) return;
+        if (cancelled || transportRef.current !== "ws") return;
         setPeerTyping(false);
         setConnectionState("reconnecting");
         const delay = Math.min(1000 * 2 ** attempt, 10_000);
         attempt += 1;
         reconnectTimerRef.current = setTimeout(() => {
           reconnectTimerRef.current = null;
-          void connect();
+          void startWebSocket();
         }, delay);
       };
     };
 
-    void connect();
+    const startAbly = async (initialToken: string) => {
+      if (cancelled) return;
+
+      transportRef.current = "ably";
+      setConnectionState("connecting");
+      const client = createChatAblyClient(conversationId, initialToken);
+      ablyClientRef.current = client;
+
+      client.connection.on((stateChange) => {
+        if (cancelled || transportRef.current !== "ably") return;
+        switch (stateChange.current) {
+          case "connected":
+            setConnectionState("open");
+            typingSentRef.current = false;
+            typingLastSentAtRef.current = 0;
+            break;
+          case "connecting":
+            setConnectionState((current) =>
+              current === "open" ? current : "connecting"
+            );
+            break;
+          case "disconnected":
+          case "suspended":
+          case "closed":
+          case "failed":
+            setConnectionState("reconnecting");
+            break;
+          default:
+            break;
+        }
+      });
+
+      const messageChannel = client.channels.get(chatChannelName(conversationId));
+      const typingChannel = client.channels.get(typingChannelName(conversationId));
+      typingChannelRef.current = typingChannel;
+
+      try {
+        await messageChannel.subscribe("message", (message) => {
+          handleIncomingMessage(message.data as ChatMessage);
+        });
+        await typingChannel.subscribe("typing", (message) => {
+          const data = message.data as
+            | { userId?: unknown; isTyping?: unknown }
+            | undefined;
+          // Prefer Ably's authenticated client id over the payload, which the
+          // publisher could otherwise forge.
+          handleTyping(
+            message.clientId ??
+              (typeof data?.userId === "string" ? data.userId : undefined),
+            data?.isTyping === true
+          );
+        });
+      } catch (error) {
+        if (cancelled) return;
+        console.warn("Could not subscribe to Ably chat channels", error);
+        // Ably is unavailable: keep the chat usable on the old socket.
+        transportRef.current = null;
+        typingChannelRef.current = null;
+        client.close();
+        if (ablyClientRef.current === client) ablyClientRef.current = null;
+        void startWebSocket();
+      }
+    };
+
+    void (async () => {
+      const token = await getAblyToken(conversationId);
+      if (cancelled) return;
+      if (token) {
+        await startAbly(token);
+      } else {
+        void startWebSocket();
+      }
+    })();
 
     return () => {
       cancelled = true;
@@ -564,6 +694,7 @@ export default function ChatScreen() {
         clearTimeout(peerTypingTimerRef.current);
         peerTypingTimerRef.current = null;
       }
+
       const socket = socketRef.current;
       if (
         socket &&
@@ -573,34 +704,71 @@ export default function ChatScreen() {
         // Best effort: clear the peer's bubble immediately on leaving.
         socket.send(JSON.stringify({ type: "typing", isTyping: false }));
       }
-      typingSentRef.current = false;
       socketRef.current = null;
       socket?.close();
+
+      const typingChannel = typingChannelRef.current;
+      if (typingChannel && typingSentRef.current && currentUserIdRef.current) {
+        void typingChannel
+          .publish("typing", {
+            userId: currentUserIdRef.current,
+            isTyping: false,
+          })
+          .catch(() => {});
+      }
+      typingChannelRef.current = null;
+      typingSentRef.current = false;
+
+      const client = ablyClientRef.current;
+      ablyClientRef.current = null;
+      client?.close();
+      transportRef.current = null;
     };
   }, [conversationId]);
 
   const send = () => {
     const text = draft.trim();
-    if (!text) return;
+    if (!text || !conversationId) return;
 
     stopTyping();
 
-    const message = {
-      clientMessageId: `cm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    const clientMessageId = `cm-${Date.now()}-${Math.random()
+      .toString(36)
+      .slice(2, 8)}`;
+    const optimistic: ChatMessage = {
+      id: `optimistic-${clientMessageId}`,
+      senderId: user?.id ?? currentUserIdRef.current ?? "",
+      clientMessageId,
       text,
+      createdAt: Date.now(),
     };
-    const socket = socketRef.current;
-    if (socket && socket.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: "message", ...message }));
-    } else {
-      // Hold it until the socket opens; the same clientMessageId makes the
-      // server deduplicate if a retry happens.
-      pendingMessagesRef.current.push(message);
-      if (!socket || socket.readyState === WebSocket.CLOSED) {
-        setConnectionState("reconnecting");
-      }
-    }
+
     setDraft("");
+    setMessages((previous) => upsertMessage(previous, optimistic));
+
+    void sendChatMessage(conversationId, { clientMessageId, text }).then(
+      (saved) => {
+        if (!saved) {
+          setMessages((previous) =>
+            previous.filter(
+              (message) => message.clientMessageId !== clientMessageId
+            )
+          );
+          // Give the text back so it is not lost, but never overwrite a draft
+          // the user has already started typing.
+          setDraft((current) => (current.trim().length === 0 ? text : current));
+          Alert.alert(
+            "Message not sent",
+            "Check your connection and try again."
+          );
+          return;
+        }
+        // The Ably echo may already have inserted this message; upsert by id
+        // and client id so the optimistic row is replaced cleanly.
+        setMessages((previous) => upsertMessage(previous, saved));
+        void cacheMessages(conversationId, [saved]);
+      }
+    );
   };
 
   const renderItem = ({ item }: { item: ChatListRow }) => {

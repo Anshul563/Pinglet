@@ -84,6 +84,20 @@ export async function getMessages(
   return result.data;
 }
 
+export async function sendChatMessage(
+  conversationId: string,
+  message: { clientMessageId: string; text: string }
+): Promise<ChatMessage | null> {
+  const result = await apiRequest<ChatMessage>(
+    "POST",
+    `/api/chats/${encodeURIComponent(conversationId)}/messages`,
+    message,
+    { authenticated: true }
+  );
+  if (!result.success || !result.data) return null;
+  return result.data;
+}
+
 export async function searchUsers(query: string): Promise<ChatUser[]> {
   if (query.trim().length < 3) return [];
   const result = await apiRequest<ChatUser[]>(

@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import type { Context } from "hono";
 import { and, desc, eq, ne, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import {
@@ -12,6 +11,7 @@ import {
   usernamesTable
 } from "../db/schema";
 import { requireAuth } from "../middleware/auth";
+import { isChatParticipant } from "../lib/chat-access";
 import {
   cacheHistory,
   getCachedHistory,
@@ -20,7 +20,7 @@ import {
 import { getPresence } from "../services/presence";
 import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
-import { CreateDirectChatSchema } from "../validators/chat";
+import { CreateDirectChatSchema, SendMessageSchema } from "../validators/chat";
 
 export const chatRoutes = new Hono<AppEnv>();
 
@@ -297,7 +297,7 @@ chatRoutes.post("/direct", async (c) => {
 chatRoutes.get("/:conversationId/messages", async (c) => {
   const conversationId = c.req.param("conversationId");
   const userId = c.get("userId");
-  if (!(await isParticipant(c, conversationId, userId))) {
+  if (!(await isChatParticipant(c.get("db"), conversationId, userId))) {
     return ApiResponse.notFound(c, "Chat not found");
   }
 
@@ -342,10 +342,43 @@ chatRoutes.get("/:conversationId/messages", async (c) => {
   }
 });
 
+chatRoutes.post("/:conversationId/messages", async (c) => {
+  const conversationId = c.req.param("conversationId");
+  const userId = c.get("userId");
+  if (!(await isChatParticipant(c.get("db"), conversationId, userId))) {
+    return ApiResponse.notFound(c, "Chat not found");
+  }
+
+  const body = await c.req.json().catch(() => null);
+  const parsed = SendMessageSchema.safeParse(body);
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "Invalid message",
+      parsed.error.issues
+    );
+  }
+
+  const room = c.env.CHAT_ROOMS.getByName(conversationId);
+  try {
+    const result = await room.sendMessage({
+      userId,
+      clientMessageId: parsed.data.clientMessageId,
+      text: parsed.data.text
+    });
+    return result.duplicate
+      ? ApiResponse.ok(c, "Message already sent", result.message)
+      : ApiResponse.created(c, "Message sent", result.message);
+  } catch (error) {
+    console.error("Could not send chat message", error);
+    return ApiResponse.Error(c, "Could not send chat message");
+  }
+});
+
 chatRoutes.get("/:conversationId/ws", async (c) => {
   const conversationId = c.req.param("conversationId");
   const userId = c.get("userId");
-  if (!(await isParticipant(c, conversationId, userId))) {
+  if (!(await isChatParticipant(c.get("db"), conversationId, userId))) {
     return ApiResponse.notFound(c, "Chat not found");
   }
   if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
@@ -357,58 +390,3 @@ chatRoutes.get("/:conversationId/ws", async (c) => {
   const request = new Request(c.req.raw, { headers });
   return c.env.CHAT_ROOMS.getByName(conversationId).fetch(request);
 });
-
-async function isParticipant(
-  c: Context<AppEnv>,
-  conversationId: string,
-  userId: string
-): Promise<boolean> {
-  const db = c.get("db");
-  const [participant] = await db
-    .select({ user_id: chatParticipantsTable.user_id })
-    .from(chatParticipantsTable)
-    .where(
-      and(
-        eq(chatParticipantsTable.conversation_id, conversationId),
-        eq(chatParticipantsTable.user_id, userId)
-      )
-    )
-    .limit(1);
-  if (!participant) return false;
-
-  const [peer] = await db
-    .select({ user_id: chatParticipantsTable.user_id })
-    .from(chatParticipantsTable)
-    .where(
-      and(
-        eq(chatParticipantsTable.conversation_id, conversationId),
-        ne(chatParticipantsTable.user_id, userId)
-      )
-    )
-    .limit(1);
-  return Boolean(peer && !(await isBlocked(db, userId, peer.user_id)));
-}
-
-async function isBlocked(
-  db: AppEnv["Variables"]["db"],
-  firstUserId: string,
-  secondUserId: string
-): Promise<boolean> {
-  const [block] = await db
-    .select({ blocker_id: blocksTable.blocker_id })
-    .from(blocksTable)
-    .where(
-      or(
-        and(
-          eq(blocksTable.blocker_id, firstUserId),
-          eq(blocksTable.blocked_id, secondUserId)
-        ),
-        and(
-          eq(blocksTable.blocker_id, secondUserId),
-          eq(blocksTable.blocked_id, firstUserId)
-        )
-      )
-    )
-    .limit(1);
-  return Boolean(block);
-}

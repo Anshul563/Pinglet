@@ -131,7 +131,16 @@ Starting a chat with a private account requires a mutual friendship.
 | `GET` | `/api/chats` | List the caller's direct chats |
 | `POST` | `/api/chats/direct` | Find or create a direct chat |
 | `GET` | `/api/chats/:conversationId/messages?limit=50&before=...` | Read message history |
+| `POST` | `/api/chats/:conversationId/messages` | Send a message (stored, then fanned out over Ably) |
 | `GET` | `/api/chats/:conversationId/ws` | Upgrade to a real-time WebSocket |
+| `GET` | `/api/ably/token?conversationId=...` | Issue a conversation-scoped Ably JWT |
+
+`POST /api/chats/:conversationId/messages` accepts
+`{ "clientMessageId": "...", "text": "..." }`. The Durable Object persists and
+deduplicates the message, broadcasts it to any connected WebSocket clients,
+creates recipient notifications, and publishes it to Ably. It returns the
+stored message (`201`, or `200` for a retry that matched an existing
+`clientMessageId`).
 
 `POST /api/chats/direct` accepts `{ "username": "alice" }` and returns the
 conversation ID and participant. History pages contain up to 100 messages,
@@ -164,6 +173,35 @@ A Durable Object with SQLite-backed message history is assigned to each
 conversation; hibernatable WebSockets keep inactive rooms inexpensive. Deploy
 the D1 migration and Worker Durable Object migration together before enabling
 this API in production.
+
+### Ably realtime fan-out
+
+New clients receive messages over [Ably](https://ably.com/docs/pub-sub) while
+the Durable Object remains the source of truth. Sending always goes through the
+HTTP endpoint above, so a message is persisted even when Ably is unreachable.
+
+1. Create an Ably app and API key with `publish`, `subscribe`, `presence`, and
+   `history` capabilities.
+2. Store the full key (`<keyName>:<keySecret>`) as a Worker secret:
+   `pnpm exec wrangler secret put ABLY_API_KEY`. Add it to `.dev.vars` for local
+   development.
+3. Deploy the Worker. Clients fall back to the legacy WebSocket automatically
+   when the key is not configured, so old app builds keep working.
+
+The Worker issues an HS256 JWT from `/api/ably/token` after the usual chat
+participant and block checks. Each token is scoped to one conversation and one
+`clientId` (the user id), so a device cannot subscribe to chats it is not part
+of. The API key never leaves the Worker.
+
+| Channel | Server | Client |
+| --- | --- | --- |
+| `chat:<conversationId>` | publish | subscribe |
+| `chat:<conversationId>:typing` | — | publish + subscribe |
+
+Message events use the name `message` and carry the same object returned by the
+messages API; typing events use the name `typing` with
+`{ "userId": "...", "isTyping": true }`. The legacy WebSocket path bridges its
+typing events to Ably so mixed old/new clients still see the indicator.
 
 ## Push notifications
 

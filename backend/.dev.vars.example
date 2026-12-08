@@ -13,3 +13,6 @@ RESEND_API_KEY=<your-resend-key>
 # FCM Push Notifications
 FCM_SERVICE_ACCOUNT_KEY=<your-firebase-service-account-json>
 FCM_PROJECT_ID=<your-firebase-project-id>
+# Ably realtime fan-out (format: keyName:keySecret). Optional; without it the
+# API uses only the Durable Object WebSocket path.
+ABLY_API_KEY=<ably-api-key>

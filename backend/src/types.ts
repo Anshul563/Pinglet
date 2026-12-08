@@ -22,6 +22,8 @@ export type AppBindings = CloudflareBindings & {
   // Firebase service-account credentials are configured as Worker secrets.
   FCM_SERVICE_ACCOUNT_KEY?: string;
   FCM_PROJECT_ID?: string;
+  // Optional: enables Ably realtime fan-out. Format is `<keyName>:<keySecret>`.
+  ABLY_API_KEY?: string;
   // Optional: Resend API key for email deliveries triggered by QStash.
   RESEND_API_KEY?: string;
 };

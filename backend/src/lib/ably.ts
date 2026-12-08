@@ -1,0 +1,202 @@
+import type { AppEnv } from "../types";
+
+/**
+ * Ably is used only as the realtime fan-out transport. The Durable Object in
+ * `chat-room.ts` remains the durable message store; it publishes every stored
+ * message to Ably after it is persisted and notifies recipients.
+ *
+ * Channel layout per conversation:
+ *   chat:<id>          server publish, client subscribe
+ *   chat:<id>:typing   client publish + subscribe
+ *
+ * Clients never receive the API key. They ask the Worker for a short-lived JWT
+ * scoped to a single conversation; the JWT is signed with the API key secret.
+ */
+const ABLY_REST_HOST = "https://main.realtime.ably.net";
+export const ABLY_TOKEN_TTL_SECONDS = 60 * 60;
+
+export type ChatMessagePayload = {
+  id: string;
+  senderId: string;
+  clientMessageId: string;
+  text: string;
+  createdAt: number;
+};
+
+export function chatChannelName(conversationId: string): string {
+  return `chat:${conversationId}`;
+}
+
+export function typingChannelName(conversationId: string): string {
+  return `chat:${conversationId}:typing`;
+}
+
+export function ablyCapability(conversationId: string): Record<string, string[]> {
+  return {
+    [chatChannelName(conversationId)]: ["subscribe"],
+    [typingChannelName(conversationId)]: ["publish", "subscribe"]
+  };
+}
+
+type AblyKey = {
+  keyName: string;
+  keySecret: string;
+};
+
+function parseAblyApiKey(apiKey: string): AblyKey {
+  const separator = apiKey.indexOf(":");
+  if (separator <= 0 || separator === apiKey.length - 1) {
+    throw new Error("ABLY_API_KEY must be in the form keyName:keySecret");
+  }
+  return {
+    keyName: apiKey.slice(0, separator),
+    keySecret: apiKey.slice(separator + 1)
+  };
+}
+
+function base64UrlEncode(input: string | Uint8Array): string {
+  const bytes =
+    typeof input === "string" ? new TextEncoder().encode(input) : input;
+  let binary = "";
+  // Avoid spreading a large byte array into fromCharCode in one call.
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(
+      ...bytes.subarray(offset, offset + chunkSize)
+    );
+  }
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+export type AblyJwt = {
+  token: string;
+  /** Unix epoch milliseconds at which the token expires. */
+  expiresAt: number;
+};
+
+/**
+ * Mints an Ably JWT (HS256) scoped to a single conversation for one user.
+ * The token is a plain device token: `x-ably-clientId` identifies the user and
+ * `x-ably-capability` limits them to subscribing to message events and
+ * publishing/subscribing to typing events on that conversation only.
+ */
+export async function createAblyJwt({
+  apiKey,
+  clientId,
+  conversationId,
+  now = Date.now()
+}: {
+  apiKey: string;
+  clientId: string;
+  conversationId: string;
+  now?: number;
+}): Promise<AblyJwt> {
+  const { keyName, keySecret } = parseAblyApiKey(apiKey);
+  const issuedAt = Math.floor(now / 1000);
+  const expiresAt = issuedAt + ABLY_TOKEN_TTL_SECONDS;
+
+  const header = {
+    typ: "JWT",
+    alg: "HS256",
+    kid: keyName
+  };
+  const claims = {
+    iat: issuedAt,
+    exp: expiresAt,
+    "x-ably-clientId": clientId,
+    "x-ably-capability": JSON.stringify(ablyCapability(conversationId))
+  };
+
+  const signingInput = `${base64UrlEncode(JSON.stringify(header))}.${base64UrlEncode(
+    JSON.stringify(claims)
+  )}`;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(keySecret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const signature = new Uint8Array(
+    await crypto.subtle.sign(
+      "HMAC",
+      key,
+      new TextEncoder().encode(signingInput)
+    )
+  );
+
+  return {
+    token: `${signingInput}.${base64UrlEncode(signature)}`,
+    expiresAt: expiresAt * 1000
+  };
+}
+
+async function publish(
+  apiKey: string,
+  channel: string,
+  name: string,
+  data: unknown,
+  id?: string
+): Promise<void> {
+  const response = await fetch(
+    `${ABLY_REST_HOST}/channels/${encodeURI(channel)}/messages`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${btoa(apiKey)}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        name,
+        data,
+        ...(id ? { id } : {})
+      })
+    }
+  );
+
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    throw new Error(
+      `Ably publish failed with ${response.status}: ${body.slice(0, 200)}`
+    );
+  }
+}
+
+/**
+ * Publishes a stored message to its conversation channel. Uses the message id
+ * as the Ably id so retries are idempotent. No-op when Ably is not configured,
+ * which keeps the Durable Object WebSocket path usable on its own.
+ */
+export async function publishChatMessage(
+  env: AppEnv["Bindings"],
+  conversationId: string,
+  message: ChatMessagePayload
+): Promise<void> {
+  if (!env.ABLY_API_KEY) return;
+  await publish(
+    env.ABLY_API_KEY,
+    chatChannelName(conversationId),
+    "message",
+    message,
+    message.id
+  );
+}
+
+/** Bridges typing notifications from the legacy WebSocket path to Ably. */
+export async function publishTypingEvent(
+  env: AppEnv["Bindings"],
+  conversationId: string,
+  userId: string,
+  isTyping: boolean
+): Promise<void> {
+  if (!env.ABLY_API_KEY) return;
+  await publish(
+    env.ABLY_API_KEY,
+    typingChannelName(conversationId),
+    "typing",
+    { userId, isTyping }
+  );
+}
