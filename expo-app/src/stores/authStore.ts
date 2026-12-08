@@ -3,6 +3,8 @@ import { apiRequest, setTokens, clearTokens, getAccessToken } from "@/lib/api";
 import { toAbsoluteAvatarUrl } from "@/lib/avatars";
 import { onAuthCleared } from "@/lib/storage";
 import { clearCachedMessages } from "@/lib/messageCache";
+import { cacheUser, clearCachedUser, loadCachedUser } from "@/lib/userCache";
+import { clearCachedConversations } from "@/lib/conversationCache";
 import { sendPresenceOffline } from "@/lib/presence";
 import type { PrivacyChoice, ProfileStatus } from "@/types/profile";
 
@@ -59,6 +61,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const token = await getAccessToken();
     if (!token) {
       set({ user: null, isAuthenticated: false });
+      void clearCachedUser();
+      void clearCachedConversations();
       return;
     }
 
@@ -69,7 +73,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     });
 
     if (result.success && result.data) {
-      set({ user: normalizeUser(result.data), isAuthenticated: true });
+      const normalized = normalizeUser(result.data);
+      set({ user: normalized, isAuthenticated: true });
+      // Keep the instant-start copy in sync with the server.
+      void cacheUser(normalized);
       return;
     }
 
@@ -89,6 +96,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // Token is invalid/expired and could not be refreshed.
     if (result.statusCode === 401) {
       await clearTokens();
+      void clearCachedUser();
+      void clearCachedConversations();
       set({ user: null, isAuthenticated: false });
     }
   },
@@ -96,13 +105,31 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   hydrate: async () => {
     if (!subscribed) {
       subscribed = true;
-      onAuthCleared(() => set({ user: null, isAuthenticated: false }));
+      onAuthCleared(() => {
+        set({ user: null, isAuthenticated: false });
+        void clearCachedUser();
+        void clearCachedConversations();
+      });
     }
     try {
       const token = await getAccessToken();
-      if (token) {
-        await get().refreshUser();
+      if (!token) return;
+
+      // Render the last known profile from device storage immediately so the
+      // app does not sit on a spinner waiting for `/api/auth/me`. The server
+      // refresh below still replaces this copy when it responds.
+      const cachedId = decodeUserId(token);
+      if (cachedId) {
+        const cached = await loadCachedUser(cachedId);
+        set({
+          user: cached ? normalizeUser(cached) : emptyUser(cachedId),
+          isAuthenticated: true,
+        });
       }
+
+      void get()
+        .refreshUser()
+        .catch(() => undefined);
     } finally {
       set({ isLoading: false });
     }
@@ -119,7 +146,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       throw new Error(result.message || "Login failed");
     }
     await setTokens(result.data.accessToken, result.data.refreshToken);
-    set({ user: normalizeUser(result.data.user), isAuthenticated: true });
+    const normalized = normalizeUser(result.data.user);
+    set({ user: normalized, isAuthenticated: true });
+    // Warm the instant-start cache for the next launch.
+    void cacheUser(normalized);
   },
 
   register: async (firstName, lastName, age, email, password) => {
@@ -143,18 +173,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       sendPresenceOffline().catch(() => undefined),
       new Promise<void>((resolve) => setTimeout(resolve, 1500)),
     ]);
-    // Drop cached conversations so the next account cannot read them.
+    // Drop cached conversations and profile so the next account cannot read
+    // them and never sees a stale home screen.
     await clearCachedMessages();
+    await clearCachedUser();
+    await clearCachedConversations();
     await clearTokens();
     set({ user: null, isAuthenticated: false });
   },
 
-  setAvatarUrl: (url) =>
-    set((state) =>
-      state.user
-        ? { user: { ...state.user, avatarUrl: normalizeAvatarUrl(url) } }
-        : state
-    ),
+  setAvatarUrl: (url) => {
+    const current = get().user;
+    if (!current) return;
+    const updated = { ...current, avatarUrl: normalizeAvatarUrl(url) };
+    set({ user: updated });
+    void cacheUser(updated);
+  },
 
   updateProfile: async (patch) => {
     const result = await apiRequest<ProfileUpdate>(
@@ -166,9 +200,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!result.success || !result.data) {
       throw new Error(result.message || "Could not update profile");
     }
-    set((state) =>
-      state.user ? { user: { ...state.user, ...result.data } } : state
-    );
+    const current = get().user;
+    if (current) {
+      const updated = { ...current, ...result.data };
+      set({ user: updated });
+      void cacheUser(updated);
+    }
   },
 }));
 

@@ -24,14 +24,16 @@ export interface ChatMessage {
   createdAt: number;
 }
 
-export async function getConversations(): Promise<ChatConversation[]> {
+export async function getConversations(): Promise<ChatConversation[] | null> {
   const result = await apiRequest<{ id: string; createdAt: number; participant: ChatUser }[]>(
     "GET",
     "/api/chats",
     undefined,
     { authenticated: true }
   );
-  if (!result.success || !result.data) return [];
+  // `null` means the request failed, so callers can keep the cached list
+  // instead of mistaking a network error for "no chats".
+  if (!result.success || !result.data) return null;
   return result.data;
 }
 

@@ -11,6 +11,8 @@ import {
   Alert,
   AppState,
   type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
@@ -166,6 +168,12 @@ export default function ChatScreen() {
   >(null);
   const transportRef = useRef<"ably" | "ws" | null>(null);
   const flatListRef = useRef<FlatList<ChatListRow>>(null);
+  // Opening a chat must land on the newest message immediately. The list stays
+  // invisible until it has been positioned at the bottom once, so the user
+  // never sees it start at the top and scroll down.
+  const [listReady, setListReady] = useState(false);
+  const hasPositionedRef = useRef(false);
+  const isNearBottomRef = useRef(true);
   const [peerInfo, setPeerInfo] = useState<ChatUser | null>(null);
   const [peerPresence, setPeerPresence] = useState<PresenceState | null>(null);
   const [peerTyping, setPeerTyping] = useState(false);
@@ -307,6 +315,14 @@ export default function ChatScreen() {
     loadMessages();
   }, [loadMessages]);
 
+  // A new conversation starts fresh: hide the list until it is positioned at
+  // the bottom again and treat the initial view as "at the bottom".
+  useEffect(() => {
+    hasPositionedRef.current = false;
+    isNearBottomRef.current = true;
+    setListReady(false);
+  }, [conversationId]);
+
   // Resolve the other participant (also covers chats opened from a push,
   // where the route only has the conversation id).
   useEffect(() => {
@@ -370,12 +386,50 @@ export default function ChatScreen() {
     void hydrateChatTheme();
   }, [hydrateChatTheme]);
 
-  // Keep the newest message visible when the keyboard resizes the list.
+  // Keep the newest message visible when the keyboard resizes the list, but
+  // only if the user was already reading the latest messages. Scrolling up to
+  // read history should not be interrupted by the keyboard opening.
   useEffect(() => {
     const sub = Keyboard.addListener("keyboardDidShow", () => {
-      flatListRef.current?.scrollToEnd({ animated: true });
+      if (isNearBottomRef.current) {
+        flatListRef.current?.scrollToEnd({ animated: true });
+      }
     });
     return () => sub.remove();
+  }, []);
+
+  const handleListScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { contentOffset, contentSize, layoutMeasurement } =
+        event.nativeEvent;
+      const distanceFromBottom =
+        contentSize.height - (contentOffset.y + layoutMeasurement.height);
+      isNearBottomRef.current = distanceFromBottom < 120;
+    },
+    []
+  );
+
+  const handleListContentSizeChange = useCallback(() => {
+    const list = flatListRef.current;
+    if (!list) return;
+
+    if (!hasPositionedRef.current) {
+      hasPositionedRef.current = true;
+      // Jump straight to the newest message instead of animating the whole
+      // history from the top like a scroll.
+      list.scrollToEnd({ animated: false });
+      // Reveal on the next frame, once the offset has been applied, so the
+      // first paint the user sees is already at the bottom.
+      requestAnimationFrame(() => setListReady(true));
+      return;
+    }
+
+    // Stay pinned to the newest message while the user is at the bottom. Older
+    // pages and late-loading images change the content size; animating those
+    // would reintroduce the same scroll effect.
+    if (isNearBottomRef.current) {
+      list.scrollToEnd({ animated: false });
+    }
   }, []);
 
   /** Tell the peer we started/stopped typing. */
@@ -744,6 +798,8 @@ export default function ChatScreen() {
     };
 
     setDraft("");
+    // Sending always brings the conversation back to the newest message.
+    isNearBottomRef.current = true;
     setMessages((previous) => upsertMessage(previous, optimistic));
 
     void sendChatMessage(conversationId, { clientMessageId, text }).then(
@@ -866,6 +922,8 @@ export default function ChatScreen() {
     },
   ];
 
+  const listVisible = listReady || listRows.length === 0;
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -891,7 +949,7 @@ export default function ChatScreen() {
           ) : (
             <FlatList
               ref={flatListRef}
-              style={styles.list}
+              style={[styles.list, listVisible ? null : styles.listHidden]}
               data={listRows}
               renderItem={renderItem}
               keyExtractor={(item) => item.key}
@@ -899,7 +957,10 @@ export default function ChatScreen() {
                 styles.listContent,
                 { paddingTop: appBarHeight },
               ]}
-              onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
+              onContentSizeChange={handleListContentSizeChange}
+              onScroll={handleListScroll}
+              scrollEventThrottle={16}
+              maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               ListEmptyComponent={() => (
                 <View style={styles.emptyContainer}>
                   <Text style={[styles.emptyText, { color: palette.muted }]}>No messages yet</Text>
@@ -1001,6 +1062,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   body: { flex: 1 },
   list: { flex: 1 },
+  listHidden: { opacity: 0 },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   listContent: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 16 },
   appBarDock: {

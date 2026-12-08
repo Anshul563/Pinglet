@@ -19,9 +19,13 @@ import { useFilterStore, type CustomFilter } from "@/stores/filterStore";
 import { router } from "expo-router";
 import { useAuth } from "@/context/AuthContext";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { getConversations } from "@/lib/chat";
+import { getConversations, type ChatConversation } from "@/lib/chat";
 import { getAccessToken } from "@/lib/api";
 import { getPresence } from "@/lib/presence";
+import {
+  cacheConversations,
+  loadCachedConversations,
+} from "@/lib/conversationCache";
 
 type Chat = {
   id: string;
@@ -50,9 +54,30 @@ const FILTERS: { key: Filter; label: string }[] = [
 
 const CUSTOM_PREFIX = "custom:";
 
+/** Map the API conversation shape to the row rendered by the chat list. */
+function toChat(conversation: ChatConversation): Chat {
+  const { participant } = conversation;
+  return {
+    id: conversation.id,
+    participantId: participant.id,
+    name:
+      `${participant.firstName} ${participant.lastName}`.trim() ||
+      participant.username,
+    firstName: participant.firstName,
+    lastName: participant.lastName,
+    avatarUrl: participant.avatarUrl ?? null,
+    lastMessage: "",
+    time: "",
+    unreadCount: 0,
+    online: participant.online ?? false,
+    lastSeenAt: participant.lastSeenAt ?? null,
+  };
+}
+
 export default function Chats() {
   const { theme } = useTheme();
   const { user, isAuthenticated } = useAuth();
+  const userId = user?.id;
   const [filter, setFilter] = useState<string>("all");
   const [chats, setChats] = useState<Chat[]>([]);
   const [loading, setLoading] = useState(true);
@@ -70,41 +95,56 @@ export default function Chats() {
   }, [user?.id, hydrateFilters]);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    if (!userId) {
+      setLoading(false);
+      return;
+    }
     setError(null);
+
+    // Paint the last known chat list from device storage first, then reconcile
+    // with the server. This makes the home screen appear instantly on launch
+    // (like WhatsApp) instead of waiting on a network round-trip.
+    const cached = await loadCachedConversations(userId);
+    const hasCached = cached.length > 0;
+    if (hasCached) {
+      setChats(cached.map(toChat));
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
       const token = await getAccessToken();
       if (!token) {
-        setError("Please sign in to view your chats.");
-        setChats([]);
+        if (!hasCached) {
+          setError("Please sign in to view your chats.");
+          setChats([]);
+        }
         return;
       }
+
       const convs = await getConversations();
-      const mapped: Chat[] = convs.map((c) => ({
-        id: c.id,
-        participantId: c.participant.id,
-        name: `${c.participant.firstName} ${c.participant.lastName}`.trim() || c.participant.username,
-        firstName: c.participant.firstName,
-        lastName: c.participant.lastName,
-        avatarUrl: c.participant.avatarUrl ?? null,
-        lastMessage: "",
-        time: "",
-        unreadCount: 0,
-        online: c.participant.online ?? false,
-        lastSeenAt: c.participant.lastSeenAt ?? null,
-      }));
-      setChats(mapped);
+      if (convs === null) {
+        // Network failure: keep showing the cached list rather than an error.
+        if (!hasCached) setError("Could not load your chats.");
+        return;
+      }
+
+      setChats(convs.map(toChat));
+      // Store the raw server shape so the next launch can restore it.
+      void cacheConversations(userId, convs);
     } catch (e) {
-      setError((e as Error).message);
+      if (!hasCached) setError((e as Error).message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     if (isAuthenticated) {
       load();
     } else {
+      setChats([]);
       setLoading(false);
     }
   }, [isAuthenticated, load]);
