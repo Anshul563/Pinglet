@@ -1,7 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { createDb } from "../db";
-import { chatConversationsTable, chatParticipantsTable } from "../db/schema";
+import {
+  chatConversationsTable,
+  chatParticipantsTable,
+  usernamesTable,
+  usersTable
+} from "../db/schema";
 import {
   publishChatMessage,
   publishReadReceipt,
@@ -289,7 +294,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       const recipients = await db
         .select({
           userId: chatParticipantsTable.user_id,
-          muted: chatParticipantsTable.muted
+          muted: chatParticipantsTable.muted,
+          unreadCount: chatParticipantsTable.unread_count
         })
         .from(chatParticipantsTable)
         .where(
@@ -298,24 +304,46 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
             ne(chatParticipantsTable.user_id, userId)
           )
         );
-      const notificationRecipients = recipients
-        .filter((recipient) => recipient.muted === 0)
-        .map((recipient) => recipient.userId);
+      const notificationRecipients = recipients.filter(
+        (recipient) => recipient.muted === 0
+      );
 
       if (notificationRecipients.length) {
-        await new NotificationService(db, this.env).createNotification({
-          type: "message",
-          actorId: userId,
-          targetUserIds: notificationRecipients,
-          targetConversationId: conversationId,
-          title: "New message",
-          body: stored.body,
-          data: {
-            conversationId,
-            seq: stored.created_at
-          },
-          channels: ["in_app", "push"]
-        });
+        const [sender] = await db
+          .select({
+            firstName: usersTable.first_name,
+            lastName: usersTable.last_name,
+            username: usernamesTable.username
+          })
+          .from(usersTable)
+          .leftJoin(usernamesTable, eq(usernamesTable.user_id, usersTable.id))
+          .where(eq(usersTable.id, userId))
+          .limit(1);
+        const senderName =
+          `${sender?.firstName ?? ""} ${sender?.lastName ?? ""}`.trim() ||
+          sender?.username ||
+          "Someone";
+
+        await Promise.all(
+          notificationRecipients.map((recipient) =>
+            new NotificationService(db, this.env).createNotification({
+              type: "message",
+              actorId: userId,
+              targetUserId: recipient.userId,
+              targetConversationId: conversationId,
+              title: senderName,
+              body:
+                recipient.unreadCount > 1
+                  ? `${recipient.unreadCount}+ new messages`
+                  : stored.body,
+              data: {
+                conversationId,
+                seq: stored.created_at
+              },
+              channels: ["in_app", "push"]
+            })
+          )
+        );
       }
     } catch (error) {
       console.error("Could not update chat summary or notification", error);

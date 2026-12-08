@@ -509,9 +509,22 @@ async function deliverChannel(
 
     if (preference?.push === 0) return;
 
+    let pushBody = notification.body ?? "";
+    let pushData: Record<string, unknown> = {
+      ...JSON.parse(notification.data ?? "{}"),
+      ...(notification.target_conversation_id
+        ? { conversationId: notification.target_conversation_id }
+        : {}),
+      type: notification.type,
+      notificationId
+    };
+
     if (notification.type === "message" && notification.target_conversation_id) {
       const [participant] = await db
-        .select({ muted: chatParticipantsTable.muted })
+        .select({
+          muted: chatParticipantsTable.muted,
+          unreadCount: chatParticipantsTable.unread_count
+        })
         .from(chatParticipantsTable)
         .where(
           and(
@@ -523,7 +536,22 @@ async function deliverChannel(
           )
         )
         .limit(1);
-      if (!participant || participant.muted === 1) return;
+      if (
+        !participant ||
+        participant.muted === 1 ||
+        participant.unreadCount === 0
+      ) {
+        return;
+      }
+
+      if (participant.unreadCount > 1) {
+        pushBody = `${participant.unreadCount}+ new messages`;
+      }
+      pushData = {
+        conversationId: notification.target_conversation_id,
+        seq: JSON.parse(notification.data ?? "{}").seq,
+        type: notification.type
+      };
     }
 
     const deviceTokens = await db
@@ -537,23 +565,8 @@ async function deliverChannel(
       projectId,
       deviceTokens.map((device) => device.token),
       notification.title,
-      notification.body ?? "",
-      notification.type === "message"
-        ? {
-            conversationId:
-              notification.target_conversation_id ??
-              JSON.parse(notification.data ?? "{}").conversationId,
-            seq: JSON.parse(notification.data ?? "{}").seq,
-            type: notification.type
-          }
-        : {
-            ...JSON.parse(notification.data ?? "{}"),
-            ...(notification.target_conversation_id
-              ? { conversationId: notification.target_conversation_id }
-              : {}),
-            type: notification.type,
-            notificationId
-          }
+      pushBody,
+      pushData
     );
 
     // FCM reports uninstalled/reinstalled apps as UNREGISTERED. Remove those

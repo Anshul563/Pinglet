@@ -189,6 +189,7 @@ export default function ChatScreen() {
   const [listReady, setListReady] = useState(false);
   const hasPositionedRef = useRef(false);
   const isNearBottomRef = useRef(true);
+  const lastRenderedMessageIdRef = useRef<string | null>(null);
   const [peerInfo, setPeerInfo] = useState<ChatUser | null>(null);
   const [peerPresence, setPeerPresence] = useState<PresenceState | null>(null);
   const [peerTyping, setPeerTyping] = useState(false);
@@ -269,6 +270,7 @@ export default function ChatScreen() {
 
     return rows;
   }, [messages]);
+  const latestMessageId = messages[messages.length - 1]?.id ?? null;
 
   const loadMessages = useCallback(async () => {
     if (!conversationId) return;
@@ -347,6 +349,7 @@ export default function ChatScreen() {
   useEffect(() => {
     hasPositionedRef.current = false;
     isNearBottomRef.current = true;
+    lastRenderedMessageIdRef.current = null;
     setPeerLastReadAt(null);
     setMuted(false);
     setListReady(false);
@@ -423,17 +426,38 @@ export default function ChatScreen() {
     void hydrateChatTheme();
   }, [hydrateChatTheme]);
 
+  const scrollToBottom = useCallback((animated: boolean) => {
+    isNearBottomRef.current = true;
+    requestAnimationFrame(() => {
+      flatListRef.current?.scrollToEnd({ animated });
+    });
+  }, []);
+
+  useEffect(() => {
+    const previousMessageId = lastRenderedMessageIdRef.current;
+    lastRenderedMessageIdRef.current = latestMessageId;
+    if (
+      !latestMessageId ||
+      previousMessageId === latestMessageId ||
+      !hasPositionedRef.current ||
+      !isNearBottomRef.current
+    ) {
+      return;
+    }
+    scrollToBottom(true);
+  }, [latestMessageId, scrollToBottom]);
+
   // Keep the newest message visible when the keyboard resizes the list, but
   // only if the user was already reading the latest messages. Scrolling up to
   // read history should not be interrupted by the keyboard opening.
   useEffect(() => {
     const sub = Keyboard.addListener("keyboardDidShow", () => {
       if (isNearBottomRef.current) {
-        flatListRef.current?.scrollToEnd({ animated: true });
+        scrollToBottom(true);
       }
     });
     return () => sub.remove();
-  }, []);
+  }, [scrollToBottom]);
 
   const handleListScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -469,7 +493,7 @@ export default function ChatScreen() {
       hasPositionedRef.current = true;
       // Jump straight to the newest message instead of animating the whole
       // history from the top like a scroll.
-      list.scrollToEnd({ animated: false });
+      scrollToBottom(false);
       // The newest message is now visible, so this conversation is read.
       markRead();
       // Reveal on the next frame, once the offset has been applied, so the
@@ -482,9 +506,9 @@ export default function ChatScreen() {
     // pages and late-loading images change the content size; animating those
     // would reintroduce the same scroll effect.
     if (isNearBottomRef.current) {
-      list.scrollToEnd({ animated: false });
+      scrollToBottom(false);
     }
-  }, [markRead]);
+  }, [markRead, scrollToBottom]);
 
   /** Tell the peer we started/stopped typing. */
   const sendTypingState = useCallback((isTyping: boolean) => {

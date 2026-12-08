@@ -124,16 +124,9 @@ export function NotificationBridge() {
 
   useEffect(() => {
     if (Platform.OS === "web") return;
-    const subscription = Notifications.addNotificationReceivedListener(
-      (notification) => {
-        const isForegroundMessage =
-          AppState.currentState === "active" &&
-          notification.request.content.data?.type === "message";
-        if (!isForegroundMessage) {
-          void refreshUnseen();
-        }
-      }
-    );
+    const subscription = Notifications.addNotificationReceivedListener(() => {
+      void refreshUnseen();
+    });
     return () => subscription.remove();
   }, [refreshUnseen]);
 
