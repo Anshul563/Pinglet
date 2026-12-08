@@ -58,7 +58,7 @@ export default function NotificationsScreen() {
     setError(null);
     try {
       const result = await getNotifications(50);
-      setItems(result.items);
+      setItems(result.items.filter((item) => item.type !== "message"));
       void refreshUnseen();
     } catch (e) {
       setError((e as Error).message);
