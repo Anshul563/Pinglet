@@ -14,6 +14,7 @@ export interface ChatConversation {
   id: string;
   createdAt: number;
   participant: ChatUser;
+  peerLastReadAt?: number | null;
   /** Newest message preview, mirrored from the Durable Object by the API. */
   lastMessage?: string | null;
   lastMessageAt?: number | null;

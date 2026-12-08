@@ -185,6 +185,24 @@ export async function publishChatMessage(
   );
 }
 
+/**
+ * Publishes a read receipt on the server-authoritative message channel so the
+ * other participant can turn their "sent" messages into "seen" in realtime.
+ */
+export async function publishReadReceipt(
+  env: AppEnv["Bindings"],
+  conversationId: string,
+  receipt: { userId: string; lastReadAt: number }
+): Promise<void> {
+  if (!env.ABLY_API_KEY) return;
+  await publish(
+    env.ABLY_API_KEY,
+    chatChannelName(conversationId),
+    "read",
+    receipt
+  );
+}
+
 /** Bridges typing notifications from the legacy WebSocket path to Ably. */
 export async function publishTypingEvent(
   env: AppEnv["Bindings"],

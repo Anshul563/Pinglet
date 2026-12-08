@@ -4,6 +4,7 @@ import { createDb } from "../db";
 import { chatConversationsTable, chatParticipantsTable } from "../db/schema";
 import {
   publishChatMessage,
+  publishReadReceipt,
   publishTypingEvent
 } from "../lib/ably";
 import { invalidateHistoryCache } from "../lib/chat-history-cache";
@@ -44,6 +45,11 @@ type ChatSocketAttachment = {
 type MessagePageRequest = {
   limit: number;
   cursor?: string;
+};
+
+type ReadReceiptInput = {
+  userId: string;
+  lastReadAt: number;
 };
 
 type ChatRoomEnvironment = AppEnv["Bindings"];
@@ -160,6 +166,26 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
           ? `${oldest.createdAt}:${oldest.id}`
           : null
     };
+  }
+
+  notifyReadReceipt({ userId, lastReadAt }: ReadReceiptInput): void {
+    const conversationId = this.ctx.id.name as string;
+    for (const socket of this.ctx.getWebSockets()) {
+      if (getSocketUserId(socket) !== userId) {
+        sendEvent(
+          socket,
+          { type: "read", userId, lastReadAt },
+          "chat read receipt"
+        );
+      }
+    }
+    this.ctx.waitUntil(
+      publishReadReceipt(this.env, conversationId, { userId, lastReadAt }).catch(
+        (error) => {
+          console.error("Could not publish chat read receipt to Ably", error);
+        }
+      )
+    );
   }
 
   /**

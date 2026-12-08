@@ -213,6 +213,7 @@ chatRoutes.get("/:conversationId", async (c) => {
       lastMessageAt: chatConversationsTable.last_message_at,
       lastMessageSenderId: chatConversationsTable.last_message_sender_id,
       unreadCount: chatParticipantsTable.unread_count,
+      peerLastReadAt: peerParticipant.last_read_at,
       participant: {
         id: peerUser.id,
         firstName: peerUser.first_name,
@@ -283,6 +284,11 @@ chatRoutes.post("/:conversationId/read", async (c) => {
         eq(chatParticipantsTable.user_id, userId)
       )
     );
+
+  c.env.CHAT_ROOMS.getByName(conversationId).notifyReadReceipt({
+    userId,
+    lastReadAt: readAt
+  });
 
   return ApiResponse.ok(c, "Chat marked read", { lastReadAt: readAt });
 });

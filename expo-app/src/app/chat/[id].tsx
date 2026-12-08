@@ -84,6 +84,13 @@ const MONTHS_SHORT = [
   "Dec",
 ];
 
+function formatMessageTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(
+    date.getMinutes()
+  ).padStart(2, "0")}`;
+}
+
 type ChatListRow =
   | { type: "date"; key: string; label: string }
   | { type: "message"; key: string; message: ChatMessage };
@@ -153,6 +160,7 @@ export default function ChatScreen() {
   const { user } = useAuth();
   const { selected: selectedChatTheme, hydrate: hydrateChatTheme } = useChatThemeStore();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [peerLastReadAt, setPeerLastReadAt] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [muted, setMuted] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -323,6 +331,7 @@ export default function ChatScreen() {
   useEffect(() => {
     hasPositionedRef.current = false;
     isNearBottomRef.current = true;
+    setPeerLastReadAt(null);
     setListReady(false);
     return () => {
       if (markReadTimerRef.current) {
@@ -341,6 +350,7 @@ export default function ChatScreen() {
       const conversation = await getConversation(conversationId);
       if (cancelled || !conversation) return;
       setPeerInfo(conversation.participant);
+      setPeerLastReadAt(conversation.peerLastReadAt ?? null);
       setPeerPresence({
         online: conversation.participant.online ?? false,
         lastSeenAt: conversation.participant.lastSeenAt ?? null,
@@ -546,6 +556,25 @@ export default function ChatScreen() {
     let cancelled = false;
     let attempt = 0;
 
+    const handleReadReceipt = (receipt: {
+      userId?: unknown;
+      lastReadAt?: unknown;
+    }) => {
+      const peerId = peerUserIdRef.current;
+      const lastReadAt = receipt.lastReadAt;
+      if (
+        !peerId ||
+        receipt.userId !== peerId ||
+        typeof lastReadAt !== "number" ||
+        !Number.isFinite(lastReadAt)
+      ) {
+        return;
+      }
+      setPeerLastReadAt((previous) =>
+        previous === null ? lastReadAt : Math.max(previous, lastReadAt)
+      );
+    };
+
     const handleIncomingMessage = (incoming: ChatMessage) => {
       if (
         !incoming ||
@@ -666,6 +695,11 @@ export default function ChatScreen() {
             return;
           }
 
+          if (data?.type === "read") {
+            handleReadReceipt(data);
+            return;
+          }
+
           if (data?.type === "message" && data?.message) {
             handleIncomingMessage(data.message as ChatMessage);
           }
@@ -733,6 +767,12 @@ export default function ChatScreen() {
       try {
         await messageChannel.subscribe("message", (message) => {
           handleIncomingMessage(message.data as ChatMessage);
+        });
+        await messageChannel.subscribe("read", (message) => {
+          const receipt = message.data as
+            | { userId?: unknown; lastReadAt?: unknown }
+            | undefined;
+          if (receipt) handleReadReceipt(receipt);
         });
         await typingChannel.subscribe("typing", (message) => {
           const data = message.data as
@@ -883,29 +923,47 @@ export default function ChatScreen() {
     const isMine = message.senderId === user?.id;
     const bubbleColor = isMine ? palette.myBubble : palette.otherBubble;
     const bubbleText = isMine ? palette.myBubbleText : palette.otherBubbleText;
+    const deliveryStatus = isMine
+      ? message.id.startsWith("optimistic-")
+        ? "sending"
+        : peerLastReadAt !== null && peerLastReadAt >= message.createdAt
+          ? "seen"
+          : "sent"
+      : null;
     return (
       <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
         <View
-          style={[
-            styles.bubble,
-            {
-              backgroundColor: bubbleColor,
-              borderTopLeftRadius: palette.radius,
-              borderTopRightRadius: palette.radius,
-              borderBottomLeftRadius: isMine ? palette.radius : 4,
-              borderBottomRightRadius: isMine ? 4 : palette.radius,
-            },
-          ]}
+          style={[styles.bubbleColumn, isMine ? styles.bubbleColumnMine : null]}
         >
-          <Text style={[styles.bubbleText, { color: bubbleText }]}>{message.text}</Text>
-          <Text
+          <View
             style={[
-              styles.bubbleTime,
-              { color: isMine ? withAlpha(palette.myBubbleText, 0.7) : palette.muted },
+              styles.bubble,
+              {
+                backgroundColor: bubbleColor,
+                borderTopLeftRadius: palette.radius,
+                borderTopRightRadius: palette.radius,
+                borderBottomLeftRadius: isMine ? palette.radius : 4,
+                borderBottomRightRadius: isMine ? 4 : palette.radius,
+              },
             ]}
           >
-            {new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-          </Text>
+            <Text style={[styles.bubbleText, { color: bubbleText }]}>{message.text}</Text>
+          </View>
+          <View
+            style={[
+              styles.bubbleMeta,
+              isMine ? styles.bubbleMetaMine : styles.bubbleMetaTheirs,
+            ]}
+          >
+            <Text style={[styles.bubbleTime, { color: palette.muted }]}>
+              {formatMessageTime(message.createdAt)}
+            </Text>
+            {deliveryStatus ? (
+              <Text style={[styles.bubbleStatus, { color: palette.muted }]}>
+                · {deliveryStatus}
+              </Text>
+            ) : null}
+          </View>
         </View>
       </View>
     );
@@ -1132,11 +1190,17 @@ const styles = StyleSheet.create({
   },
   bubbleRowMine: { justifyContent: "flex-end" },
   bubbleRowTheirs: { justifyContent: "flex-start" },
-  bubble: { maxWidth: "78%", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16 },
+  bubbleColumn: { maxWidth: "78%", alignSelf: "flex-start" },
+  bubbleColumnMine: { alignSelf: "flex-end" },
+  bubble: { maxWidth: "100%", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16 },
   bubbleMine: { borderBottomRightRadius: 4 },
   bubbleTheirs: { borderBottomLeftRadius: 4 },
   bubbleText: { fontSize: 15, fontFamily: "Outfit" },
-  bubbleTime: { fontSize: 10, marginTop: 4, alignSelf: "flex-end" },
+  bubbleMeta: { flexDirection: "row", marginTop: 3, gap: 4 },
+  bubbleMetaMine: { alignSelf: "flex-end" },
+  bubbleMetaTheirs: { alignSelf: "flex-start" },
+  bubbleTime: { fontSize: 10, lineHeight: 14 },
+  bubbleStatus: { fontSize: 10, lineHeight: 14 },
   emptyContainer: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 100 },
   emptyText: { fontSize: 16, fontFamily: "Outfit" },
   retryButton: { paddingVertical: 8, paddingHorizontal: 16 },
