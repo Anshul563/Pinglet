@@ -24,7 +24,8 @@ app.use("*", cors({
     if (
       origin.startsWith("http://localhost:") ||
       origin.startsWith("http://127.0.0.1:") ||
-      origin === "https://admin.anshulshakya18168.workers.dev"
+      origin === "https://admin.anshulshakya18168.workers.dev" ||
+      origin === "https://pingletadmin.vercel.app"
     ) {
       return origin;
     }

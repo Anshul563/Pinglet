@@ -1,6 +1,9 @@
-import { ApiError, AUTH_STORAGE_KEY, apiGet, apiPost } from "@/lib/auth"
+import { ApiError, AUTH_STORAGE_KEY, apiGet, apiPost, apiUrl } from "@/lib/auth"
+import { bytesToHex } from "@noble/hashes/utils.js"
+import { sha256 } from "@noble/hashes/sha2.js"
 
-export const MAX_APK_BYTES = 100 * 1024 * 1024
+export const MAX_APK_BYTES = 200 * 1024 * 1024
+const HASH_CHUNK_BYTES = 8 * 1024 * 1024
 export const APK_CONTENT_TYPE = "application/vnd.android.package-archive"
 
 export type AppRelease = {
@@ -59,14 +62,14 @@ export async function deactivateAppRelease(id: string): Promise<{ id: string }> 
  * the bytes again before storing them in R2.
  */
 export async function sha256File(file: File): Promise<string> {
-  if (typeof crypto === "undefined" || !crypto.subtle) {
-    throw new Error("This browser cannot compute SHA-256. Use a secure (https) connection.")
+  const hash = sha256.create()
+  for (let offset = 0; offset < file.size; offset += HASH_CHUNK_BYTES) {
+    const chunk = await file
+      .slice(offset, Math.min(file.size, offset + HASH_CHUNK_BYTES))
+      .arrayBuffer()
+    hash.update(new Uint8Array(chunk))
   }
-  const buffer = await file.arrayBuffer()
-  const digest = await crypto.subtle.digest("SHA-256", buffer)
-  return Array.from(new Uint8Array(digest))
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("")
+  return bytesToHex(hash.digest())
 }
 
 /**
@@ -79,11 +82,74 @@ export function uploadReleaseApk(
   sha256: string,
   onProgress?: (percent: number) => void
 ): Promise<void> {
+  const multipartPath = `${new URL(uploadUrl).pathname}/multipart`
+  return uploadMultipartApk(multipartPath, file, sha256, onProgress)
+}
+
+async function uploadMultipartApk(
+  multipartPath: string,
+  file: File,
+  sha256: string,
+  onProgress?: (percent: number) => void
+): Promise<void> {
+  const started = await apiPost<{
+    uploadId: string
+    chunkSizeBytes: number
+    partCount: number
+  }>(`${multipartPath}/start`, {})
+  if (
+    !started.uploadId
+    || !Number.isSafeInteger(started.chunkSizeBytes)
+    || started.chunkSizeBytes < 5 * 1024 * 1024
+    || started.partCount !== Math.ceil(file.size / started.chunkSizeBytes)
+  ) {
+    throw new Error("The server returned invalid multipart upload details.")
+  }
+
+  const parts: Array<{ partNumber: number; etag: string }> = []
+  try {
+    for (let partNumber = 1; partNumber <= started.partCount; partNumber += 1) {
+      const start = (partNumber - 1) * started.chunkSizeBytes
+      const end = Math.min(file.size, start + started.chunkSizeBytes)
+      const part = await uploadMultipartPart(
+        `${multipartPath}/part?uploadId=${encodeURIComponent(started.uploadId)}&partNumber=${partNumber}`,
+        file.slice(start, end),
+        (loaded) => {
+          onProgress?.(Math.round(((start + loaded) / file.size) * 100))
+        }
+      )
+      parts.push({ partNumber, etag: part.etag })
+    }
+
+    await apiPost(`${multipartPath}/complete`, {
+      uploadId: started.uploadId,
+      parts,
+      sha256
+    })
+    onProgress?.(100)
+  } catch (error) {
+    try {
+      await cancelMultipartUpload(multipartPath, started.uploadId)
+    } catch (cancelError) {
+      const uploadMessage = error instanceof Error ? error.message : String(error)
+      const cancelMessage = cancelError instanceof Error
+        ? cancelError.message
+        : String(cancelError)
+      throw new Error(`${uploadMessage} Multipart cleanup also failed: ${cancelMessage}`)
+    }
+    throw error
+  }
+}
+
+function uploadMultipartPart(
+  path: string,
+  body: Blob,
+  onProgress: (loaded: number) => void
+): Promise<{ partNumber: number; etag: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    xhr.open("PUT", uploadUrl)
-    xhr.setRequestHeader("Content-Type", APK_CONTENT_TYPE)
-    xhr.setRequestHeader("X-Content-SHA256", sha256)
+    xhr.open("PUT", apiUrl(path))
+    xhr.setRequestHeader("Content-Type", "application/octet-stream")
 
     const token =
       typeof window !== "undefined"
@@ -92,26 +158,59 @@ export function uploadReleaseApk(
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`)
 
     xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && onProgress) {
-        onProgress(Math.round((event.loaded / event.total) * 100))
-      }
+      if (event.lengthComputable) onProgress(event.loaded)
     }
 
     xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        onProgress?.(100)
-        resolve()
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(new ApiError(xhr.status, readErrorMessage(xhr)))
         return
       }
-      reject(new ApiError(xhr.status, readErrorMessage(xhr)))
+
+      try {
+        const response = JSON.parse(xhr.responseText) as {
+          data?: { partNumber?: number; etag?: string }
+        }
+        const part = response.data
+        if (
+          !part
+          || !Number.isSafeInteger(part.partNumber)
+          || typeof part.etag !== "string"
+          || !part.etag
+        ) {
+          throw new Error("The server returned invalid multipart part details.")
+        }
+        resolve({ partNumber: part.partNumber as number, etag: part.etag })
+      } catch (error) {
+        reject(error)
+      }
     }
 
     xhr.onerror = () =>
       reject(new ApiError(0, "Network error while uploading the APK"))
     xhr.onabort = () => reject(new ApiError(0, "APK upload was cancelled"))
-
-    xhr.send(file)
+    xhr.send(body)
   })
+}
+
+async function cancelMultipartUpload(
+  multipartPath: string,
+  uploadId: string
+): Promise<void> {
+  const token =
+    typeof window !== "undefined"
+      ? window.localStorage.getItem(AUTH_STORAGE_KEY)
+      : null
+  const response = await fetch(
+    apiUrl(`${multipartPath}?uploadId=${encodeURIComponent(uploadId)}`),
+    {
+      method: "DELETE",
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    }
+  )
+  if (!response.ok) {
+    throw new ApiError(response.status, `Multipart cleanup failed (${response.status})`)
+  }
 }
 
 function readErrorMessage(xhr: XMLHttpRequest): string {

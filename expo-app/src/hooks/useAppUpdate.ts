@@ -13,6 +13,7 @@ import { AppState, Platform } from "react-native";
 import { API_BASE_URL } from "@/lib/api";
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+const UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000;
 const LAST_CHECK_KEY = "app_update_last_check";
 const LAST_RELEASE_KEY = "app_update_last_release";
 const DISMISSED_VERSION_KEY = "app_update_dismissed_version";
@@ -350,7 +351,7 @@ export function useAppUpdate(): AppUpdateController | undefined {
       }
     }
 
-    void checkForUpdate();
+    void checkForUpdate(true);
     const subscription = AppState.addEventListener("change", (nextState) => {
       if (nextState !== "active") {
         const task = downloadTaskRef.current;
@@ -367,13 +368,19 @@ export function useAppUpdate(): AppUpdateController | undefined {
       if (snapshotRef.current.status === "installing") {
         updateSnapshot({ status: "downloaded", error: null });
       }
-      void checkForUpdate();
+      void checkForUpdate(true);
     });
+    const interval = setInterval(() => {
+      if (AppState.currentState === "active") {
+        void checkForUpdate(true);
+      }
+    }, UPDATE_POLL_INTERVAL_MS);
 
     return () => {
       const task = downloadTaskRef.current;
       if (task?.state === "active") task.pause();
       subscription.remove();
+      clearInterval(interval);
     };
   }, [enabled, checkForUpdate, updateSnapshot]);
 
