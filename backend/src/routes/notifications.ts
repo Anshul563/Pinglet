@@ -5,6 +5,7 @@ import {
   notificationPreferencesTable,
   notificationRecipientsTable,
   notificationsTable,
+  chatParticipantsTable,
   usersTable,
   usernamesTable,
   deviceTokensTable
@@ -508,6 +509,23 @@ async function deliverChannel(
 
     if (preference?.push === 0) return;
 
+    if (notification.type === "message" && notification.target_conversation_id) {
+      const [participant] = await db
+        .select({ muted: chatParticipantsTable.muted })
+        .from(chatParticipantsTable)
+        .where(
+          and(
+            eq(
+              chatParticipantsTable.conversation_id,
+              notification.target_conversation_id
+            ),
+            eq(chatParticipantsTable.user_id, userId)
+          )
+        )
+        .limit(1);
+      if (!participant || participant.muted === 1) return;
+    }
+
     const deviceTokens = await db
       .select({ token: deviceTokensTable.token })
       .from(deviceTokensTable)
@@ -520,14 +538,22 @@ async function deliverChannel(
       deviceTokens.map((device) => device.token),
       notification.title,
       notification.body ?? "",
-      {
-        ...JSON.parse(notification.data ?? "{}"),
-        ...(notification.target_conversation_id
-          ? { conversationId: notification.target_conversation_id }
-          : {}),
-        type: notification.type,
-        notificationId
-      }
+      notification.type === "message"
+        ? {
+            conversationId:
+              notification.target_conversation_id ??
+              JSON.parse(notification.data ?? "{}").conversationId,
+            seq: JSON.parse(notification.data ?? "{}").seq,
+            type: notification.type
+          }
+        : {
+            ...JSON.parse(notification.data ?? "{}"),
+            ...(notification.target_conversation_id
+              ? { conversationId: notification.target_conversation_id }
+              : {}),
+            type: notification.type,
+            notificationId
+          }
     );
 
     // FCM reports uninstalled/reinstalled apps as UNREGISTERED. Remove those
@@ -567,6 +593,9 @@ async function sendFcmPush(
   const url = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
   // FCM rejects empty strings in some fields, so only include a body when set.
   const visible = body ? { title, body } : { title };
+  const isMessage = data.type === "message";
+  const conversationId =
+    typeof data.conversationId === "string" ? data.conversationId : undefined;
   const staleTokens: string[] = [];
   let delivered = 0;
   let lastRetryableError: Error | null = null;
@@ -586,22 +615,23 @@ async function sendFcmPush(
             // when the app is backgrounded or terminated. `data` still carries
             // the routing payload for taps.
             notification: visible,
-            data: {
-              title,
-              body,
-              ...Object.fromEntries(
-                Object.entries(data).map(([key, value]) => [
+            data: Object.fromEntries(
+              Object.entries(data)
+                .filter(([, value]) => value !== undefined && value !== null)
+                .map(([key, value]) => [
                   key,
                   typeof value === "string" ? value : JSON.stringify(value)
                 ])
-              )
-            },
+            ),
             android: {
               priority: "HIGH",
               notification: {
-                channelId: "default",
+                channelId: isMessage ? "messages" : "default",
                 color: "#CF07FF",
-                sound: "default"
+                sound: "default",
+                ...(isMessage && conversationId
+                  ? { tag: conversationId }
+                  : {})
               }
             },
             apns: {

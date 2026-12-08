@@ -15,6 +15,7 @@ export interface ChatConversation {
   createdAt: number;
   participant: ChatUser;
   peerLastReadAt?: number | null;
+  muted?: boolean;
   /** Newest message preview, mirrored from the Durable Object by the API. */
   lastMessage?: string | null;
   lastMessageAt?: number | null;
@@ -118,6 +119,20 @@ export async function markConversationRead(
     { authenticated: true }
   );
   return !!result.success;
+}
+
+export async function setConversationMuted(
+  conversationId: string,
+  muted: boolean
+): Promise<boolean | null> {
+  const result = await apiRequest<{ muted: boolean }>(
+    "POST",
+    `/api/chats/${encodeURIComponent(conversationId)}/mute`,
+    { muted },
+    { authenticated: true }
+  );
+  if (!result.success || !result.data) return null;
+  return result.data.muted;
 }
 
 export async function searchUsers(query: string): Promise<ChatUser[]> {

@@ -131,6 +131,7 @@ Starting a chat with a private account requires a mutual friendship.
 | `GET` | `/api/chats` | List the caller's direct chats |
 | `POST` | `/api/chats/direct` | Find or create a direct chat |
 | `POST` | `/api/chats/:conversationId/read` | Clear the caller's unread counter |
+| `POST` | `/api/chats/:conversationId/mute` | Mute or unmute message notifications |
 | `GET` | `/api/chats/:conversationId/messages?limit=50&before=...` | Read message history |
 | `POST` | `/api/chats/:conversationId/messages` | Send a message (stored, then fanned out over Ably) |
 | `GET` | `/api/chats/:conversationId/ws` | Upgrade to a real-time WebSocket |
@@ -140,7 +141,9 @@ Starting a chat with a private account requires a mutual friendship.
 `lastMessageAt`, `lastMessageSenderId`, and the caller's `unreadCount`. These
 are mirrored into D1 when a message is stored so the chat list renders in one
 query. `POST /api/chats/:conversationId/read` resets the caller's unread count
-for that conversation.
+for that conversation. `POST /api/chats/:conversationId/mute` accepts
+`{ "muted": true }` or `{ "muted": false }`; muting is per participant and
+suppresses message notification delivery without changing chat unread counts.
 
 `POST /api/chats/:conversationId/messages` accepts
 `{ "clientMessageId": "...", "text": "..." }`. The Durable Object persists and

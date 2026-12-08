@@ -287,7 +287,10 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       ]);
 
       const recipients = await db
-        .select({ userId: chatParticipantsTable.user_id })
+        .select({
+          userId: chatParticipantsTable.user_id,
+          muted: chatParticipantsTable.muted
+        })
         .from(chatParticipantsTable)
         .where(
           and(
@@ -295,18 +298,21 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
             ne(chatParticipantsTable.user_id, userId)
           )
         );
+      const notificationRecipients = recipients
+        .filter((recipient) => recipient.muted === 0)
+        .map((recipient) => recipient.userId);
 
-      if (recipients.length) {
+      if (notificationRecipients.length) {
         await new NotificationService(db, this.env).createNotification({
           type: "message",
           actorId: userId,
-          targetUserIds: recipients.map((recipient) => recipient.userId),
+          targetUserIds: notificationRecipients,
           targetConversationId: conversationId,
           title: "New message",
           body: stored.body,
           data: {
             conversationId,
-            messageId: stored.id
+            seq: stored.created_at
           },
           channels: ["in_app", "push"]
         });

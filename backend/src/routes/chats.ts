@@ -20,7 +20,11 @@ import {
 import { getPresence } from "../services/presence";
 import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
-import { CreateDirectChatSchema, SendMessageSchema } from "../validators/chat";
+import {
+  CreateDirectChatSchema,
+  SendMessageSchema,
+  SetChatMuteSchema
+} from "../validators/chat";
 
 export const chatRoutes = new Hono<AppEnv>();
 
@@ -214,6 +218,7 @@ chatRoutes.get("/:conversationId", async (c) => {
       lastMessageSenderId: chatConversationsTable.last_message_sender_id,
       unreadCount: chatParticipantsTable.unread_count,
       peerLastReadAt: peerParticipant.last_read_at,
+      muted: chatParticipantsTable.muted,
       participant: {
         id: peerUser.id,
         firstName: peerUser.first_name,
@@ -253,6 +258,7 @@ chatRoutes.get("/:conversationId", async (c) => {
   const { avatarKey, ...participant } = conversation.participant;
   return ApiResponse.ok(c, "Chat retrieved", {
     ...conversation,
+    muted: conversation.muted === 1,
     participant: {
       ...participant,
       avatarUrl: avatarKey ? `/api/avatars/${avatarKey}` : null,
@@ -291,6 +297,38 @@ chatRoutes.post("/:conversationId/read", async (c) => {
   });
 
   return ApiResponse.ok(c, "Chat marked read", { lastReadAt: readAt });
+});
+
+chatRoutes.post("/:conversationId/mute", async (c) => {
+  const conversationId = c.req.param("conversationId");
+  const userId = c.get("userId");
+  const body = await c.req.json().catch(() => null);
+  const parsed = SetChatMuteSchema.safeParse(body);
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "Invalid chat mute request",
+      parsed.error.issues
+    );
+  }
+  if (!(await isChatParticipant(c.get("db"), conversationId, userId))) {
+    return ApiResponse.notFound(c, "Chat not found");
+  }
+
+  await c
+    .get("db")
+    .update(chatParticipantsTable)
+    .set({ muted: parsed.data.muted ? 1 : 0 })
+    .where(
+      and(
+        eq(chatParticipantsTable.conversation_id, conversationId),
+        eq(chatParticipantsTable.user_id, userId)
+      )
+    );
+
+  return ApiResponse.ok(c, "Chat notification preference updated", {
+    muted: parsed.data.muted
+  });
 });
 
 chatRoutes.post("/direct", async (c) => {

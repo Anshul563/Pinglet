@@ -32,6 +32,7 @@ import {
   getMessages,
   markConversationRead,
   mergeMessages,
+  setConversationMuted,
   sendChatMessage,
   type ChatMessage,
   type ChatUser,
@@ -60,6 +61,10 @@ import {
 } from "@/lib/messageCache";
 import { markCachedConversationRead } from "@/lib/conversationCache";
 import { getAccessToken } from "@/lib/api";
+import {
+  dismissPresentedNotificationsForConversation,
+  refreshChatBadgeCount,
+} from "@/lib/push";
 import { useChatThemeStore } from "@/stores/chatThemeStore";
 import {
   buildChatPalette,
@@ -323,6 +328,17 @@ export default function ChatScreen() {
   }, [conversationId]);
 
   useEffect(() => {
+    if (!conversationId) return;
+    void dismissPresentedNotificationsForConversation(conversationId);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        void dismissPresentedNotificationsForConversation(conversationId);
+      }
+    });
+    return () => subscription.remove();
+  }, [conversationId]);
+
+  useEffect(() => {
     loadMessages();
   }, [loadMessages]);
 
@@ -332,6 +348,7 @@ export default function ChatScreen() {
     hasPositionedRef.current = false;
     isNearBottomRef.current = true;
     setPeerLastReadAt(null);
+    setMuted(false);
     setListReady(false);
     return () => {
       if (markReadTimerRef.current) {
@@ -351,6 +368,7 @@ export default function ChatScreen() {
       if (cancelled || !conversation) return;
       setPeerInfo(conversation.participant);
       setPeerLastReadAt(conversation.peerLastReadAt ?? null);
+      setMuted(conversation.muted ?? false);
       setPeerPresence({
         online: conversation.participant.online ?? false,
         lastSeenAt: conversation.participant.lastSeenAt ?? null,
@@ -435,7 +453,9 @@ export default function ChatScreen() {
     if (markReadTimerRef.current) return;
     markReadTimerRef.current = setTimeout(() => {
       markReadTimerRef.current = null;
-      void markConversationRead(conversationId);
+      void markConversationRead(conversationId).then((markedRead) => {
+        if (markedRead) void refreshChatBadgeCount();
+      });
       const userId = currentUserIdRef.current;
       if (userId) void markCachedConversationRead(userId, conversationId);
     }, 400);
@@ -983,6 +1003,21 @@ export default function ChatScreen() {
     ]);
   };
 
+  const toggleMute = async () => {
+    if (!conversationId) return;
+    const nextMuted = !muted;
+    const savedMuted = await setConversationMuted(conversationId, nextMuted);
+    if (savedMuted === null) {
+      Alert.alert(
+        "Could not update notifications",
+        "Check your connection and try again."
+      );
+      return;
+    }
+    setMuted(savedMuted);
+    setMenuOpen(false);
+  };
+
   const menuItems: ChatMenuItem[] = [
     {
       key: "theme",
@@ -997,10 +1032,7 @@ export default function ChatScreen() {
       key: "mute",
       label: muted ? "Unmute notifications" : "Mute notifications",
       icon: muted ? Notification03Icon : NotificationOff01Icon,
-      onPress: () => {
-        setMuted((value) => !value);
-        setMenuOpen(false);
-      },
+      onPress: () => void toggleMute(),
     },
     {
       key: "clear",

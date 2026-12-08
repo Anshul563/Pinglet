@@ -15,3 +15,7 @@ export const SendMessageSchema = z.object({
       message: "Message text cannot be empty"
     })
 });
+
+export const SetChatMuteSchema = z.object({
+  muted: z.boolean()
+});

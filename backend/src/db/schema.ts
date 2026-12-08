@@ -90,7 +90,8 @@ export const chatParticipantsTable = sqliteTable("chat_participants", {
   // Per-user read cursor: unread_count is incremented when the peer sends a
   // message and reset when this user opens the conversation.
   last_read_at: int(),
-  unread_count: int().notNull().default(0)
+  unread_count: int().notNull().default(0),
+  muted: int().notNull().default(0)
 }, (table) => [
   primaryKey({ columns: [table.conversation_id, table.user_id] }),
   index("idx_chat_participants_user").on(table.user_id, table.conversation_id)

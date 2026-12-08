@@ -1,4 +1,4 @@
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
@@ -8,8 +8,10 @@ import {
 } from "expo-notifications";
 import { router } from "expo-router";
 import { registerNotificationDevice } from "@/lib/notifications";
+import { getConversations } from "@/lib/chat";
 
 export const DEFAULT_CHANNEL_ID = "default";
+export const MESSAGE_CHANNEL_ID = "messages";
 
 const ACCENT = "#208AEF";
 const isNative = Platform.OS === "android" || Platform.OS === "ios";
@@ -25,12 +27,15 @@ export const isRemotePushAvailable = Platform.OS === "android" && !isExpoGo;
 // the first notification can arrive.
 if (isNative) {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    }),
+    handleNotification: async () => {
+      const show = AppState.currentState !== "active";
+      return {
+        shouldShowBanner: show,
+        shouldShowList: show,
+        shouldPlaySound: show,
+        shouldSetBadge: false,
+      };
+    },
   });
 }
 
@@ -45,8 +50,54 @@ export async function ensureNotificationChannel(): Promise<void> {
       lightColor: ACCENT,
       sound: "default",
     });
+    await Notifications.setNotificationChannelAsync(MESSAGE_CHANNEL_ID, {
+      name: "Messages",
+      importance: AndroidImportance.HIGH,
+      vibrationPattern: [0, 250, 250, 250],
+      lightColor: ACCENT,
+      sound: "default",
+    });
   } catch (error) {
     console.warn("Could not create the notification channel", error);
+  }
+}
+
+export async function dismissPresentedNotificationsForConversation(
+  conversationId: string
+): Promise<void> {
+  if (!isNative) return;
+  try {
+    const notifications = await Notifications.getPresentedNotificationsAsync();
+    await Promise.all(
+      notifications
+        .filter(
+          (notification) =>
+            notification.request.content.data?.conversationId === conversationId
+        )
+        .map((notification) =>
+          Notifications.dismissNotificationAsync(notification.request.identifier)
+        )
+    );
+  } catch (error) {
+    console.warn(
+      "Could not dismiss notifications for the open conversation",
+      error
+    );
+  }
+}
+
+export async function refreshChatBadgeCount(): Promise<void> {
+  if (!isNative) return;
+  try {
+    const conversations = await getConversations();
+    if (!conversations) return;
+    const unreadCount = conversations.reduce(
+      (total, conversation) => total + (conversation.unreadCount ?? 0),
+      0
+    );
+    await Notifications.setBadgeCountAsync(unreadCount);
+  } catch (error) {
+    console.warn("Could not update the app badge from unread chats", error);
   }
 }
 

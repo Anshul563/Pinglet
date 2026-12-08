@@ -7,6 +7,7 @@ import {
   ensureNotificationChannel,
   getNotificationPermissionStatus,
   openNotificationTarget,
+  refreshChatBadgeCount,
   registerForPushNotificationsAsync,
   subscribeToPushTokenChanges,
 } from "@/lib/push";
@@ -22,8 +23,8 @@ export function NotificationBridge() {
   const { isAuthenticated, isLoading } = useAuth();
   const refreshUnseen = useNotificationStore((s) => s.refreshUnseen);
   const reset = useNotificationStore((s) => s.reset);
-  const unseenCount = useNotificationStore((s) => s.unseenCount);
   const handledColdStart = useRef(false);
+  const lastHandledResponse = useRef<{ key: string; at: number } | null>(null);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -52,16 +53,24 @@ export function NotificationBridge() {
   }, [isAuthenticated]);
 
   useEffect(() => {
+    if (isLoading) return;
     if (!isAuthenticated) {
       reset();
+      if (Platform.OS !== "web") {
+        void Notifications.setBadgeCountAsync(0).catch((error) => {
+          console.warn("Could not clear the app badge on sign-out", error);
+        });
+      }
       return;
     }
 
     void refreshUnseen();
+    void refreshChatBadgeCount();
 
     const appState = AppState.addEventListener("change", (state) => {
       if (state === "active") {
         void refreshUnseen();
+        void refreshChatBadgeCount();
         // Retry device registration in case it failed earlier (offline launch,
         // permission granted from system settings, or a rotated token).
         void registerForPushNotificationsAsync();
@@ -75,40 +84,56 @@ export function NotificationBridge() {
       appState.remove();
       clearInterval(interval);
     };
-  }, [isAuthenticated, refreshUnseen, reset]);
-
-  useEffect(() => {
-    if (Platform.OS === "web") return;
-    void Notifications.setBadgeCountAsync(unseenCount).catch(() => {});
-  }, [unseenCount]);
+  }, [isAuthenticated, isLoading, refreshUnseen, reset]);
 
   useEffect(() => {
     if (!isAuthenticated || isLoading || Platform.OS === "web") return;
 
     const handleResponse = (response: Notifications.NotificationResponse) => {
+      const key = `${response.notification.request.identifier}:${response.actionIdentifier}`;
+      const now = Date.now();
+      if (
+        lastHandledResponse.current?.key === key &&
+        now - lastHandledResponse.current.at < 2000
+      ) {
+        return;
+      }
+      lastHandledResponse.current = { key, at: now };
       openNotificationTarget(response.notification.request.content.data);
       void refreshUnseen();
       Notifications.clearLastNotificationResponse();
     };
 
-    if (!handledColdStart.current) {
-      handledColdStart.current = true;
-      const last = Notifications.getLastNotificationResponse();
-      if (last?.notification) {
-        handleResponse(last);
-      }
-    }
-
     const subscription =
       Notifications.addNotificationResponseReceivedListener(handleResponse);
+
+    if (!handledColdStart.current) {
+      handledColdStart.current = true;
+      void (async () => {
+        try {
+          const last = await Notifications.getLastNotificationResponseAsync();
+          if (last?.notification) handleResponse(last);
+        } catch (error) {
+          console.warn("Could not read the last notification response", error);
+        }
+      })();
+    }
+
     return () => subscription.remove();
   }, [isAuthenticated, isLoading, refreshUnseen]);
 
   useEffect(() => {
     if (Platform.OS === "web") return;
-    const subscription = Notifications.addNotificationReceivedListener(() => {
-      void refreshUnseen();
-    });
+    const subscription = Notifications.addNotificationReceivedListener(
+      (notification) => {
+        const isForegroundMessage =
+          AppState.currentState === "active" &&
+          notification.request.content.data?.type === "message";
+        if (!isForegroundMessage) {
+          void refreshUnseen();
+        }
+      }
+    );
     return () => subscription.remove();
   }, [refreshUnseen]);
 
