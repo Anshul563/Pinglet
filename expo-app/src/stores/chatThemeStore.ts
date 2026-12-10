@@ -5,6 +5,7 @@ import {
   selectChatTheme,
   type ChatTheme,
 } from "@/lib/chatThemes";
+import { cacheChatTheme, loadCachedChatTheme } from "@/lib/chatThemeCache";
 
 interface ChatThemeState {
   themes: ChatTheme[];
@@ -14,13 +15,18 @@ interface ChatThemeState {
   error: string | null;
   hydrate: (force?: boolean) => Promise<void>;
   select: (themeId: string | null) => Promise<void>;
+  reset: () => void;
 }
+
+// Apply the last saved theme on the very first render instead of waiting for
+// the network request in `hydrate` to resolve.
+const cachedTheme = loadCachedChatTheme();
 
 let inFlight: Promise<void> | null = null;
 
 export const useChatThemeStore = create<ChatThemeState>((set, get) => ({
   themes: [],
-  selected: null,
+  selected: cachedTheme,
   loading: false,
   hydrated: false,
   error: null,
@@ -36,12 +42,16 @@ export const useChatThemeStore = create<ChatThemeState>((set, get) => ({
           getChatThemes(),
           getMyChatThemeId(),
         ]);
+        const selected =
+          themes.find((theme) => theme.id === selectedId) ?? null;
         set({
           themes,
-          selected: themes.find((theme) => theme.id === selectedId) ?? null,
+          selected,
           hydrated: true,
           error: null,
         });
+        // Keep the instant-start copy in sync with the server.
+        cacheChatTheme(selected);
       } catch (e) {
         set({ error: (e as Error).message || "Could not load themes" });
       } finally {
@@ -55,10 +65,21 @@ export const useChatThemeStore = create<ChatThemeState>((set, get) => ({
   select: async (themeId) => {
     await selectChatTheme(themeId);
     const themes = get().themes;
+    const selected = themeId
+      ? themes.find((theme) => theme.id === themeId) ?? null
+      : null;
+    set({ selected });
+    // Persist immediately so the next chat opens with this theme from frame 1.
+    cacheChatTheme(selected);
+  },
+
+  reset: () => {
     set({
-      selected: themeId
-        ? themes.find((theme) => theme.id === themeId) ?? null
-        : null,
+      themes: [],
+      selected: null,
+      loading: false,
+      hydrated: false,
+      error: null,
     });
   },
 }));

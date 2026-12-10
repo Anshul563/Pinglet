@@ -5,6 +5,8 @@ import { onAuthCleared } from "@/lib/storage";
 import { clearCachedMessages } from "@/lib/messageCache";
 import { cacheUser, clearCachedUser, loadCachedUser } from "@/lib/userCache";
 import { clearCachedConversations } from "@/lib/conversationCache";
+import { clearCachedChatTheme } from "@/lib/chatThemeCache";
+import { useChatThemeStore } from "@/stores/chatThemeStore";
 import { sendPresenceOffline } from "@/lib/presence";
 import type { PrivacyChoice, ProfileStatus } from "@/types/profile";
 
@@ -52,6 +54,12 @@ interface AuthState {
 
 let subscribed = false;
 
+/** Drop the cached applied chat theme when the session ends. */
+function resetCachedChatTheme(): void {
+  void clearCachedChatTheme();
+  useChatThemeStore.getState().reset();
+}
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   isLoading: true,
@@ -63,6 +71,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ user: null, isAuthenticated: false });
       void clearCachedUser();
       void clearCachedConversations();
+      resetCachedChatTheme();
       return;
     }
 
@@ -98,6 +107,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       await clearTokens();
       void clearCachedUser();
       void clearCachedConversations();
+      resetCachedChatTheme();
       set({ user: null, isAuthenticated: false });
     }
   },
@@ -109,6 +119,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({ user: null, isAuthenticated: false });
         void clearCachedUser();
         void clearCachedConversations();
+        resetCachedChatTheme();
       });
     }
     try {
@@ -178,6 +189,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     await clearCachedMessages();
     await clearCachedUser();
     await clearCachedConversations();
+    await clearCachedChatTheme();
+    useChatThemeStore.getState().reset();
     await clearTokens();
     set({ user: null, isAuthenticated: false });
   },

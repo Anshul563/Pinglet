@@ -183,13 +183,11 @@ export default function ChatScreen() {
   >(null);
   const transportRef = useRef<"ably" | "ws" | null>(null);
   const flatListRef = useRef<FlatList<ChatListRow>>(null);
-  // Opening a chat must land on the newest message immediately. The list stays
-  // invisible until it has been positioned at the bottom once, so the user
-  // never sees it start at the top and scroll down.
-  const [listReady, setListReady] = useState(false);
-  const hasPositionedRef = useRef(false);
+  // The list is inverted: the newest message sits at offset 0, so a chat opens
+  // pinned to the bottom without any jump or scroll animation.
   const isNearBottomRef = useRef(true);
   const lastRenderedMessageIdRef = useRef<string | null>(null);
+  const initialReadMarkedRef = useRef(false);
   const [peerInfo, setPeerInfo] = useState<ChatUser | null>(null);
   const [peerPresence, setPeerPresence] = useState<PresenceState | null>(null);
   const [peerTyping, setPeerTyping] = useState(false);
@@ -268,7 +266,7 @@ export default function ChatScreen() {
       rows.push({ type: "message", key: message.id, message });
     }
 
-    return rows;
+    return rows.reverse();
   }, [messages]);
   const latestMessageId = messages[messages.length - 1]?.id ?? null;
 
@@ -344,15 +342,14 @@ export default function ChatScreen() {
     loadMessages();
   }, [loadMessages]);
 
-  // A new conversation starts fresh: hide the list until it is positioned at
-  // the bottom again and treat the initial view as "at the bottom".
+  // A new conversation starts fresh: treat the initial view as "at the bottom"
+  // because the inverted list opens on the newest message.
   useEffect(() => {
-    hasPositionedRef.current = false;
     isNearBottomRef.current = true;
     lastRenderedMessageIdRef.current = null;
+    initialReadMarkedRef.current = false;
     setPeerLastReadAt(null);
     setMuted(false);
-    setListReady(false);
     return () => {
       if (markReadTimerRef.current) {
         clearTimeout(markReadTimerRef.current);
@@ -362,23 +359,36 @@ export default function ChatScreen() {
   }, [conversationId]);
 
   // Resolve the other participant (also covers chats opened from a push,
-  // where the route only has the conversation id).
+  // where the route only has the conversation id). Re-fetch when the app comes
+  // back to the foreground so read receipts that arrived while the realtime
+  // connection was suspended still turn "sent" into "seen".
   useEffect(() => {
     if (!conversationId) return;
     let cancelled = false;
-    void (async () => {
+
+    const refresh = async () => {
       const conversation = await getConversation(conversationId);
       if (cancelled || !conversation) return;
       setPeerInfo(conversation.participant);
-      setPeerLastReadAt(conversation.peerLastReadAt ?? null);
+      setPeerLastReadAt((previous) => {
+        const next = conversation.peerLastReadAt;
+        if (next == null) return previous;
+        return previous === null ? next : Math.max(previous, next);
+      });
       setMuted(conversation.muted ?? false);
       setPeerPresence({
         online: conversation.participant.online ?? false,
         lastSeenAt: conversation.participant.lastSeenAt ?? null,
       });
-    })();
+    };
+
+    void refresh();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void refresh();
+    });
     return () => {
       cancelled = true;
+      subscription.remove();
     };
   }, [conversationId]);
 
@@ -429,7 +439,8 @@ export default function ChatScreen() {
   const scrollToBottom = useCallback((animated: boolean) => {
     isNearBottomRef.current = true;
     requestAnimationFrame(() => {
-      flatListRef.current?.scrollToEnd({ animated });
+      // Inverted list: offset 0 is the newest message.
+      flatListRef.current?.scrollToOffset({ offset: 0, animated });
     });
   }, []);
 
@@ -439,7 +450,6 @@ export default function ChatScreen() {
     if (
       !latestMessageId ||
       previousMessageId === latestMessageId ||
-      !hasPositionedRef.current ||
       !isNearBottomRef.current
     ) {
       return;
@@ -461,11 +471,9 @@ export default function ChatScreen() {
 
   const handleListScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const { contentOffset, contentSize, layoutMeasurement } =
-        event.nativeEvent;
-      const distanceFromBottom =
-        contentSize.height - (contentOffset.y + layoutMeasurement.height);
-      isNearBottomRef.current = distanceFromBottom < 120;
+      const { contentOffset } = event.nativeEvent;
+      // Inverted list: offset 0 is the bottom (newest message).
+      isNearBottomRef.current = contentOffset.y < 120;
     },
     []
   );
@@ -485,30 +493,20 @@ export default function ChatScreen() {
     }, 400);
   }, [conversationId]);
 
+  // The inverted list is already pinned to the newest message when it mounts,
+  // so the conversation can be marked read as soon as the first page exists.
+  useEffect(() => {
+    if (initialReadMarkedRef.current || messages.length === 0) return;
+    initialReadMarkedRef.current = true;
+    markRead();
+  }, [messages.length, markRead]);
+
   const handleListContentSizeChange = useCallback(() => {
-    const list = flatListRef.current;
-    if (!list) return;
-
-    if (!hasPositionedRef.current) {
-      hasPositionedRef.current = true;
-      // Jump straight to the newest message instead of animating the whole
-      // history from the top like a scroll.
-      scrollToBottom(false);
-      // The newest message is now visible, so this conversation is read.
-      markRead();
-      // Reveal on the next frame, once the offset has been applied, so the
-      // first paint the user sees is already at the bottom.
-      requestAnimationFrame(() => setListReady(true));
-      return;
-    }
-
-    // Stay pinned to the newest message while the user is at the bottom. Older
-    // pages and late-loading images change the content size; animating those
-    // would reintroduce the same scroll effect.
-    if (isNearBottomRef.current) {
-      scrollToBottom(false);
-    }
-  }, [markRead, scrollToBottom]);
+    // No initial jump is needed: an inverted list starts at the newest
+    // message. Re-pin only if the user is already reading the latest messages
+    // (for example when an older page or an image changes the content size).
+    if (isNearBottomRef.current) scrollToBottom(false);
+  }, [scrollToBottom]);
 
   /** Tell the peer we started/stopped typing. */
   const sendTypingState = useCallback((isTyping: boolean) => {
@@ -1070,8 +1068,6 @@ export default function ChatScreen() {
     },
   ];
 
-  const listVisible = listReady || listRows.length === 0;
-
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -1097,13 +1093,19 @@ export default function ChatScreen() {
           ) : (
             <FlatList
               ref={flatListRef}
-              style={[styles.list, listVisible ? null : styles.listHidden]}
+              style={styles.list}
+              inverted
               data={listRows}
               renderItem={renderItem}
               keyExtractor={(item) => item.key}
+              // Re-render rows when the peer's read cursor moves so "sent"
+              // flips to "seen" even though the message list is unchanged.
+              extraData={peerLastReadAt}
               contentContainerStyle={[
                 styles.listContent,
-                { paddingTop: appBarHeight },
+                // Inverted content: bottom padding is the visual top, which
+                // keeps the first message clear of the floating app bar.
+                { paddingBottom: appBarHeight + 8 },
               ]}
               onContentSizeChange={handleListContentSizeChange}
               onScroll={handleListScroll}
@@ -1114,7 +1116,9 @@ export default function ChatScreen() {
                   <Text style={[styles.emptyText, { color: palette.muted }]}>No messages yet</Text>
                 </View>
               )}
-              ListFooterComponent={
+              // In an inverted list the header is rendered at the visual
+              // bottom, which is where the peer's typing bubble belongs.
+              ListHeaderComponent={
                 peerTyping ? (
                   <TypingIndicator
                     backgroundColor={palette.otherBubble}
@@ -1210,7 +1214,6 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   body: { flex: 1 },
   list: { flex: 1 },
-  listHidden: { opacity: 0 },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   listContent: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 16 },
   appBarDock: {
