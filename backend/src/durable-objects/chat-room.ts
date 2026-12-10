@@ -8,6 +8,7 @@ import {
   usersTable
 } from "../db/schema";
 import {
+  publishChatListUpdate,
   publishChatMessage,
   publishReadReceipt,
   publishTypingEvent
@@ -173,7 +174,10 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     };
   }
 
-  notifyReadReceipt({ userId, lastReadAt }: ReadReceiptInput): void {
+  async notifyReadReceipt({
+    userId,
+    lastReadAt
+  }: ReadReceiptInput): Promise<void> {
     const conversationId = this.ctx.id.name as string;
     for (const socket of this.ctx.getWebSockets()) {
       if (getSocketUserId(socket) !== userId) {
@@ -184,13 +188,14 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
         );
       }
     }
-    this.ctx.waitUntil(
-      publishReadReceipt(this.env, conversationId, { userId, lastReadAt }).catch(
-        (error) => {
-          console.error("Could not publish chat read receipt to Ably", error);
-        }
-      )
-    );
+    // Await the publish so the caller can be sure the peer's Ably connection
+    // received the receipt; a dropped fire-and-forget publish is what left
+    // messages stuck on "sent".
+    try {
+      await publishReadReceipt(this.env, conversationId, { userId, lastReadAt });
+    } catch (error) {
+      console.error("Could not publish chat read receipt to Ably", error);
+    }
   }
 
   /**
@@ -304,6 +309,36 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
             ne(chatParticipantsTable.user_id, userId)
           )
         );
+
+      // Push the new preview to every participant's home list. The sender is
+      // included so their own preview and unread reset update without a reload.
+      this.ctx.waitUntil(
+        publishChatListUpdate(this.env, [
+          {
+            userId,
+            payload: {
+              conversationId,
+              lastMessage: stored.body,
+              lastMessageAt: stored.created_at,
+              lastMessageSenderId: userId,
+              unreadCount: 0
+            }
+          },
+          ...recipients.map((recipient) => ({
+            userId: recipient.userId,
+            payload: {
+              conversationId,
+              lastMessage: stored.body,
+              lastMessageAt: stored.created_at,
+              lastMessageSenderId: userId,
+              unreadCount: recipient.unreadCount
+            }
+          }))
+        ]).catch((error) => {
+          console.error("Could not publish chat list update to Ably", error);
+        })
+      );
+
       const notificationRecipients = recipients.filter(
         (recipient) => recipient.muted === 0
       );

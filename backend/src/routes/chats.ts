@@ -17,6 +17,7 @@ import {
   getCachedHistory,
   isCacheableHistoryRequest,
 } from "../lib/chat-history-cache";
+import { publishChatListUpdate } from "../lib/ably";
 import { getPresence } from "../services/presence";
 import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
@@ -291,10 +292,28 @@ chatRoutes.post("/:conversationId/read", async (c) => {
       )
     );
 
-  c.env.CHAT_ROOMS.getByName(conversationId).notifyReadReceipt({
-    userId,
-    lastReadAt: readAt
-  });
+  // Await the DO RPC so a fire-and-forget call cannot be dropped when the
+  // request returns; otherwise the peer never receives "seen" in realtime.
+  try {
+    await c.env.CHAT_ROOMS.getByName(conversationId).notifyReadReceipt({
+      userId,
+      lastReadAt: readAt
+    });
+  } catch (error) {
+    console.error("Could not deliver chat read receipt", error);
+  }
+
+  // Clearing unread also updates the caller's own home list live.
+  try {
+    await publishChatListUpdate(c.env, [
+      {
+        userId,
+        payload: { conversationId, unreadCount: 0 }
+      }
+    ]);
+  } catch (error) {
+    console.error("Could not publish chat list read update to Ably", error);
+  }
 
   return ApiResponse.ok(c, "Chat marked read", { lastReadAt: readAt });
 });

@@ -2,6 +2,7 @@ import {
   and,
   desc,
   eq,
+  ne,
   not,
   sql
 } from "drizzle-orm";
@@ -177,7 +178,7 @@ export class NotificationService {
     // Update fast Redis state per recipient.
     await Promise.all(
       recipients.map((userId) =>
-        this.recordInRedis(userId, notification.id, now, channels)
+        this.recordInRedis(userId, notification.id, now, channels, input.type)
       )
     );
 
@@ -206,7 +207,8 @@ export class NotificationService {
     userId: string,
     notificationId: string,
     createdAt: number,
-    channels: NotificationChannel[]
+    channels: NotificationChannel[],
+    type: NotificationType
   ): Promise<void> {
     const redis = getRedis(redisConfig(this.env));
     if (!redis) return;
@@ -214,7 +216,11 @@ export class NotificationService {
     const unseenKey = `notif:unseen:${userId}`;
     const feedKey = `notif:feed:${userId}`;
     const pipeline = redis.pipeline();
-    pipeline.incr(unseenKey);
+    // Chat messages have their own unread badge on the conversation row, so
+    // they must not raise the notification-bell count.
+    if (type !== "message") {
+      pipeline.incr(unseenKey);
+    }
     pipeline.zadd(feedKey, { score: createdAt, member: notificationId });
     pipeline.zremrangebyrank(feedKey, 0, -101); // keep only latest 100
     pipeline.expire(unseenKey, 60 * 60 * 24 * 35); // 35 days
@@ -274,24 +280,24 @@ export class NotificationService {
   }
 
   async getUnseenCount(userId: string): Promise<number> {
-    // Fast path: Redis counter.
-    const redis = getRedis(redisConfig(this.env));
-    if (redis) {
-      const value = await redis.get(`notif:unseen:${userId}`);
-      const parsed = value === null ? null : Number(value);
-      if (typeof parsed === "number" && Number.isFinite(parsed)) {
-        return Math.max(0, parsed);
-      }
-    }
-
-    // Fallback: count unread rows in D1.
+    // Chat messages already show their own unread badge on the conversation
+    // row, so they must not also raise the notification bell. Count the
+    // remaining unread notifications directly in D1; doing so also corrects
+    // any counter that was inflated by message notifications before.
+    const now = Date.now();
     const [row] = await this.db
       .select({ count: sql`count(*)`.as("count") })
       .from(notificationRecipientsTable)
+      .innerJoin(
+        notificationsTable,
+        eq(notificationsTable.id, notificationRecipientsTable.notification_id)
+      )
       .where(
         and(
           eq(notificationRecipientsTable.user_id, userId),
-          sql`${notificationRecipientsTable.read_at} IS NULL`
+          sql`${notificationRecipientsTable.read_at} IS NULL`,
+          ne(notificationsTable.type, "message"),
+          sql`${notificationsTable.expires_at} IS NULL OR ${notificationsTable.expires_at} > ${now}`
         )
       );
     return Number(row?.count ?? 0);
@@ -314,9 +320,17 @@ export class NotificationService {
     if (updated) {
       const redis = getRedis(redisConfig(this.env));
       if (redis) {
-        const current = await redis.decr(`notif:unseen:${userId}`);
-        if (Number(current) < 0) {
-          await redis.set(`notif:unseen:${userId}`, 0);
+        // Only non-message notifications contribute to the bell counter.
+        const [notification] = await this.db
+          .select({ type: notificationsTable.type })
+          .from(notificationsTable)
+          .where(eq(notificationsTable.id, notificationId))
+          .limit(1);
+        if (notification?.type !== "message") {
+          const current = await redis.decr(`notif:unseen:${userId}`);
+          if (Number(current) < 0) {
+            await redis.set(`notif:unseen:${userId}`, 0);
+          }
         }
       }
       return true;

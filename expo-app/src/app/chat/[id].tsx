@@ -40,8 +40,8 @@ import {
 } from "@/lib/chat";
 import {
   chatChannelName,
+  consumeAblyToken,
   createChatAblyClient,
-  getAblyToken,
   typingChannelName,
   type ChatAblyClient,
 } from "@/lib/ably";
@@ -224,16 +224,16 @@ export default function ChatScreen() {
 
   const presenceLabel = useMemo(() => {
     if (connectionState === "connecting") {
-      return "connecting";
+      return "Connecting";
     }
     if (connectionState === "reconnecting") {
-      return "reconnecting";
+      return "Reconnecting";
     }
     if (!peerPresence) {
-      return "connecting";
+      return "Connecting";
     }
     if (peerPresence.online) {
-      return "online";
+      return "Online";
     }
     return formatLastSeen(peerPresence.lastSeenAt);
   }, [connectionState, peerPresence]);
@@ -602,16 +602,21 @@ export default function ChatScreen() {
       userId?: unknown;
       lastReadAt?: unknown;
     }) => {
-      const peerId = peerUserIdRef.current;
+      const senderId = receipt.userId;
       const lastReadAt = receipt.lastReadAt;
       if (
-        !peerId ||
-        receipt.userId !== peerId ||
+        typeof senderId !== "string" ||
+        senderId === currentUserIdRef.current ||
         typeof lastReadAt !== "number" ||
         !Number.isFinite(lastReadAt)
       ) {
         return;
       }
+      // Once the peer is resolved, only their receipts count. Before it is
+      // known (for example the receipt arrives during the first fetch) accept
+      // any non-self sender on this private one-to-one channel.
+      const peerId = peerUserIdRef.current;
+      if (peerId && senderId !== peerId) return;
       setPeerLastReadAt((previous) =>
         previous === null ? lastReadAt : Math.max(previous, lastReadAt)
       );
@@ -807,27 +812,31 @@ export default function ChatScreen() {
       typingChannelRef.current = typingChannel;
 
       try {
-        await messageChannel.subscribe("message", (message) => {
-          handleIncomingMessage(message.data as ChatMessage);
-        });
-        await messageChannel.subscribe("read", (message) => {
-          const receipt = message.data as
-            | { userId?: unknown; lastReadAt?: unknown }
-            | undefined;
-          if (receipt) handleReadReceipt(receipt);
-        });
-        await typingChannel.subscribe("typing", (message) => {
-          const data = message.data as
-            | { userId?: unknown; isTyping?: unknown }
-            | undefined;
-          // Prefer Ably's authenticated client id over the payload, which the
-          // publisher could otherwise forge.
-          handleTyping(
-            message.clientId ??
-              (typeof data?.userId === "string" ? data.userId : undefined),
-            data?.isTyping === true
-          );
-        });
+        // Subscribe to all three streams in parallel so the realtime transport
+        // is ready in one round-trip instead of three.
+        await Promise.all([
+          messageChannel.subscribe("message", (message) => {
+            handleIncomingMessage(message.data as ChatMessage);
+          }),
+          messageChannel.subscribe("read", (message) => {
+            const receipt = message.data as
+              | { userId?: unknown; lastReadAt?: unknown }
+              | undefined;
+            if (receipt) handleReadReceipt(receipt);
+          }),
+          typingChannel.subscribe("typing", (message) => {
+            const data = message.data as
+              | { userId?: unknown; isTyping?: unknown }
+              | undefined;
+            // Prefer Ably's authenticated client id over the payload, which the
+            // publisher could otherwise forge.
+            handleTyping(
+              message.clientId ??
+                (typeof data?.userId === "string" ? data.userId : undefined),
+              data?.isTyping === true
+            );
+          }),
+        ]);
       } catch (error) {
         if (cancelled) return;
         console.warn("Could not subscribe to Ably chat channels", error);
@@ -841,7 +850,7 @@ export default function ChatScreen() {
     };
 
     void (async () => {
-      const token = await getAblyToken(conversationId);
+      const token = await consumeAblyToken(conversationId);
       if (cancelled) return;
       if (token) {
         await startAbly(token);
@@ -967,10 +976,10 @@ export default function ChatScreen() {
     const bubbleText = isMine ? palette.myBubbleText : palette.otherBubbleText;
     const deliveryStatus = isMine
       ? message.id.startsWith("optimistic-")
-        ? "sending"
+        ? "Sending"
         : peerLastReadAt !== null && peerLastReadAt >= message.createdAt
-          ? "seen"
-          : "sent"
+          ? "Seen"
+          : "Sent"
       : null;
     return (
       <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
@@ -1144,7 +1153,7 @@ export default function ChatScreen() {
               title={displayName}
               initials={initials}
               avatarUri={peerAvatarUri}
-              subtitle={peerTyping ? "typing…" : presenceLabel}
+              subtitle={peerTyping ? "Typing…" : presenceLabel}
               onBack={() => router.back()}
               onMenuPress={() => setMenuOpen(true)}
               colors={
@@ -1170,15 +1179,6 @@ export default function ChatScreen() {
               colors={[transparentBackground, palette.background]}
               style={styles.fadeFill}
             />
-            {connectionState !== "open" && (
-              <View style={styles.connectionBanner} pointerEvents="none">
-                <Text style={[styles.connectionText, { color: palette.muted }]}>
-                  {connectionState === "connecting"
-                    ? "Connecting…"
-                    : "Reconnecting…"}
-                </Text>
-              </View>
-            )}
             <MessageInput
               value={draft}
               onChangeText={handleDraftChange}
@@ -1264,6 +1264,4 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 16, fontFamily: "Outfit" },
   retryButton: { paddingVertical: 8, paddingHorizontal: 16 },
   retryText: { fontSize: 14, fontWeight: "600" },
-  connectionBanner: { alignItems: "center", paddingBottom: 4 },
-  connectionText: { fontSize: 12, fontFamily: "Outfit" },
 });

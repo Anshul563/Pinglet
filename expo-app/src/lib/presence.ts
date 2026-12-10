@@ -51,19 +51,19 @@ export function formatLastSeen(
   lastSeenAt: number | null,
   now = Date.now()
 ): string {
-  if (!lastSeenAt) return "offline";
+  if (!lastSeenAt) return "Offline";
 
   const diff = Math.max(0, now - lastSeenAt);
-  if (diff < 60_000) return "last online just now";
+  if (diff < 60_000) return "Last online just now";
 
   const minutes = Math.floor(diff / 60_000);
-  if (minutes < 60) return `last online ${minutes}m ago`;
+  if (minutes < 60) return `Last online ${minutes}m ago`;
 
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `last online ${hours}h ago`;
+  if (hours < 24) return `Last online ${hours}h ago`;
 
   const days = Math.floor(hours / 24);
-  if (days < 7) return `last online ${days}d ago`;
+  if (days < 7) return `Last online ${days}d ago`;
 
-  return `last online ${new Date(lastSeenAt).toLocaleDateString()}`;
+  return `Last online ${new Date(lastSeenAt).toLocaleDateString()}`;
 }

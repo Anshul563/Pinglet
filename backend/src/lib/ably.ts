@@ -27,6 +27,11 @@ export function chatChannelName(conversationId: string): string {
   return `chat:${conversationId}`;
 }
 
+/** Per-user channel for home-list updates (new message previews, unread). */
+export function userChannelName(userId: string): string {
+  return `user:${userId}`;
+}
+
 export function typingChannelName(conversationId: string): string {
   return `chat:${conversationId}:typing`;
 }
@@ -94,6 +99,46 @@ export async function createAblyJwt({
   conversationId: string;
   now?: number;
 }): Promise<AblyJwt> {
+  return signAblyJwt({
+    apiKey,
+    clientId,
+    capability: ablyCapability(conversationId),
+    now
+  });
+}
+
+/**
+ * Mints a JWT for the signed-in user's home-list channel. It can only
+ * subscribe to `user:<id>`, which carries conversation preview updates.
+ */
+export async function createAblyUserJwt({
+  apiKey,
+  clientId,
+  now = Date.now()
+}: {
+  apiKey: string;
+  clientId: string;
+  now?: number;
+}): Promise<AblyJwt> {
+  return signAblyJwt({
+    apiKey,
+    clientId,
+    capability: { [userChannelName(clientId)]: ["subscribe"] },
+    now
+  });
+}
+
+async function signAblyJwt({
+  apiKey,
+  clientId,
+  capability,
+  now
+}: {
+  apiKey: string;
+  clientId: string;
+  capability: Record<string, string[]>;
+  now: number;
+}): Promise<AblyJwt> {
   const { keyName, keySecret } = parseAblyApiKey(apiKey);
   const issuedAt = Math.floor(now / 1000);
   const expiresAt = issuedAt + ABLY_TOKEN_TTL_SECONDS;
@@ -107,7 +152,7 @@ export async function createAblyJwt({
     iat: issuedAt,
     exp: expiresAt,
     "x-ably-clientId": clientId,
-    "x-ably-capability": JSON.stringify(ablyCapability(conversationId))
+    "x-ably-capability": JSON.stringify(capability)
   };
 
   const signingInput = `${base64UrlEncode(JSON.stringify(header))}.${base64UrlEncode(
@@ -200,6 +245,41 @@ export async function publishReadReceipt(
     chatChannelName(conversationId),
     "read",
     receipt
+  );
+}
+
+/**
+ * Home-list update published to a user's private channel. Fields are optional
+ * so a read receipt can send only the unread change while a new message sends
+ * the full preview.
+ */
+export type ChatListUpdatePayload = {
+  conversationId: string;
+  lastMessage?: string | null;
+  lastMessageAt?: number | null;
+  lastMessageSenderId?: string | null;
+  unreadCount?: number;
+};
+
+/**
+ * Tells one or more users that a conversation's summary changed. Each user gets
+ * their own copy because the unread count is per participant.
+ */
+export async function publishChatListUpdate(
+  env: AppEnv["Bindings"],
+  updates: { userId: string; payload: ChatListUpdatePayload }[]
+): Promise<void> {
+  if (!env.ABLY_API_KEY || updates.length === 0) return;
+  const apiKey = env.ABLY_API_KEY;
+  await Promise.all(
+    updates.map((update) =>
+      publish(
+        apiKey,
+        userChannelName(update.userId),
+        "conversation",
+        update.payload
+      )
+    )
   );
 }
 

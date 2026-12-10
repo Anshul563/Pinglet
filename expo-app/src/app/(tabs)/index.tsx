@@ -20,6 +20,13 @@ import { router, useFocusEffect } from "expo-router";
 import { useAuth } from "@/context/AuthContext";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getConversations, type ChatConversation } from "@/lib/chat";
+import {
+  createUserAblyClient,
+  getAblyUserToken,
+  prefetchAblyToken,
+  userChannelName,
+  type UserAblyClient,
+} from "@/lib/ably";
 import { getAccessToken } from "@/lib/api";
 import { getPresence } from "@/lib/presence";
 import {
@@ -45,6 +52,19 @@ type Chat = {
 };
 
 type Filter = "all" | "unread" | "favorite" | "groups";
+
+/**
+ * Realtime patch published to `user:<id>` when a conversation's preview or
+ * unread count changes. Fields are optional so a read receipt can send only
+ * the unread change.
+ */
+type ChatListUpdate = {
+  conversationId: string;
+  lastMessage?: string | null;
+  lastMessageAt?: number | null;
+  lastMessageSenderId?: string | null;
+  unreadCount?: number;
+};
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
@@ -191,6 +211,118 @@ export default function Chats() {
     hasLoadedRef.current = false;
   }, [userId]);
 
+  // Fast lookup of which conversations are already on screen, used to decide
+  // whether a realtime event can patch a row or needs a refetch.
+  const chatIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    chatIdsRef.current = new Set(chats.map((chat) => chat.id));
+  }, [chats]);
+
+  // Coalesce realtime events that need a full reload (new conversation) into a
+  // single request instead of hammering the API.
+  const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestReload = useCallback(() => {
+    if (reloadTimerRef.current) return;
+    reloadTimerRef.current = setTimeout(() => {
+      reloadTimerRef.current = null;
+      void load();
+    }, 600);
+  }, [load]);
+
+  useEffect(
+    () => () => {
+      if (reloadTimerRef.current) {
+        clearTimeout(reloadTimerRef.current);
+        reloadTimerRef.current = null;
+      }
+    },
+    []
+  );
+
+  // Subscribe to the signed-in user's private Ably channel so new messages,
+  // read receipts and unread resets update this list without waiting for the
+  // 30s poll. If Ably is unavailable the poll below keeps the list current.
+  useEffect(() => {
+    if (!isAuthenticated || !userId) return;
+    let cancelled = false;
+    let client: UserAblyClient | null = null;
+
+    const applyUpdate = (raw: unknown) => {
+      if (!raw || typeof raw !== "object") return;
+      const update = raw as ChatListUpdate;
+      if (typeof update.conversationId !== "string") return;
+
+      // A conversation we have never listed (for example the first message in
+      // a brand-new chat) cannot be patched; refetch instead.
+      if (!chatIdsRef.current.has(update.conversationId)) {
+        requestReload();
+        return;
+      }
+
+      setChats((previous) => {
+        const index = previous.findIndex(
+          (chat) => chat.id === update.conversationId
+        );
+        if (index === -1) return previous;
+
+        const current = previous[index];
+        const next: Chat = { ...current };
+        if (update.lastMessage !== undefined) {
+          next.lastMessage = update.lastMessage?.trim() ?? "";
+          next.lastMessageIsMine =
+            next.lastMessage.length > 0 &&
+            !!userId &&
+            update.lastMessageSenderId === userId;
+        }
+        if (update.lastMessageAt !== undefined) {
+          next.time = update.lastMessageAt
+            ? formatChatListTime(update.lastMessageAt)
+            : "";
+        }
+        if (update.unreadCount !== undefined) {
+          next.unreadCount = update.unreadCount;
+        }
+
+        // A new message moves the conversation to the top, like WhatsApp. A
+        // read receipt only clears the badge, so keep the existing order.
+        if (update.lastMessageAt === undefined) {
+          const copy = previous.slice();
+          copy[index] = next;
+          return copy;
+        }
+        return [
+          next,
+          ...previous.filter((chat) => chat.id !== update.conversationId),
+        ];
+      });
+    };
+
+    const start = async () => {
+      const token = await getAblyUserToken();
+      if (cancelled || !token) return;
+
+      client = createUserAblyClient(token);
+      const channel = client.channels.get(userChannelName(userId));
+      try {
+        await channel.subscribe("conversation", (message) => {
+          applyUpdate(message.data);
+        });
+      } catch (error) {
+        if (cancelled) return;
+        console.warn("Could not subscribe to Ably user channel", error);
+        client?.close();
+        client = null;
+      }
+    };
+
+    void start();
+    return () => {
+      cancelled = true;
+      client?.close();
+      client = null;
+    };
+  }, [isAuthenticated, userId, requestReload]);
+
   // Refresh the preview/unread list when the tab regains focus (for example
   // after reading a chat) and poll lightly while it is visible so new messages
   // appear without reopening the app.
@@ -323,11 +455,14 @@ export default function Chats() {
   const renderItem = ({ item }: { item: Chat }) => (
     <ChatItem
       chat={item}
-      onPress={() =>
+      onPress={() => {
+        // Start the realtime token request before navigating so the chat can
+        // connect immediately instead of waiting on its own round-trip.
+        prefetchAblyToken(item.id);
         router.push(
           `/chat/${item.id}?name=${encodeURIComponent(item.name)}&firstName=${encodeURIComponent(item.firstName ?? "")}&lastName=${encodeURIComponent(item.lastName ?? "")}&userId=${encodeURIComponent(item.participantId)}` as any
-        )
-      }
+        );
+      }}
     />
   );
 

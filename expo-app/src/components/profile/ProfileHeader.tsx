@@ -205,7 +205,7 @@ export function ProfileHeader({
 
       <View style={styles.toastWrap} pointerEvents="none">
         {toastVisible ? (
-          <View style={[styles.toast, { backgroundColor: palette.card }]}>
+          <View style={[styles.toast, { backgroundColor: palette.chip }]}>
             <HugeiconsIcon
               icon={Tick02Icon}
               size={14}
