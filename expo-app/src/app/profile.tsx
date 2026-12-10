@@ -383,12 +383,12 @@ export default function ProfileScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  chipRow: { alignItems: "center", paddingBottom: 20 },
+  chipRow: { alignItems: "center", paddingBottom: 18 },
   sheet: {
     flex: 1,
-    marginTop: -18,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    marginTop: -14,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     overflow: "hidden",
   },
   handle: {

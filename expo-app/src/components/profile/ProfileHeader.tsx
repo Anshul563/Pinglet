@@ -100,7 +100,7 @@ export function ProfileHeader({
           <View
             style={[
               styles.ring,
-              { borderColor: theme.accent, backgroundColor: palette.header },
+              { borderColor: palette.accent, backgroundColor: palette.header },
             ]}
           >
             {avatarUrl ? (
@@ -111,7 +111,7 @@ export function ProfileHeader({
                 transition={150}
               />
             ) : (
-              <View style={[styles.avatar, { backgroundColor: theme.accent }]}>
+              <View style={[styles.avatar, { backgroundColor: palette.accent }]}>
                 <Text style={[styles.initials, { color: palette.onBrand }]}>
                   {initials}
                 </Text>
@@ -122,7 +122,7 @@ export function ProfileHeader({
             onPress={onCameraPress}
             style={[
               styles.cameraBadge,
-              { backgroundColor: theme.accent, borderColor: palette.header },
+              { backgroundColor: palette.accent, borderColor: palette.header },
             ]}
             accessibilityRole="button"
             accessibilityLabel="Change profile photo"
@@ -222,11 +222,11 @@ export function ProfileHeader({
   );
 }
 
-const AVATAR_SIZE = 88;
+const AVATAR_SIZE = 96;
 const RING_SIZE = AVATAR_SIZE + 12;
 
 const styles = StyleSheet.create({
-  container: { paddingHorizontal: 16, paddingBottom: 16 },
+  container: { paddingHorizontal: 16, paddingBottom: 12 },
   topRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -247,10 +247,9 @@ const styles = StyleSheet.create({
   },
   titleSpacer: { width: 36 },
   body: {
-    flexDirection: "row",
+    flexDirection: "column",
     alignItems: "center",
     marginTop: 8,
-    gap: 16,
   },
   avatarWrap: { position: "relative" },
   ring: {
@@ -281,8 +280,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     borderWidth: 2,
   },
-  details: { flex: 1, minWidth: 0, justifyContent: "center" },
-  name: { fontSize: 22, lineHeight: 28, fontFamily: "OutfitSemiBold" },
+  details: { width: "100%", alignItems: "center", marginTop: 12 },
+  name: { fontSize: 23, lineHeight: 29, fontFamily: "OutfitSemiBold" },
   username: {
     marginTop: 1,
     fontSize: 15,

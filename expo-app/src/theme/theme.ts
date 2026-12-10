@@ -6,6 +6,7 @@ export type ProfilePalette = {
   header: string;
   sheet: string;
   card: string;
+  accent: string;
   cardBorder: string;
   chip: string;
   onBrand: string;
@@ -43,11 +44,12 @@ export type Theme = {
 
 const sharedProfile = {
   header: Colors.profileHeader,
-  chip: Colors.profileCardDark,
+  accent: "#A828F5",
+  chip: "#282C30",
   onBrand: Colors.white,
-  onBrandMuted: "rgba(255, 255, 255, 0.75)",
-  onBrandAccent: Colors.violetLight,
-  dangerBackground: "rgba(255, 107, 107, 0.14)",
+  onBrandMuted: "rgba(255, 255, 255, 0.68)",
+  onBrandAccent: "#A9C7FF",
+  dangerBackground: "rgba(4, 4, 4, 0.14)",
   overlay: "rgba(8, 3, 16, 0.6)",
   statusFree: Colors.statusFree,
   statusBusy: Colors.statusBusy,
@@ -73,11 +75,11 @@ export const LightTheme: Theme = {
     ...sharedProfile,
     sheet: Colors.lightBackground,
     card: Colors.profileCardLight,
-    cardBorder: "rgba(27, 16, 48, 0.06)",
-    divider: "rgba(27, 16, 48, 0.08)",
+    cardBorder: "rgba(23, 25, 28, 0.08)",
+    divider: "rgba(23, 25, 28, 0.08)",
     muted: Colors.profileMutedLight,
-    icon: "#7A1BBF",
-    iconBackground: "rgba(168, 40, 245, 0.12)",
+    icon: "#A828F5",
+    iconBackground: "#EDF3F8",
     danger: Colors.profileDangerLight,
     dangerBackground: "rgba(198, 46, 46, 0.09)",
   },
@@ -102,11 +104,11 @@ export const DarkTheme: Theme = {
     ...sharedProfile,
     sheet: Colors.profileSheetDark,
     card: Colors.profileCardDark,
-    cardBorder: "rgba(255, 255, 255, 0.05)",
-    divider: "rgba(255, 255, 255, 0.08)",
+    cardBorder: "rgba(255, 255, 255, 0.07)",
+    divider: "rgba(255, 255, 255, 0.07)",
     muted: Colors.profileMutedDark,
-    icon: Colors.violetLight,
-    iconBackground: "rgba(199, 125, 255, 0.14)",
+    icon: "#A828F5",
+    iconBackground: "rgba(169, 199, 255, 0.12)",
     danger: Colors.profileDangerDark,
   },
 };

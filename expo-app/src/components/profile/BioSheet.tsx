@@ -117,7 +117,7 @@ export function BioSheet({
           <TouchableOpacity
             onPress={handleSave}
             disabled={saving}
-            style={[styles.save, { backgroundColor: theme.accent }]}
+            style={[styles.save, { backgroundColor: palette.accent }]}
             accessibilityRole="button"
             accessibilityLabel="Save bio"
           >

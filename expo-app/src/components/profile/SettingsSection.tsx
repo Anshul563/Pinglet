@@ -29,7 +29,7 @@ export function SettingsSection({
 }
 
 const styles = StyleSheet.create({
-  section: { marginTop: 20 },
+  section: { marginTop: 18 },
   label: {
     fontSize: 13,
     fontFamily: "OutfitMedium",
@@ -37,7 +37,7 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   card: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
   },

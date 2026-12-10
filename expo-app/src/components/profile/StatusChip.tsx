@@ -212,8 +212,8 @@ export function StatusChip({
                   style={[
                     styles.expiryPill,
                     {
-                      backgroundColor: selected ? theme.accent : palette.card,
-                      borderColor: selected ? theme.accent : palette.cardBorder,
+                      backgroundColor: selected ? palette.accent : palette.card,
+                      borderColor: selected ? palette.accent : palette.cardBorder,
                     },
                   ]}
                   accessibilityRole="button"
@@ -241,7 +241,7 @@ export function StatusChip({
           <TouchableOpacity
             onPress={handleSave}
             disabled={saving}
-            style={[styles.save, { backgroundColor: theme.accent }]}
+            style={[styles.save, { backgroundColor: palette.accent }]}
             accessibilityRole="button"
             accessibilityLabel="Save status"
           >
