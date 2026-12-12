@@ -30,6 +30,12 @@ export interface ChatReplyPreview {
   text: string;
 }
 
+export interface ChatReaction {
+  emoji: string;
+  /** Ids of the participants who reacted with this emoji. */
+  userIds: string[];
+}
+
 export interface ChatMessage {
   id: string;
   senderId: string;
@@ -42,6 +48,8 @@ export interface ChatMessage {
   deletedAt?: number | null;
   /** Quoted message this one replies to, with a snapshot of its text. */
   replyTo?: ChatReplyPreview | null;
+  /** Reaction groups for this message, one entry per emoji. */
+  reactions?: ChatReaction[];
 }
 
 export async function getConversations(): Promise<ChatConversation[] | null> {
@@ -153,6 +161,30 @@ export async function deleteChatMessage(
     { authenticated: true }
   );
   return !!result.success;
+}
+
+/**
+ * Toggles one emoji reaction for the signed-in user. The server returns the
+ * complete reaction summary so the caller can reconcile without diffing.
+ */
+export async function toggleMessageReaction(
+  conversationId: string,
+  messageId: string,
+  emoji: string
+): Promise<ChatReaction[] | null> {
+  const result = await apiRequest<{
+    messageId: string;
+    reactions: ChatReaction[];
+  }>(
+    "POST",
+    `/api/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(
+      messageId
+    )}/reactions`,
+    { emoji },
+    { authenticated: true }
+  );
+  if (!result.success || !result.data) return null;
+  return result.data.reactions;
 }
 
 /** Clear this user's unread counter for a conversation. */

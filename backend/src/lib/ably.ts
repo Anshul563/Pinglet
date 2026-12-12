@@ -15,6 +15,11 @@ import type { AppEnv } from "../types";
 const ABLY_REST_HOST = "https://main.realtime.ably.net";
 export const ABLY_TOKEN_TTL_SECONDS = 60 * 60;
 
+export type ChatReactionPayload = {
+  emoji: string;
+  userIds: string[];
+};
+
 export type ChatMessagePayload = {
   id: string;
   senderId: string;
@@ -28,6 +33,7 @@ export type ChatMessagePayload = {
     senderId: string;
     text: string;
   } | null;
+  reactions?: ChatReactionPayload[];
 };
 
 export function chatChannelName(conversationId: string): string {
@@ -266,6 +272,23 @@ export async function publishChatMessageDeleted(
     "message_deleted",
     message,
     `${message.id}:deleted:${message.deletedAt ?? 0}`
+  );
+}
+
+/** Publishes the current reaction summary for a message to both participants. */
+export async function publishChatMessageReactions(
+  env: AppEnv["Bindings"],
+  conversationId: string,
+  messageId: string,
+  reactions: ChatReactionPayload[]
+): Promise<void> {
+  if (!env.ABLY_API_KEY) return;
+  await publish(
+    env.ABLY_API_KEY,
+    chatChannelName(conversationId),
+    "message_reactions",
+    { messageId, reactions },
+    `${messageId}:reactions:${JSON.stringify(reactions)}`
   );
 }
 

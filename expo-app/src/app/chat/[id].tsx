@@ -17,12 +17,14 @@ import {
 import { useLocalSearchParams, router } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Clipboard from "expo-clipboard";
+import * as Haptics from "expo-haptics";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { ChatAppBar } from "@/components/ChatAppBar";
 import { ChatMenuSheet, type ChatMenuItem } from "@/components/ChatMenuSheet";
 import { ChatWallpaper } from "@/components/ChatWallpaper";
 import { MessageInput } from "@/components/MessageInput";
+import { ReactionPicker } from "@/components/ReactionPicker";
 import { SwipeToReply } from "@/components/SwipeToReply";
 import { TypingIndicator } from "@/components/TypingIndicator";
 import { HugeiconsIcon } from "@hugeicons/react-native";
@@ -43,7 +45,9 @@ import {
   mergeMessages,
   setConversationMuted,
   sendChatMessage,
+  toggleMessageReaction,
   type ChatMessage,
+  type ChatReaction,
   type ChatUser,
   createWebSocket,
 } from "@/lib/chat";
@@ -221,6 +225,9 @@ export default function ChatScreen() {
   const typingStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const peerTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const markReadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Per-message request sequence so a slow reaction response cannot overwrite a
+  // newer optimistic toggle made right after it.
+  const reactionSeqRef = useRef<Map<string, number>>(new Map());
 
   const peerUserId = peerInfo?.id ?? peerUserIdFromRoute;
   const peerFirstName = peerInfo?.firstName ?? paramFirstName;
@@ -380,6 +387,7 @@ export default function ChatScreen() {
     setEditingMessage(null);
     setReplyingTo(null);
     setDraft("");
+    reactionSeqRef.current.clear();
     return () => {
       if (markReadTimerRef.current) {
         clearTimeout(markReadTimerRef.current);
@@ -734,6 +742,30 @@ export default function ChatScreen() {
       });
     };
 
+    const handleReactionUpdate = (payload: {
+      messageId?: unknown;
+      reactions?: unknown;
+    }) => {
+      if (
+        !payload ||
+        typeof payload.messageId !== "string" ||
+        !Array.isArray(payload.reactions)
+      ) {
+        return;
+      }
+      const messageId = payload.messageId;
+      const reactions = payload.reactions as ChatReaction[];
+
+      setMessages((previous) => {
+        const target = previous.find((message) => message.id === messageId);
+        if (!target) return previous;
+        void cacheMessages(conversationId, [{ ...target, reactions }]);
+        return previous.map((message) =>
+          message.id === messageId ? { ...message, reactions } : message
+        );
+      });
+    };
+
     const handleTyping = (senderId: string | undefined, isTyping: boolean) => {
       const peerId = peerUserIdRef.current;
       if (
@@ -833,6 +865,11 @@ export default function ChatScreen() {
             return;
           }
 
+          if (data?.type === "message_reactions") {
+            handleReactionUpdate(data);
+            return;
+          }
+
           if (data?.type === "message" && data?.message) {
             handleIncomingMessage(data.message as ChatMessage);
           }
@@ -909,6 +946,11 @@ export default function ChatScreen() {
           }),
           messageChannel.subscribe("message_deleted", (message) => {
             handleMessageMutation(message.data as ChatMessage);
+          }),
+          messageChannel.subscribe("message_reactions", (message) => {
+            handleReactionUpdate(
+              message.data as { messageId?: unknown; reactions?: unknown }
+            );
           }),
           messageChannel.subscribe("read", (message) => {
             const receipt = message.data as
@@ -1042,6 +1084,71 @@ export default function ChatScreen() {
   const cancelReply = useCallback(() => {
     setReplyingTo(null);
   }, []);
+
+  /**
+   * Toggle one emoji reaction with an optimistic pill update. The server's
+   * full reaction summary replaces the optimistic copy once it responds.
+   */
+  const toggleReaction = useCallback(
+    (message: ChatMessage, emoji: string) => {
+      if (
+        !conversationId ||
+        message.deletedAt != null ||
+        message.id.startsWith("optimistic-")
+      ) {
+        return;
+      }
+      const userId = currentUserIdRef.current;
+      if (!userId) return;
+
+      void Haptics.selectionAsync();
+
+      const current = message.reactions ?? [];
+      const existing = current.find((reaction) => reaction.emoji === emoji);
+      const nextReactions: ChatReaction[] = existing
+        ? existing.userIds.includes(userId)
+          ? existing.userIds.length > 1
+            ? current.map((reaction) =>
+                reaction.emoji === emoji
+                  ? {
+                      ...reaction,
+                      userIds: reaction.userIds.filter((id) => id !== userId),
+                    }
+                  : reaction
+              )
+            : current.filter((reaction) => reaction.emoji !== emoji)
+          : current.map((reaction) =>
+              reaction.emoji === emoji
+                ? { ...reaction, userIds: [...reaction.userIds, userId] }
+                : reaction
+            )
+        : [...current, { emoji, userIds: [userId] }];
+
+      const optimistic: ChatMessage = { ...message, reactions: nextReactions };
+      setMessages((previous) => upsertMessage(previous, optimistic));
+      void cacheMessages(conversationId, [optimistic]);
+
+      const seq = (reactionSeqRef.current.get(message.id) ?? 0) + 1;
+      reactionSeqRef.current.set(message.id, seq);
+      const isLatest = () => reactionSeqRef.current.get(message.id) === seq;
+
+      void toggleMessageReaction(conversationId, message.id, emoji).then(
+        (saved) => {
+          if (!isLatest()) return;
+          if (!saved) {
+            // Restore the state from before the tap if the request failed.
+            setMessages((previous) => upsertMessage(previous, message));
+            void cacheMessages(conversationId, [message]);
+            return;
+          }
+          const settled: ChatMessage = { ...message, reactions: saved };
+          setMessages((previous) => upsertMessage(previous, settled));
+          void cacheMessages(conversationId, [settled]);
+        }
+      );
+    },
+    [conversationId]
+  );
 
   const deleteForEveryone = (message: ChatMessage) => {
     if (!conversationId) return;
@@ -1330,6 +1437,50 @@ export default function ChatScreen() {
               </View>
             </TouchableOpacity>
           </SwipeToReply>
+          {!isDeleted && message.reactions && message.reactions.length > 0 ? (
+            <View
+              style={[
+                styles.reactionRow,
+                isMine ? styles.reactionRowMine : styles.reactionRowTheirs,
+              ]}
+            >
+              {message.reactions.map((reaction) => {
+                const reactedByMe = reaction.userIds.includes(user?.id ?? "");
+                return (
+                  <TouchableOpacity
+                    key={reaction.emoji}
+                    activeOpacity={0.7}
+                    onPress={() => toggleReaction(message, reaction.emoji)}
+                    style={[
+                      styles.reactionPill,
+                      {
+                        backgroundColor: reactedByMe
+                          ? withAlpha(palette.accent, 0.2)
+                          : withAlpha(palette.text, 0.08),
+                        borderColor: reactedByMe
+                          ? palette.accent
+                          : withAlpha(palette.text, 0.16),
+                      },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${reaction.emoji} reaction, ${reaction.userIds.length}`}
+                  >
+                    <Text style={styles.reactionEmoji}>{reaction.emoji}</Text>
+                    {reaction.userIds.length > 1 ? (
+                      <Text
+                        style={[
+                          styles.reactionCount,
+                          { color: palette.muted },
+                        ]}
+                      >
+                        {reaction.userIds.length}
+                      </Text>
+                    ) : null}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          ) : null}
           <View
             style={[
               styles.bubbleMeta,
@@ -1700,6 +1851,22 @@ export default function ChatScreen() {
       <ChatMenuSheet
         visible={selectedMessage !== null}
         title="Message options"
+        header={
+          selectedMessage && !selectedIsDeleted ? (
+            <ReactionPicker
+              selectedEmojis={(selectedMessage.reactions ?? [])
+                .filter((reaction) =>
+                  reaction.userIds.includes(user?.id ?? "")
+                )
+                .map((reaction) => reaction.emoji)}
+              onSelect={(emoji) => {
+                const message = selectedMessage;
+                setSelectedMessage(null);
+                if (message) toggleReaction(message, emoji);
+              }}
+            />
+          ) : null
+        }
         items={messageMenuItems}
         onClose={() => setSelectedMessage(null)}
       />
@@ -1821,6 +1988,25 @@ const styles = StyleSheet.create({
   bubbleMetaTheirs: { alignSelf: "flex-start" },
   bubbleTime: { fontSize: 10, lineHeight: 14 },
   bubbleStatus: { fontSize: 10, lineHeight: 14 },
+  reactionRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 4,
+    marginTop: 4,
+  },
+  reactionRowMine: { justifyContent: "flex-end", alignSelf: "flex-end" },
+  reactionRowTheirs: { justifyContent: "flex-start", alignSelf: "flex-start" },
+  reactionPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  reactionEmoji: { fontSize: 13, lineHeight: 18 },
+  reactionCount: { fontSize: 11, lineHeight: 14 },
   emptyContainer: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 100 },
   emptyText: { fontSize: 16, fontFamily: "Outfit" },
   retryButton: { paddingVertical: 8, paddingHorizontal: 16 },

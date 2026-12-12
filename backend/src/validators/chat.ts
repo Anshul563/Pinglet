@@ -25,6 +25,17 @@ export const EditMessageSchema = z.object({
 
 export const DeleteMessageScopeSchema = z.enum(["me", "everyone"]);
 
+export const ToggleReactionSchema = z.object({
+  emoji: z
+    .string()
+    .trim()
+    .min(1)
+    .max(32)
+    .refine((value) => value.length > 0, {
+      message: "Reaction cannot be empty"
+    })
+});
+
 export const SetChatMuteSchema = z.object({
   muted: z.boolean()
 });

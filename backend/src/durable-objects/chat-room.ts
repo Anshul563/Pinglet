@@ -11,6 +11,7 @@ import {
   publishChatListUpdate,
   publishChatMessage,
   publishChatMessageDeleted,
+  publishChatMessageReactions,
   publishChatMessageUpdated,
   publishReadReceipt,
   publishTypingEvent
@@ -25,6 +26,11 @@ type ChatReplyPreview = {
   text: string;
 };
 
+type ChatReaction = {
+  emoji: string;
+  userIds: string[];
+};
+
 type ChatRoomMessage = {
   id: string;
   senderId: string;
@@ -34,6 +40,7 @@ type ChatRoomMessage = {
   editedAt: number | null;
   deletedAt: number | null;
   replyTo: ChatReplyPreview | null;
+  reactions: ChatReaction[];
 };
 
 export const DELETED_MESSAGE_TEXT = "This message was deleted";
@@ -48,6 +55,12 @@ type SendMessageInput = {
 type SendMessageResult = {
   message: ChatRoomMessage;
   duplicate: boolean;
+};
+
+type StoredReactionRow = {
+  message_id: string;
+  emoji: string;
+  user_id: string;
 };
 
 type StoredMessage = {
@@ -85,6 +98,16 @@ type EditMessageResult =
 
 type DeleteMessageResult =
   | { ok: true; message: ChatRoomMessage }
+  | MessageActionFailure;
+
+type ToggleReactionInput = {
+  userId: string;
+  messageId: string;
+  emoji: string;
+};
+
+type ToggleReactionResult =
+  | { ok: true; messageId: string; reactions: ChatReaction[] }
   | MessageActionFailure;
 
 type ChatSocketAttachment = {
@@ -151,6 +174,21 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       if (!messageColumns.has("reply_to_body")) {
         ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN reply_to_body TEXT");
       }
+
+      // One row per (message, user, emoji). A user can add several emoji to a
+      // message but only once per emoji, which `toggleReaction` relies on.
+      ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS message_reactions (
+          message_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          emoji TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (message_id, user_id, emoji)
+        )
+      `);
+      ctx.storage.sql.exec(
+        "CREATE INDEX IF NOT EXISTS idx_message_reactions_message ON message_reactions(message_id, created_at)"
+      );
     });
   }
 
@@ -238,7 +276,10 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
           )
           .toArray();
 
-    const messages = rows.reverse().map(toPublicMessage);
+    const reactionsByMessage = this.readReactions(rows.map((row) => row.id));
+    const messages = rows
+      .reverse()
+      .map((row) => toPublicMessage(row, reactionsByMessage.get(row.id) ?? []));
     const oldest = messages[0];
 
     return {
@@ -248,6 +289,47 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
           ? `${oldest.createdAt}:${oldest.id}`
           : null
     };
+  }
+
+  /**
+   * Loads the reaction summaries for a set of messages in one query so a page
+   * of history does not fan out into one query per message. Emoji keep the
+   * order their first reaction was added, which keeps pills stable in the UI.
+   */
+  private readReactions(messageIds: string[]): Map<string, ChatReaction[]> {
+    const reactionsByMessage = new Map<string, ChatReaction[]>();
+    if (messageIds.length === 0) return reactionsByMessage;
+
+    const placeholders = messageIds.map(() => "?").join(", ");
+    const rows = this.ctx.storage.sql
+      .exec<StoredReactionRow>(
+        `SELECT message_id, emoji, user_id
+         FROM message_reactions
+         WHERE message_id IN (${placeholders})
+         ORDER BY created_at ASC, rowid ASC`,
+        ...messageIds
+      )
+      .toArray();
+
+    for (const row of rows) {
+      let reactions = reactionsByMessage.get(row.message_id);
+      if (!reactions) {
+        reactions = [];
+        reactionsByMessage.set(row.message_id, reactions);
+      }
+      const existing = reactions.find(
+        (reaction) => reaction.emoji === row.emoji
+      );
+      if (existing) {
+        if (!existing.userIds.includes(row.user_id)) {
+          existing.userIds.push(row.user_id);
+        }
+      } else {
+        reactions.push({ emoji: row.emoji, userIds: [row.user_id] });
+      }
+    }
+
+    return reactionsByMessage;
   }
 
   async notifyReadReceipt({
@@ -296,7 +378,13 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       .toArray()[0];
 
     if (duplicate) {
-      return { message: toPublicMessage(duplicate), duplicate: true };
+      return {
+        message: toPublicMessage(
+          duplicate,
+          this.readReactions([duplicate.id]).get(duplicate.id) ?? []
+        ),
+        duplicate: true
+      };
     }
 
     // Snapshot the quoted message so a reply still renders after the original
@@ -523,11 +611,15 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       messageId
     );
 
-    const message = toPublicMessage({
-      ...row,
-      body: text,
-      edited_at: editedAt
-    });
+    const reactions = this.readReactions([messageId]).get(messageId) ?? [];
+    const message = toPublicMessage(
+      {
+        ...row,
+        body: text,
+        edited_at: editedAt
+      },
+      reactions
+    );
     this.publishMessageMutation("message_updated", message);
     return { ok: true, message };
   }
@@ -552,7 +644,13 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     if (!row) return { ok: false, code: "not_found" };
     if (row.sender_id !== userId) return { ok: false, code: "forbidden" };
     if (row.deleted_at != null) {
-      return { ok: true, message: toPublicMessage(row) };
+      return {
+        ok: true,
+        message: toPublicMessage(
+          row,
+          this.readReactions([messageId]).get(messageId) ?? []
+        )
+      };
     }
 
     const deletedAt = Date.now();
@@ -562,9 +660,96 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       messageId
     );
 
-    const message = toPublicMessage({ ...row, deleted_at: deletedAt });
+    const message = toPublicMessage(
+      { ...row, deleted_at: deletedAt },
+      this.readReactions([messageId]).get(messageId) ?? []
+    );
     this.publishMessageMutation("message_deleted", message);
     return { ok: true, message };
+  }
+
+  /**
+   * Adds the reaction if the caller has not used that emoji on the message,
+   * otherwise removes it. The full per-emoji summary is broadcast so both
+   * participants converge without having to diff a single user's change.
+   */
+  async toggleReaction({
+    userId,
+    messageId,
+    emoji
+  }: ToggleReactionInput): Promise<ToggleReactionResult> {
+    const row = this.ctx.storage.sql
+      .exec<StoredMessage>(
+        `SELECT id, sender_id, client_message_id, body, created_at,
+                edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body
+         FROM messages WHERE id = ? LIMIT 1`,
+        messageId
+      )
+      .toArray()[0];
+
+    if (!row) return { ok: false, code: "not_found" };
+    if (row.deleted_at != null) return { ok: false, code: "deleted" };
+
+    const existing = this.ctx.storage.sql
+      .exec<{ present: number }>(
+        `SELECT 1 AS present FROM message_reactions
+         WHERE message_id = ? AND user_id = ? AND emoji = ? LIMIT 1`,
+        messageId,
+        userId,
+        emoji
+      )
+      .toArray()[0];
+
+    if (existing) {
+      this.ctx.storage.sql.exec(
+        "DELETE FROM message_reactions WHERE message_id = ? AND user_id = ? AND emoji = ?",
+        messageId,
+        userId,
+        emoji
+      );
+    } else {
+      this.ctx.storage.sql.exec(
+        `INSERT INTO message_reactions (message_id, user_id, emoji, created_at)
+         VALUES (?, ?, ?, ?)`,
+        messageId,
+        userId,
+        emoji,
+        Date.now()
+      );
+    }
+
+    const reactions = this.readReactions([messageId]).get(messageId) ?? [];
+    this.publishReactionUpdate(messageId, reactions);
+    return { ok: true, messageId, reactions };
+  }
+
+  /** Fans a reaction change out to live sockets and Ably, and drops history cache. */
+  private publishReactionUpdate(
+    messageId: string,
+    reactions: ChatReaction[]
+  ): void {
+    const conversationId = this.ctx.id.name as string;
+
+    for (const socket of this.ctx.getWebSockets()) {
+      sendEvent(
+        socket,
+        { type: "message_reactions", messageId, reactions },
+        "chat message reactions"
+      );
+    }
+
+    this.ctx.waitUntil(invalidateHistoryCache(this.env, conversationId));
+
+    this.ctx.waitUntil(
+      publishChatMessageReactions(
+        this.env,
+        conversationId,
+        messageId,
+        reactions
+      ).catch((error) => {
+        console.error("Could not publish chat message reactions to Ably", error);
+      })
+    );
   }
 
   /** Fans a mutation out to sockets/Ably and refreshes the chat-list summary. */
@@ -809,7 +994,10 @@ function getSocketUserId(socket: WebSocket): string | null {
     : null;
 }
 
-function toPublicMessage(row: StoredMessage): ChatRoomMessage {
+function toPublicMessage(
+  row: StoredMessage,
+  reactions: ChatReaction[] = []
+): ChatRoomMessage {
   const deleted = row.deleted_at != null;
   return {
     id: row.id,
@@ -828,7 +1016,8 @@ function toPublicMessage(row: StoredMessage): ChatRoomMessage {
             senderId: row.reply_to_sender_id,
             text: row.reply_to_body ?? ""
           }
-        : null
+        : null,
+    reactions
   };
 }
 

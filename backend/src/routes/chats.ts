@@ -27,7 +27,8 @@ import {
   DeleteMessageScopeSchema,
   EditMessageSchema,
   SendMessageSchema,
-  SetChatMuteSchema
+  SetChatMuteSchema,
+  ToggleReactionSchema
 } from "../validators/chat";
 
 export const chatRoutes = new Hono<AppEnv>();
@@ -682,6 +683,48 @@ chatRoutes.delete("/:conversationId/messages/:messageId", async (c) => {
   } catch (error) {
     console.error("Could not delete chat message", error);
     return ApiResponse.Error(c, "Could not delete chat message");
+  }
+});
+
+chatRoutes.post("/:conversationId/messages/:messageId/reactions", async (c) => {
+  const conversationId = c.req.param("conversationId");
+  const messageId = c.req.param("messageId");
+  const userId = c.get("userId");
+  if (!(await isChatParticipant(c.get("db"), conversationId, userId))) {
+    return ApiResponse.notFound(c, "Chat not found");
+  }
+
+  const body = await c.req.json().catch(() => null);
+  const parsed = ToggleReactionSchema.safeParse(body);
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "Invalid reaction",
+      parsed.error.issues
+    );
+  }
+
+  try {
+    const result = await c.env.CHAT_ROOMS.getByName(
+      conversationId
+    ).toggleReaction({
+      userId,
+      messageId,
+      emoji: parsed.data.emoji
+    });
+    if (!result.ok) {
+      if (result.code === "not_found") {
+        return ApiResponse.notFound(c, "Message not found");
+      }
+      return ApiResponse.conflict(c, "Cannot react to a deleted message");
+    }
+    return ApiResponse.ok(c, "Reaction updated", {
+      messageId: result.messageId,
+      reactions: result.reactions
+    });
+  } catch (error) {
+    console.error("Could not update message reaction", error);
+    return ApiResponse.Error(c, "Could not update message reaction");
   }
 });
 

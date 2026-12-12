@@ -9,6 +9,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import * as Haptics from "expo-haptics";
+import type { ReactNode } from "react";
 import { useTheme } from "@/context/ThemeContext";
 
 export type ChatMenuItem = {
@@ -24,11 +25,14 @@ export function ChatMenuSheet({
   title = "Chat options",
   items,
   onClose,
+  header,
 }: {
   visible: boolean;
   title?: string;
   items: ChatMenuItem[];
   onClose: () => void;
+  /** Optional custom content rendered above the action rows. */
+  header?: ReactNode;
 }) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
@@ -57,6 +61,7 @@ export function ChatMenuSheet({
       >
         <View style={[styles.handle, { backgroundColor: theme.border }]} />
         <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
+        {header}
 
         <View
           style={[
