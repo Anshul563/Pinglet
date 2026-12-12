@@ -20,6 +20,39 @@ export interface NotificationListResult {
   nextCursor: string | null;
 }
 
+export interface AppUpdateNotificationData {
+  kind: "app_update";
+  releaseId?: string;
+  versionCode?: number;
+}
+
+/**
+ * Recognises `kind: "app_update"` notifications. In-app rows store `data` as a
+ * JSON string, while push payloads are already parsed objects.
+ */
+export function parseAppUpdateNotification(
+  data: unknown
+): AppUpdateNotificationData | null {
+  let value = data;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!value || typeof value !== "object") return null;
+  const payload = value as Record<string, unknown>;
+  if (payload.kind !== "app_update") return null;
+  return {
+    kind: "app_update",
+    releaseId:
+      typeof payload.releaseId === "string" ? payload.releaseId : undefined,
+    versionCode:
+      typeof payload.versionCode === "number" ? payload.versionCode : undefined,
+  };
+}
+
 export async function getNotifications(
   limit = 50,
   cursor?: string

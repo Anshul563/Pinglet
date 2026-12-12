@@ -1,6 +1,7 @@
 import { Stack, useRouter, useSegments } from "expo-router";
 import { ThemeProvider, useTheme } from "@/context/ThemeContext";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
+import { AppUpdateProvider } from "@/context/AppUpdateContext";
 import { NotificationBridge } from "@/components/NotificationBridge";
 import { PresenceBridge } from "@/components/PresenceBridge";
 import { AppUpdateBridge } from "@/components/AppUpdateBridge";
@@ -85,10 +86,12 @@ export default function RootLayout() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <NotificationBridge />
-        <PresenceBridge />
-        <AppUpdateBridge />
-        <TabsStack />
+        <AppUpdateProvider>
+          <NotificationBridge />
+          <PresenceBridge />
+          <AppUpdateBridge />
+          <TabsStack />
+        </AppUpdateProvider>
       </AuthProvider>
     </ThemeProvider>
   );

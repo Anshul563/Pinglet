@@ -2,7 +2,9 @@ import { useEffect, useRef } from "react";
 import { AppState, Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { useAuth } from "@/context/AuthContext";
+import { useAppUpdateController } from "@/context/AppUpdateContext";
 import { useNotificationStore } from "@/stores/notificationStore";
+import { parseAppUpdateNotification } from "@/lib/notifications";
 import {
   ensureNotificationChannel,
   getNotificationPermissionStatus,
@@ -21,6 +23,8 @@ const POLL_INTERVAL_MS = 60_000;
  */
 export function NotificationBridge() {
   const { isAuthenticated, isLoading } = useAuth();
+  const update = useAppUpdateController();
+  const checkForUpdate = update?.checkForUpdate;
   const refreshUnseen = useNotificationStore((s) => s.refreshUnseen);
   const reset = useNotificationStore((s) => s.reset);
   const handledColdStart = useRef(false);
@@ -78,13 +82,17 @@ export function NotificationBridge() {
     });
     const interval = setInterval(() => {
       void refreshUnseen();
+      // Poll the release endpoint alongside the badge so a newly published
+      // update opens its prompt promptly instead of waiting for the updater's
+      // slower background interval.
+      void checkForUpdate?.(true);
     }, POLL_INTERVAL_MS);
 
     return () => {
       appState.remove();
       clearInterval(interval);
     };
-  }, [isAuthenticated, isLoading, refreshUnseen, reset]);
+  }, [isAuthenticated, isLoading, refreshUnseen, reset, checkForUpdate]);
 
   useEffect(() => {
     if (!isAuthenticated || isLoading || Platform.OS === "web") return;
@@ -99,7 +107,13 @@ export function NotificationBridge() {
         return;
       }
       lastHandledResponse.current = { key, at: now };
-      openNotificationTarget(response.notification.request.content.data);
+      const data = response.notification.request.content.data;
+      if (parseAppUpdateNotification(data)) {
+        // Refresh immediately so the update prompt is ready when the
+        // notifications screen opens.
+        void checkForUpdate?.(true);
+      }
+      openNotificationTarget(data);
       void refreshUnseen();
       Notifications.clearLastNotificationResponse();
     };
@@ -120,15 +134,22 @@ export function NotificationBridge() {
     }
 
     return () => subscription.remove();
-  }, [isAuthenticated, isLoading, refreshUnseen]);
+  }, [isAuthenticated, isLoading, refreshUnseen, checkForUpdate]);
 
   useEffect(() => {
     if (Platform.OS === "web") return;
-    const subscription = Notifications.addNotificationReceivedListener(() => {
-      void refreshUnseen();
-    });
+    const subscription = Notifications.addNotificationReceivedListener(
+      (notification) => {
+        void refreshUnseen();
+        if (parseAppUpdateNotification(notification.request.content.data)) {
+          // An app-update notification arrived while the app is open; check
+          // now instead of waiting for the next poll.
+          void checkForUpdate?.(true);
+        }
+      }
+    );
     return () => subscription.remove();
-  }, [refreshUnseen]);
+  }, [refreshUnseen, checkForUpdate]);
 
   return null;
 }

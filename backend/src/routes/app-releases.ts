@@ -36,6 +36,7 @@ appReleaseRoutes.get("/version", async (c) => {
       apkUrl: new URL(`/app/releases/${release.id}/apk`, c.req.url).toString(),
       sha256: release.sha256,
       sizeBytes: release.size_bytes,
+      createdAt: release.created_at,
       notes: JSON.parse(release.notes) as string[]
     }
   }, 200, { ETag: etag, "Cache-Control": "no-cache" });

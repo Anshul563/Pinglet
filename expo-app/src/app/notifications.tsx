@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl } from "react-native";
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, Alert } from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import AtSignIcon from "@hugeicons/core-free-icons/AtSignIcon";
 import Message01Icon from "@hugeicons/core-free-icons/Message01Icon";
@@ -8,6 +8,7 @@ import InformationCircleIcon from "@hugeicons/core-free-icons/InformationCircleI
 import BellIcon from "@hugeicons/core-free-icons/BellIcon";
 import Mail01Icon from "@hugeicons/core-free-icons/Mail01Icon";
 import { useTheme } from "@/context/ThemeContext";
+import { useAppUpdateController } from "@/context/AppUpdateContext";
 import { BackButton } from "@/components/BackButton";
 import { router } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
@@ -15,6 +16,7 @@ import {
   getNotifications,
   markNotificationRead,
   markAllNotificationsRead,
+  parseAppUpdateNotification,
   type NotificationItem,
 } from "@/lib/notifications";
 import { useNotificationStore } from "@/stores/notificationStore";
@@ -43,6 +45,7 @@ function relativeTime(ts: number): string {
 
 export default function NotificationsScreen() {
   const { theme } = useTheme();
+  const update = useAppUpdateController();
   const refreshUnseen = useNotificationStore((s) => s.refreshUnseen);
   const decrement = useNotificationStore((s) => s.decrement);
   const setUnseenCount = useNotificationStore((s) => s.setUnseenCount);
@@ -50,6 +53,7 @@ export default function NotificationsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [markingAll, setMarkingAll] = useState(false);
+  const [checkingUpdateId, setCheckingUpdateId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async (isRefresh = false) => {
@@ -99,6 +103,50 @@ export default function NotificationsScreen() {
       }
     } finally {
       setMarkingAll(false);
+    }
+  };
+
+  const handleUpdatePress = async (item: NotificationItem) => {
+    if (!item.readAt) {
+      const ok = await markNotificationRead(item.id);
+      if (ok) {
+        decrement(1);
+        setItems((prev) =>
+          prev.map((n) => (n.id === item.id ? { ...n, readAt: Date.now() } : n))
+        );
+      }
+    }
+
+    if (!update) {
+      Alert.alert(
+        "Updates unavailable",
+        "This build cannot install app updates automatically. Download the latest Pinglet APK from the release page."
+      );
+      return;
+    }
+
+    setCheckingUpdateId(item.id);
+    try {
+      // The user explicitly asked to update, so show the published release
+      // even if it has the same version code (rebuilt APK) or was dismissed.
+      const result = await update.checkForUpdate(true, {
+        allowSameVersion: true,
+        ignoreDismissed: true,
+      });
+      if (!result.release) {
+        Alert.alert(
+          result.error ? "Couldn't check for updates" : "You're up to date",
+          result.error ??
+            "Pinglet is already on the latest published version."
+        );
+        return;
+      }
+
+      // The shared modal is now visible with release details; start the
+      // download immediately because the user tapped "Update now".
+      void update.download();
+    } finally {
+      setCheckingUpdateId(null);
     }
   };
 
@@ -159,6 +207,8 @@ export default function NotificationsScreen() {
           renderItem={({ item }) => {
             const Icon = ICONS[item.type] ?? BellIcon;
             const unread = !item.readAt;
+            const appUpdate = parseAppUpdateNotification(item.data);
+            const checkingUpdate = checkingUpdateId === item.id;
             return (
               <TouchableOpacity
                 style={[
@@ -192,6 +242,24 @@ export default function NotificationsScreen() {
                   <Text style={[styles.rowTime, { color: theme.muted }]}>
                     {relativeTime(item.createdAt)}
                   </Text>
+                  {appUpdate ? (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      style={[
+                        styles.updateButton,
+                        { backgroundColor: theme.accent, opacity: checkingUpdate ? 0.7 : 1 },
+                      ]}
+                      onPress={() => {
+                        void handleUpdatePress(item);
+                      }}
+                      disabled={checkingUpdate}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.updateButtonText, { color: theme.white }]}>
+                        {checkingUpdate ? "Checking…" : "Update now"}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
               </TouchableOpacity>
             );
@@ -242,6 +310,14 @@ const styles = StyleSheet.create({
   rowTitle: { flex: 1, fontSize: 15, fontFamily: "Outfit" },
   rowBodyText: { fontSize: 14, fontFamily: "Outfit", lineHeight: 18 },
   rowTime: { fontSize: 12, fontFamily: "Outfit" },
+  updateButton: {
+    alignSelf: "flex-start",
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    marginTop: 6,
+  },
+  updateButtonText: { fontSize: 13, fontWeight: "600", fontFamily: "OutfitSemiBold" },
   dot: { width: 8, height: 8, borderRadius: 4 },
   separator: { height: StyleSheet.hairlineWidth, marginLeft: 68 },
 });

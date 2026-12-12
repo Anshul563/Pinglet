@@ -1,8 +1,8 @@
 import { UpdateModal } from "@/components/UpdateModal";
-import { useAppUpdate } from "@/hooks/useAppUpdate";
+import { useAppUpdateController } from "@/context/AppUpdateContext";
 
 export function AppUpdateBridge() {
-  const update = useAppUpdate();
+  const update = useAppUpdateController();
   if (!update) return null;
   return <UpdateModal update={update} />;
 }

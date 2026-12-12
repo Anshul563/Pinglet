@@ -37,6 +37,8 @@ export type AppRelease = {
   apkUrl: string;
   sha256: string;
   sizeBytes: number;
+  /** When the release was published, used to detect rebuilt same-version APKs. */
+  createdAt: number;
   notes: string[];
 };
 
@@ -48,13 +50,35 @@ type UpdateSnapshot = {
   dismissedVersionCode: number | null;
 };
 
+export type CheckForUpdateOptions = {
+  /**
+   * Allow a release whose version code matches the installed app to be shown.
+   * Used when the user explicitly asks to update (for example from an app
+   * update notification), so a rebuilt APK with the same version code can
+   * still be reinstalled.
+   */
+  allowSameVersion?: boolean;
+  /** Show a release even when the user previously dismissed it. */
+  ignoreDismissed?: boolean;
+};
+
+export type AppUpdateCheckResult = {
+  /** The release the check found, or null when there is nothing to install. */
+  release: AppRelease | null;
+  /** Set when the check itself failed (network, invalid metadata, ...). */
+  error: string | null;
+};
+
 export type AppUpdateController = {
   status: AppUpdateStatus;
   release: AppRelease | null;
   progress: number;
   error: string | null;
   forced: boolean;
-  checkForUpdate: (force?: boolean) => Promise<void>;
+  checkForUpdate: (
+    force?: boolean,
+    options?: CheckForUpdateOptions
+  ) => Promise<AppUpdateCheckResult>;
   download: () => Promise<void>;
   install: () => Promise<void>;
   openInstallSettings: () => Promise<void>;
@@ -71,6 +95,8 @@ function isAppRelease(value: unknown): value is AppRelease {
     && (release.minSupportedVersionCode as number) >= 0
     && (release.minSupportedVersionCode as number) <= (release.latestVersionCode as number)
     && (release.sizeBytes as number) > 0
+    && Number.isInteger(release.createdAt)
+    && (release.createdAt as number) > 0
     && typeof release.versionName === "string"
     && typeof release.apkUrl === "string"
     && typeof release.sha256 === "string"
@@ -170,6 +196,28 @@ function getSideloadPackageName(): string | null {
   return Application.applicationId;
 }
 
+// Allow for small clock differences between the device and the release server.
+const SAME_VERSION_CLOCK_SKEW_MS = 2 * 60 * 1000;
+
+/**
+ * A release may share the installed version code when its APK was rebuilt for
+ * the same version. Treat it as an update when it was published after the
+ * installed package was last updated.
+ */
+async function isNewerSameVersionBuild(
+  release: AppRelease,
+  currentVersionCode: number
+): Promise<boolean> {
+  if (release.latestVersionCode !== currentVersionCode) return false;
+  try {
+    const lastUpdate = await Application.getLastUpdateTimeAsync();
+    return release.createdAt > lastUpdate.getTime() + SAME_VERSION_CLOCK_SKEW_MS;
+  } catch (error) {
+    console.warn("Could not read the app's last update time", error);
+    return false;
+  }
+}
+
 export function useAppUpdate(): AppUpdateController | undefined {
   const enabled = getSideloadPackageName() !== null;
   const [snapshot, setSnapshot] = useState<UpdateSnapshot>({
@@ -189,8 +237,24 @@ export function useAppUpdate(): AppUpdateController | undefined {
     setSnapshot(next);
   }, []);
 
-  const checkForUpdate = useCallback(async (force = false) => {
-    if (!enabled || checkingRef.current) return;
+  const checkForUpdate = useCallback(async (
+    force = false,
+    options: CheckForUpdateOptions = {}
+  ): Promise<AppUpdateCheckResult> => {
+    if (!enabled) return { release: null, error: null };
+    if (
+      snapshotRef.current.status === "downloading"
+      || snapshotRef.current.status === "installing"
+    ) {
+      // Never replace an in-flight download/install state with a fresh
+      // background check; the active release is already known.
+      return { release: snapshotRef.current.release, error: null };
+    }
+    if (checkingRef.current) {
+      // A check is already running (for example the regular poll). Report the
+      // currently known release instead of starting a second request.
+      return { release: snapshotRef.current.release, error: null };
+    }
     checkingRef.current = true;
     try {
       const currentVersionCode = Number(Application.nativeBuildVersion);
@@ -215,7 +279,7 @@ export function useAppUpdate(): AppUpdateController | undefined {
                 progress: 0,
                 error: null
               });
-              return;
+              return { release: null, error: null };
             }
             if (cachedRelease) {
               const parsed: unknown = JSON.parse(cachedRelease);
@@ -225,9 +289,18 @@ export function useAppUpdate(): AppUpdateController | undefined {
               const dismissedVersionCode = Number(
                 await SecureStore.getItemAsync(DISMISSED_VERSION_KEY)
               ) || snapshotRef.current.dismissedVersionCode;
-              const available = parsed.latestVersionCode > currentVersionCode;
+              const sameVersionNewer = await isNewerSameVersionBuild(
+                parsed,
+                currentVersionCode
+              );
+              const available = parsed.latestVersionCode > currentVersionCode
+                || sameVersionNewer
+                || (options.allowSameVersion
+                  && parsed.latestVersionCode === currentVersionCode);
               const forced = currentVersionCode < parsed.minSupportedVersionCode;
-              const dismissed = dismissedVersionCode === parsed.latestVersionCode && !forced;
+              const dismissed = !options.ignoreDismissed
+                && dismissedVersionCode === parsed.latestVersionCode
+                && !forced;
               updateSnapshot({
                 status: available && !dismissed ? "available" : "idle",
                 release: available ? parsed : null,
@@ -235,7 +308,7 @@ export function useAppUpdate(): AppUpdateController | undefined {
                 error: null,
                 dismissedVersionCode
               });
-              return;
+              return { release: available && !dismissed ? parsed : null, error: null };
             }
           } catch (error) {
             console.warn("Could not restore cached app-update metadata", error);
@@ -265,7 +338,7 @@ export function useAppUpdate(): AppUpdateController | undefined {
         } catch (error) {
           console.warn("Could not save the app-update check timestamp", error);
         }
-        return;
+        return { release: null, error: null };
       }
       if (!response.ok) {
         throw new Error(`Update check failed with HTTP ${response.status}.`);
@@ -289,7 +362,15 @@ export function useAppUpdate(): AppUpdateController | undefined {
         console.warn("Could not save the app-update check timestamp", error);
       }
 
-      if (data.latestVersionCode <= currentVersionCode) {
+      const sameVersionNewer = await isNewerSameVersionBuild(
+        data,
+        currentVersionCode
+      );
+      const available = data.latestVersionCode > currentVersionCode
+        || sameVersionNewer
+        || (options.allowSameVersion
+          && data.latestVersionCode === currentVersionCode);
+      if (!available) {
         void clearSavedDownload();
         updateSnapshot({
           status: "idle",
@@ -297,7 +378,7 @@ export function useAppUpdate(): AppUpdateController | undefined {
           progress: 0,
           error: null
         });
-        return;
+        return { release: null, error: null };
       }
 
       let storedDismissedVersionCode = snapshotRef.current.dismissedVersionCode;
@@ -308,22 +389,28 @@ export function useAppUpdate(): AppUpdateController | undefined {
       } catch (error) {
         console.warn("Could not read the dismissed app-update version", error);
       }
+      const forcedUpdate = currentVersionCode < data.minSupportedVersionCode;
+      const dismissed = !options.ignoreDismissed
+        && storedDismissedVersionCode === data.latestVersionCode
+        && !forcedUpdate;
       updateSnapshot({
-        status: storedDismissedVersionCode === data.latestVersionCode
-          && currentVersionCode >= data.minSupportedVersionCode ? "idle" : "available",
+        status: dismissed ? "idle" : "available",
         release: data,
         progress: 0,
         error: null,
         dismissedVersionCode: storedDismissedVersionCode
       });
+      return { release: dismissed ? null : data, error: null };
     } catch (error) {
+      const message = getErrorMessage(error);
       if (!snapshotRef.current.release) {
-        updateSnapshot({ status: "error", error: getErrorMessage(error) });
+        updateSnapshot({ status: "error", error: message });
       } else {
         // Keep an already available release visible; a failed background
         // re-check should not turn its Update button into a download retry.
         console.warn("App update check failed", error);
       }
+      return { release: null, error: message };
     } finally {
       checkingRef.current = false;
     }
