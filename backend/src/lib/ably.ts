@@ -23,6 +23,11 @@ export type ChatMessagePayload = {
   createdAt: number;
   editedAt?: number | null;
   deletedAt?: number | null;
+  replyTo?: {
+    id: string;
+    senderId: string;
+    text: string;
+  } | null;
 };
 
 export function chatChannelName(conversationId: string): string {

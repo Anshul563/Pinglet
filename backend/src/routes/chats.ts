@@ -580,7 +580,10 @@ chatRoutes.post("/:conversationId/messages", async (c) => {
     const result = await room.sendMessage({
       userId,
       clientMessageId: parsed.data.clientMessageId,
-      text: parsed.data.text
+      text: parsed.data.text,
+      ...(parsed.data.replyToMessageId && {
+        replyToMessageId: parsed.data.replyToMessageId
+      })
     });
     return result.duplicate
       ? ApiResponse.ok(c, "Message already sent", result.message)

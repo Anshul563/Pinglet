@@ -15,7 +15,8 @@ const MessageTextSchema = z
 
 export const SendMessageSchema = z.object({
   clientMessageId: z.string().trim().min(1).max(64),
-  text: MessageTextSchema
+  text: MessageTextSchema,
+  replyToMessageId: z.string().trim().min(1).max(64).optional()
 });
 
 export const EditMessageSchema = z.object({

@@ -19,6 +19,12 @@ import { invalidateHistoryCache } from "../lib/chat-history-cache";
 import { NotificationService } from "../services/notifications";
 import type { AppEnv } from "../types";
 
+type ChatReplyPreview = {
+  id: string;
+  senderId: string;
+  text: string;
+};
+
 type ChatRoomMessage = {
   id: string;
   senderId: string;
@@ -27,6 +33,7 @@ type ChatRoomMessage = {
   createdAt: number;
   editedAt: number | null;
   deletedAt: number | null;
+  replyTo: ChatReplyPreview | null;
 };
 
 export const DELETED_MESSAGE_TEXT = "This message was deleted";
@@ -35,6 +42,7 @@ type SendMessageInput = {
   userId: string;
   clientMessageId: string;
   text: string;
+  replyToMessageId?: string;
 };
 
 type SendMessageResult = {
@@ -50,6 +58,9 @@ type StoredMessage = {
   created_at: number;
   edited_at: number | null;
   deleted_at: number | null;
+  reply_to_id: string | null;
+  reply_to_sender_id: string | null;
+  reply_to_body: string | null;
 };
 
 type EditMessageInput = {
@@ -105,6 +116,9 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
           created_at INTEGER NOT NULL,
           edited_at INTEGER,
           deleted_at INTEGER,
+          reply_to_id TEXT,
+          reply_to_sender_id TEXT,
+          reply_to_body TEXT,
           UNIQUE (sender_id, client_message_id)
         )
       `);
@@ -112,8 +126,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
         "CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(created_at DESC, id DESC)"
       );
 
-      // Rooms created before message actions existed already have the table,
-      // so add the new columns in place.
+      // Rooms created before a column existed already have the table, so add
+      // new columns in place.
       const messageColumns = new Set(
         ctx.storage.sql
           .exec<{ name: string }>("PRAGMA table_info(messages)")
@@ -125,6 +139,17 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       }
       if (!messageColumns.has("deleted_at")) {
         ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN deleted_at INTEGER");
+      }
+      if (!messageColumns.has("reply_to_id")) {
+        ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN reply_to_id TEXT");
+      }
+      if (!messageColumns.has("reply_to_sender_id")) {
+        ctx.storage.sql.exec(
+          "ALTER TABLE messages ADD COLUMN reply_to_sender_id TEXT"
+        );
+      }
+      if (!messageColumns.has("reply_to_body")) {
+        ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN reply_to_body TEXT");
       }
     });
   }
@@ -191,7 +216,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       ? this.ctx.storage.sql
           .exec<StoredMessage>(
             `SELECT id, sender_id, client_message_id, body, created_at,
-                    edited_at, deleted_at
+                    edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body
              FROM messages
              WHERE created_at < ? OR (created_at = ? AND id < ?)
              ORDER BY created_at DESC, id DESC
@@ -205,7 +230,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       : this.ctx.storage.sql
           .exec<StoredMessage>(
             `SELECT id, sender_id, client_message_id, body, created_at,
-                    edited_at, deleted_at
+                    edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body
              FROM messages
              ORDER BY created_at DESC, id DESC
              LIMIT ?`,
@@ -257,12 +282,13 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
   async sendMessage({
     userId,
     clientMessageId,
-    text
+    text,
+    replyToMessageId
   }: SendMessageInput): Promise<SendMessageResult> {
     const duplicate = this.ctx.storage.sql
       .exec<StoredMessage>(
         `SELECT id, sender_id, client_message_id, body, created_at,
-                edited_at, deleted_at
+                edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body
          FROM messages WHERE sender_id = ? AND client_message_id = ? LIMIT 1`,
         userId,
         clientMessageId
@@ -273,6 +299,20 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       return { message: toPublicMessage(duplicate), duplicate: true };
     }
 
+    // Snapshot the quoted message so a reply still renders after the original
+    // scrolls out of the loaded page. The client prefers the live message when
+    // it has it, so edits show up too.
+    const replyTarget = replyToMessageId
+      ? this.ctx.storage.sql
+          .exec<StoredMessage>(
+            `SELECT id, sender_id, client_message_id, body, created_at,
+                    edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body
+             FROM messages WHERE id = ? LIMIT 1`,
+            replyToMessageId
+          )
+          .toArray()[0]
+      : undefined;
+
     const stored: StoredMessage = {
       id: crypto.randomUUID(),
       sender_id: userId,
@@ -280,16 +320,28 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       body: text,
       created_at: Date.now(),
       edited_at: null,
-      deleted_at: null
+      deleted_at: null,
+      reply_to_id: replyTarget?.id ?? null,
+      reply_to_sender_id: replyTarget?.sender_id ?? null,
+      reply_to_body: replyTarget
+        ? replyTarget.deleted_at != null
+          ? DELETED_MESSAGE_TEXT
+          : replyTarget.body
+        : null
     };
     this.ctx.storage.sql.exec(
-      `INSERT INTO messages (id, sender_id, client_message_id, body, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO messages
+         (id, sender_id, client_message_id, body, created_at,
+          reply_to_id, reply_to_sender_id, reply_to_body)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       stored.id,
       stored.sender_id,
       stored.client_message_id,
       stored.body,
-      stored.created_at
+      stored.created_at,
+      stored.reply_to_id,
+      stored.reply_to_sender_id,
+      stored.reply_to_body
     );
 
     const conversationId = this.ctx.id.name as string;
@@ -453,7 +505,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     const row = this.ctx.storage.sql
       .exec<StoredMessage>(
         `SELECT id, sender_id, client_message_id, body, created_at,
-                edited_at, deleted_at
+                edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body
          FROM messages WHERE id = ? LIMIT 1`,
         messageId
       )
@@ -491,7 +543,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     const row = this.ctx.storage.sql
       .exec<StoredMessage>(
         `SELECT id, sender_id, client_message_id, body, created_at,
-                edited_at, deleted_at
+                edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body
          FROM messages WHERE id = ? LIMIT 1`,
         messageId
       )
@@ -768,7 +820,15 @@ function toPublicMessage(row: StoredMessage): ChatRoomMessage {
     text: deleted ? DELETED_MESSAGE_TEXT : row.body,
     createdAt: row.created_at,
     editedAt: row.edited_at ?? null,
-    deletedAt: row.deleted_at ?? null
+    deletedAt: row.deleted_at ?? null,
+    replyTo:
+      row.reply_to_id && row.reply_to_sender_id
+        ? {
+            id: row.reply_to_id,
+            senderId: row.reply_to_sender_id,
+            text: row.reply_to_body ?? ""
+          }
+        : null
   };
 }
 

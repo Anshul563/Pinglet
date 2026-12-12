@@ -23,6 +23,7 @@ import { ChatAppBar } from "@/components/ChatAppBar";
 import { ChatMenuSheet, type ChatMenuItem } from "@/components/ChatMenuSheet";
 import { ChatWallpaper } from "@/components/ChatWallpaper";
 import { MessageInput } from "@/components/MessageInput";
+import { SwipeToReply } from "@/components/SwipeToReply";
 import { TypingIndicator } from "@/components/TypingIndicator";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import ColorsIcon from "@hugeicons/core-free-icons/ColorsIcon";
@@ -32,6 +33,7 @@ import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
 import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
 import Edit03Icon from "@hugeicons/core-free-icons/Edit03Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
+import CornerUpLeftIcon from "@hugeicons/core-free-icons/CornerUpLeftIcon";
 import {
   deleteChatMessage,
   editChatMessage,
@@ -182,6 +184,8 @@ export default function ChatScreen() {
   const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(
     null
   );
+  const [replyingTo, setReplyingTo] = useState<ChatMessage | null>(null);
+  const [focusSignal, setFocusSignal] = useState(0);
   const [toast, setToast] = useState<{ id: number; text: string } | null>(
     null
   );
@@ -286,6 +290,10 @@ export default function ChatScreen() {
 
     return rows.reverse();
   }, [messages]);
+  const messageById = useMemo(
+    () => new Map(messages.map((message) => [message.id, message])),
+    [messages]
+  );
   const latestMessageId = messages[messages.length - 1]?.id ?? null;
 
   const loadMessages = useCallback(async () => {
@@ -370,6 +378,7 @@ export default function ChatScreen() {
     setMuted(false);
     setSelectedMessage(null);
     setEditingMessage(null);
+    setReplyingTo(null);
     setDraft("");
     return () => {
       if (markReadTimerRef.current) {
@@ -716,6 +725,13 @@ export default function ChatScreen() {
           current?.id === incoming.id ? null : current
         );
       }
+
+      // Keep the reply banner in sync if the quoted message is edited, and
+      // drop it if that message is deleted for everyone.
+      setReplyingTo((current) => {
+        if (current?.id !== incoming.id) return current;
+        return incoming.deletedAt != null ? null : incoming;
+      });
     };
 
     const handleTyping = (senderId: string | undefined, isTyping: boolean) => {
@@ -1004,6 +1020,7 @@ export default function ChatScreen() {
     if (!message) return;
     setSelectedMessage(null);
     if (message.deletedAt != null || message.senderId !== user?.id) return;
+    setReplyingTo(null);
     setEditingMessage(message);
     setDraft(message.text);
   };
@@ -1012,6 +1029,19 @@ export default function ChatScreen() {
     setEditingMessage(null);
     setDraft("");
   };
+
+  const startReply = useCallback((message: ChatMessage) => {
+    if (message.deletedAt != null || message.id.startsWith("optimistic-")) {
+      return;
+    }
+    setEditingMessage(null);
+    setReplyingTo(message);
+    setFocusSignal((current) => current + 1);
+  }, []);
+
+  const cancelReply = useCallback(() => {
+    setReplyingTo(null);
+  }, []);
 
   const deleteForEveryone = (message: ChatMessage) => {
     if (!conversationId) return;
@@ -1034,6 +1064,7 @@ export default function ChatScreen() {
             setMessages((current) => upsertMessage(current, tombstone));
             void cacheMessages(conversationId, [tombstone]);
             if (editingMessage?.id === message.id) cancelEditing();
+            if (replyingTo?.id === message.id) setReplyingTo(null);
 
             void deleteChatMessage(conversationId, message.id, "everyone").then(
               async (deleted) => {
@@ -1061,6 +1092,7 @@ export default function ChatScreen() {
     setMessages((current) => current.filter((item) => item.id !== message.id));
     void removeCachedMessage(conversationId, message.id);
     if (editingMessage?.id === message.id) cancelEditing();
+    if (replyingTo?.id === message.id) setReplyingTo(null);
 
     void deleteChatMessage(conversationId, message.id, "me").then(
       async (deleted) => {
@@ -1121,6 +1153,7 @@ export default function ChatScreen() {
 
     stopTyping();
 
+    const replyTarget = replyingTo;
     const clientMessageId = `cm-${Date.now()}-${Math.random()
       .toString(36)
       .slice(2, 8)}`;
@@ -1130,15 +1163,26 @@ export default function ChatScreen() {
       clientMessageId,
       text,
       createdAt: Date.now(),
+      replyTo: replyTarget
+        ? {
+            id: replyTarget.id,
+            senderId: replyTarget.senderId,
+            text: replyTarget.text,
+          }
+        : null,
     };
 
     setDraft("");
+    setReplyingTo(null);
     // Sending always brings the conversation back to the newest message.
     isNearBottomRef.current = true;
     setMessages((previous) => upsertMessage(previous, optimistic));
 
-    void sendChatMessage(conversationId, { clientMessageId, text }).then(
-      (saved) => {
+    void sendChatMessage(conversationId, {
+      clientMessageId,
+      text,
+      ...(replyTarget && { replyToMessageId: replyTarget.id }),
+    }).then((saved) => {
         if (!saved) {
           setMessages((previous) =>
             previous.filter(
@@ -1148,6 +1192,7 @@ export default function ChatScreen() {
           // Give the text back so it is not lost, but never overwrite a draft
           // the user has already started typing.
           setDraft((current) => (current.trim().length === 0 ? text : current));
+          setReplyingTo((current) => current ?? replyTarget);
           Alert.alert(
             "Message not sent",
             "Check your connection and try again."
@@ -1186,6 +1231,19 @@ export default function ChatScreen() {
     const isOptimistic = message.id.startsWith("optimistic-");
     const bubbleColor = isMine ? palette.myBubble : palette.otherBubble;
     const bubbleText = isMine ? palette.myBubbleText : palette.otherBubbleText;
+    const reply = message.replyTo ?? null;
+    const liveReply = reply ? messageById.get(reply.id) : undefined;
+    const replySenderId = liveReply?.senderId ?? reply?.senderId;
+    const replySenderName =
+      replySenderId === user?.id ? "You" : displayName;
+    const replyText = liveReply
+      ? liveReply.deletedAt != null
+        ? "This message was deleted"
+        : liveReply.text
+      : reply?.text ?? "";
+    const replyIsDeleted =
+      liveReply?.deletedAt != null ||
+      liveReply === undefined && reply?.text === "This message was deleted";
     const deliveryStatus = isMine && !isDeleted
       ? isOptimistic
         ? "Sending"
@@ -1198,41 +1256,80 @@ export default function ChatScreen() {
         <View
           style={[styles.bubbleColumn, isMine ? styles.bubbleColumnMine : null]}
         >
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onLongPress={() => openMessageActions(message)}
-            delayLongPress={250}
-            disabled={isOptimistic}
-            accessibilityRole="button"
-            accessibilityLabel="Message actions"
+          <SwipeToReply
+            direction={isMine ? "left" : "right"}
+            enabled={!isOptimistic && !isDeleted}
+            onReply={() => startReply(message)}
+            accentColor={palette.accent}
+            iconColor={palette.accent}
           >
-            <View
-              style={[
-                styles.bubble,
-                {
-                  backgroundColor: bubbleColor,
-                  borderTopLeftRadius: palette.radius,
-                  borderTopRightRadius: palette.radius,
-                  borderBottomLeftRadius: isMine ? palette.radius : 4,
-                  borderBottomRightRadius: isMine ? 4 : palette.radius,
-                },
-              ]}
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onLongPress={() => openMessageActions(message)}
+              delayLongPress={250}
+              disabled={isOptimistic}
+              accessibilityRole="button"
+              accessibilityLabel="Message actions"
             >
-              <Text
+              <View
                 style={[
-                  styles.bubbleText,
+                  styles.bubble,
                   {
-                    color: isDeleted
-                      ? withAlpha(bubbleText, 0.72)
-                      : bubbleText,
+                    backgroundColor: bubbleColor,
+                    borderTopLeftRadius: palette.radius,
+                    borderTopRightRadius: palette.radius,
+                    borderBottomLeftRadius: isMine ? palette.radius : 4,
+                    borderBottomRightRadius: isMine ? 4 : palette.radius,
                   },
-                  isDeleted && styles.bubbleTextDeleted,
                 ]}
               >
-                {isDeleted ? "This message was deleted" : message.text}
-              </Text>
-            </View>
-          </TouchableOpacity>
+                {reply ? (
+                  <View
+                    style={[
+                      styles.replyQuote,
+                      {
+                        backgroundColor: withAlpha(bubbleText, 0.14),
+                        borderLeftColor: withAlpha(bubbleText, 0.55),
+                      },
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.replyQuoteSender,
+                        { color: bubbleText },
+                      ]}
+                    >
+                      {replySenderName}
+                    </Text>
+                    <Text
+                      numberOfLines={2}
+                      style={[
+                        styles.replyQuoteText,
+                        { color: withAlpha(bubbleText, 0.78) },
+                        replyIsDeleted && styles.replyQuoteDeleted,
+                      ]}
+                    >
+                      {replyText}
+                    </Text>
+                  </View>
+                ) : null}
+                <Text
+                  style={[
+                    styles.bubbleText,
+                    {
+                      color: isDeleted
+                        ? withAlpha(bubbleText, 0.72)
+                        : bubbleText,
+                    },
+                    isDeleted && styles.bubbleTextDeleted,
+                  ]}
+                >
+                  {isDeleted ? "This message was deleted" : message.text}
+                </Text>
+              </View>
+            </TouchableOpacity>
+          </SwipeToReply>
           <View
             style={[
               styles.bubbleMeta,
@@ -1320,6 +1417,15 @@ export default function ChatScreen() {
   const messageMenuItems: ChatMenuItem[] = [];
   if (selectedMessage) {
     if (!selectedIsDeleted) {
+      messageMenuItems.push({
+        key: "reply",
+        label: "Reply",
+        icon: CornerUpLeftIcon,
+        onPress: () => {
+          setSelectedMessage(null);
+          startReply(selectedMessage);
+        },
+      });
       messageMenuItems.push({
         key: "copy",
         label: "Copy",
@@ -1490,12 +1596,64 @@ export default function ChatScreen() {
                   />
                 </TouchableOpacity>
               </View>
+            ) : replyingTo ? (
+              <View
+                style={[
+                  styles.editingBar,
+                  {
+                    backgroundColor: palette.surface,
+                    borderColor: palette.border,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.replyBarAccent,
+                    { backgroundColor: palette.accent },
+                  ]}
+                />
+                <View style={styles.editingText}>
+                  <Text style={[styles.editingLabel, { color: palette.accent }]}>
+                    {replyingTo.senderId === user?.id
+                      ? "Replying to yourself"
+                      : `Replying to ${displayName}`}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.editingPreview, { color: palette.muted }]}
+                  >
+                    {replyingTo.deletedAt != null
+                      ? "This message was deleted"
+                      : replyingTo.text}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={cancelReply}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel reply"
+                >
+                  <HugeiconsIcon
+                    icon={Cancel01Icon}
+                    size={18}
+                    color={palette.muted}
+                    strokeWidth={2}
+                  />
+                </TouchableOpacity>
+              </View>
             ) : null}
             <MessageInput
               value={draft}
               onChangeText={handleDraftChange}
               onSend={send}
-              placeholder={editingMessage ? "Edit message…" : "Type a message…"}
+              focusSignal={focusSignal}
+              placeholder={
+                editingMessage
+                  ? "Edit message…"
+                  : replyingTo
+                    ? "Type your reply…"
+                    : "Type a message…"
+              }
               colors={
                 selectedChatTheme
                   ? {
@@ -1574,6 +1732,11 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
   editingText: { flex: 1 },
+  replyBarAccent: {
+    width: 3,
+    alignSelf: "stretch",
+    borderRadius: 2,
+  },
   editingLabel: {
     fontSize: 11,
     fontFamily: "Outfit",
@@ -1631,6 +1794,24 @@ const styles = StyleSheet.create({
   bubbleTheirs: { borderBottomLeftRadius: 4 },
   bubbleText: { fontSize: 15, fontFamily: "Outfit" },
   bubbleTextDeleted: { fontStyle: "italic" },
+  replyQuote: {
+    borderLeftWidth: 3,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    marginBottom: 6,
+  },
+  replyQuoteSender: {
+    fontSize: 11,
+    fontFamily: "Outfit",
+    fontWeight: "600",
+  },
+  replyQuoteText: {
+    fontSize: 12,
+    fontFamily: "Outfit",
+    marginTop: 1,
+  },
+  replyQuoteDeleted: { fontStyle: "italic" },
   bubbleMeta: { flexDirection: "row", marginTop: 3, gap: 4 },
   bubbleMetaMine: { alignSelf: "flex-end" },
   bubbleMetaTheirs: { alignSelf: "flex-start" },

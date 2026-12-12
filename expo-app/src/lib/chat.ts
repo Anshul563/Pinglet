@@ -24,6 +24,12 @@ export interface ChatConversation {
   unreadCount?: number;
 }
 
+export interface ChatReplyPreview {
+  id: string;
+  senderId: string;
+  text: string;
+}
+
 export interface ChatMessage {
   id: string;
   senderId: string;
@@ -34,6 +40,8 @@ export interface ChatMessage {
   editedAt?: number | null;
   /** Set when the message was deleted for everyone; text is a tombstone. */
   deletedAt?: number | null;
+  /** Quoted message this one replies to, with a snapshot of its text. */
+  replyTo?: ChatReplyPreview | null;
 }
 
 export async function getConversations(): Promise<ChatConversation[] | null> {
@@ -100,7 +108,7 @@ export async function getMessages(
 
 export async function sendChatMessage(
   conversationId: string,
-  message: { clientMessageId: string; text: string }
+  message: { clientMessageId: string; text: string; replyToMessageId?: string }
 ): Promise<ChatMessage | null> {
   const result = await apiRequest<ChatMessage>(
     "POST",

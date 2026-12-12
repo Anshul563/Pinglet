@@ -29,6 +29,9 @@ type CachedMessageRow = {
   created_at: number;
   edited_at: number | null;
   deleted_at: number | null;
+  reply_to_id: string | null;
+  reply_to_sender_id: string | null;
+  reply_to_text: string | null;
 };
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -54,6 +57,9 @@ async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
             created_at INTEGER NOT NULL,
             edited_at INTEGER,
             deleted_at INTEGER,
+            reply_to_id TEXT,
+            reply_to_sender_id TEXT,
+            reply_to_text TEXT,
             PRIMARY KEY (conversation_id, id)
           );
           CREATE INDEX IF NOT EXISTS idx_cached_messages_conversation
@@ -82,6 +88,21 @@ async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
         if (!columnNames.has("deleted_at")) {
           await db.execAsync(
             "ALTER TABLE cached_messages ADD COLUMN deleted_at INTEGER"
+          );
+        }
+        if (!columnNames.has("reply_to_id")) {
+          await db.execAsync(
+            "ALTER TABLE cached_messages ADD COLUMN reply_to_id TEXT"
+          );
+        }
+        if (!columnNames.has("reply_to_sender_id")) {
+          await db.execAsync(
+            "ALTER TABLE cached_messages ADD COLUMN reply_to_sender_id TEXT"
+          );
+        }
+        if (!columnNames.has("reply_to_text")) {
+          await db.execAsync(
+            "ALTER TABLE cached_messages ADD COLUMN reply_to_text TEXT"
           );
         }
         return db;
@@ -116,7 +137,8 @@ export async function loadCachedMessages(
     );
     const rows = await db.getAllAsync<CachedMessageRow>(
       `SELECT id, sender_id, client_message_id, text, created_at,
-              edited_at, deleted_at
+              edited_at, deleted_at,
+              reply_to_id, reply_to_sender_id, reply_to_text
        FROM cached_messages
        WHERE conversation_id = ? AND created_at >= ?
          AND id NOT IN (
@@ -136,6 +158,14 @@ export async function loadCachedMessages(
       createdAt: row.created_at,
       editedAt: row.edited_at,
       deletedAt: row.deleted_at,
+      replyTo:
+        row.reply_to_id && row.reply_to_sender_id
+          ? {
+              id: row.reply_to_id,
+              senderId: row.reply_to_sender_id,
+              text: row.reply_to_text ?? "",
+            }
+          : null,
     }));
   } catch (error) {
     console.warn("Could not read cached chat history", error);
@@ -159,15 +189,19 @@ export async function cacheMessages(
       const statement = await txn.prepareAsync(
         `INSERT INTO cached_messages
            (conversation_id, id, sender_id, client_message_id, text, created_at,
-            edited_at, deleted_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            edited_at, deleted_at,
+            reply_to_id, reply_to_sender_id, reply_to_text)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(conversation_id, id) DO UPDATE SET
            sender_id = excluded.sender_id,
            client_message_id = excluded.client_message_id,
            text = excluded.text,
            created_at = excluded.created_at,
            edited_at = excluded.edited_at,
-           deleted_at = excluded.deleted_at`
+           deleted_at = excluded.deleted_at,
+           reply_to_id = excluded.reply_to_id,
+           reply_to_sender_id = excluded.reply_to_sender_id,
+           reply_to_text = excluded.reply_to_text`
       );
       try {
         for (const message of messages) {
@@ -180,6 +214,9 @@ export async function cacheMessages(
             message.createdAt,
             message.editedAt ?? null,
             message.deletedAt ?? null,
+            message.replyTo?.id ?? null,
+            message.replyTo?.senderId ?? null,
+            message.replyTo?.text ?? null,
           ]);
         }
       } finally {

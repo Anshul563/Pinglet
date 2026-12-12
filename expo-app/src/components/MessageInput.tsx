@@ -1,11 +1,11 @@
-import { View, StyleSheet, TextInput, TouchableOpacity, Keyboard, Platform } from "react-native";
+import { View, StyleSheet, TextInput, TouchableOpacity, Keyboard, Platform, type TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import PlusIcon from "@hugeicons/core-free-icons/PlusIcon";
 import SendIcon from "@hugeicons/core-free-icons/SendIcon";
 import SmileIcon from "@hugeicons/core-free-icons/SmileIcon";
 import { useTheme } from "@/context/ThemeContext";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 interface MessageInputProps {
   value: string;
@@ -16,6 +16,8 @@ interface MessageInputProps {
   sending?: boolean;
   disabled?: boolean;
   placeholder?: string;
+  /** Increment this to focus the text input (for example after starting a reply). */
+  focusSignal?: number;
   colors?: {
     surface: string;
     background: string;
@@ -36,9 +38,11 @@ export function MessageInput({
   sending = false,
   disabled = false,
   placeholder = "Type a message…",
+  focusSignal,
   colors,
 }: MessageInputProps) {
   const { theme } = useTheme();
+  const localInputRef = useRef<TextInputInstance>(null);
 
   const surface = colors?.surface ?? theme.surface;
   const background = colors?.background ?? theme.background;
@@ -49,6 +53,12 @@ export function MessageInput({
   const onAccent = colors?.onAccent ?? theme.white;
   const insets = useSafeAreaInsets();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  // Focus the composer when the parent starts a reply.
+  useEffect(() => {
+    if (!focusSignal) return;
+    localInputRef.current?.focus();
+  }, [focusSignal]);
 
   useEffect(() => {
     // iOS emits the will* events, which keeps the safe-area padding change in
@@ -97,6 +107,7 @@ export function MessageInput({
         ) : null}
 
         <TextInput
+          ref={localInputRef}
           style={[styles.input, { color: textColor }]}
           value={value}
           onChangeText={onChangeText}
