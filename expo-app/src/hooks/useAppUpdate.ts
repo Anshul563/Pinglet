@@ -38,7 +38,7 @@ export type AppRelease = {
   sha256: string;
   sizeBytes: number;
   /** When the release was published, used to detect rebuilt same-version APKs. */
-  createdAt: number;
+  createdAt?: number;
   notes: string[];
 };
 
@@ -95,8 +95,8 @@ function isAppRelease(value: unknown): value is AppRelease {
     && (release.minSupportedVersionCode as number) >= 0
     && (release.minSupportedVersionCode as number) <= (release.latestVersionCode as number)
     && (release.sizeBytes as number) > 0
-    && Number.isInteger(release.createdAt)
-    && (release.createdAt as number) > 0
+    && (release.createdAt === undefined
+      || (Number.isInteger(release.createdAt) && (release.createdAt as number) > 0))
     && typeof release.versionName === "string"
     && typeof release.apkUrl === "string"
     && typeof release.sha256 === "string"
@@ -209,6 +209,7 @@ async function isNewerSameVersionBuild(
   currentVersionCode: number
 ): Promise<boolean> {
   if (release.latestVersionCode !== currentVersionCode) return false;
+  if (!release.createdAt) return false;
   try {
     const lastUpdate = await Application.getLastUpdateTimeAsync();
     return release.createdAt > lastUpdate.getTime() + SAME_VERSION_CLOCK_SKEW_MS;
