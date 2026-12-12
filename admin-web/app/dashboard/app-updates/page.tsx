@@ -7,6 +7,7 @@ import {
   activateAppRelease,
   createAppRelease,
   deactivateAppRelease,
+  isGithubReleaseAssetUrl,
   listAppReleases,
   sha256File,
   uploadReleaseApk,
@@ -31,9 +32,11 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 
-type UploadStage = "hashing" | "creating" | "uploading" | "activating"
+type UploadStage = "resolving" | "hashing" | "creating" | "uploading" | "activating"
+type AttachMode = "upload" | "link"
 
 const STAGE_LABELS: Record<UploadStage, string> = {
+  resolving: "Reading GitHub release metadata…",
   hashing: "Computing SHA-256 checksum…",
   creating: "Reserving release version…",
   uploading: "Uploading APK…",
@@ -83,6 +86,8 @@ export default function AppUpdatesPage() {
   const [versionName, setVersionName] = useState("")
   const [minSupportedVersionCode, setMinSupportedVersionCode] = useState("")
   const [notes, setNotes] = useState("")
+  const [attachMode, setAttachMode] = useState<AttachMode>("upload")
+  const [githubUrl, setGithubUrl] = useState("")
   const [file, setFile] = useState<File | null>(null)
   const [autoActivate, setAutoActivate] = useState(true)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -129,6 +134,7 @@ export default function AppUpdatesPage() {
     setVersionName("")
     setMinSupportedVersionCode("")
     setNotes("")
+    setGithubUrl("")
     setFile(null)
     if (fileInputRef.current) fileInputRef.current.value = ""
   }
@@ -164,8 +170,21 @@ export default function AppUpdatesPage() {
     event.preventDefault()
     if (busy) return
 
-    if (!file) {
+    const usingLink = attachMode === "link"
+    const apkFile = usingLink ? null : file
+    const trimmedGithubUrl = githubUrl.trim()
+
+    if (!usingLink && !apkFile) {
       toast.add({ title: "Attach an APK file", type: "error" })
+      return
+    }
+    if (usingLink && !isGithubReleaseAssetUrl(trimmedGithubUrl)) {
+      toast.add({
+        title: "Paste a GitHub release APK link",
+        description:
+          "Use a direct asset link such as https://github.com/<owner>/<repo>/releases/download/<tag>/<file>.apk",
+        type: "error",
+      })
       return
     }
 
@@ -198,7 +217,7 @@ export default function AppUpdatesPage() {
       if (parsedNotes.some((note) => note.length > 500)) {
         throw new Error("Each release note must be 500 characters or fewer")
       }
-      if (file.size > MAX_APK_BYTES) {
+      if (apkFile && apkFile.size > MAX_APK_BYTES) {
         throw new Error(`The maximum upload size is ${formatBytes(MAX_APK_BYTES)}`)
       }
     } catch (e) {
@@ -214,38 +233,58 @@ export default function AppUpdatesPage() {
     let uploaded = false
 
     try {
-      setStage("hashing")
-      setUploadProgress(null)
-      const sha256 = await sha256File(file)
+      if (apkFile) {
+        setStage("hashing")
+        setUploadProgress(null)
+        const sha256 = await sha256File(apkFile)
 
-      setStage("creating")
-      const created = await createAppRelease({
-        versionCode: parsedVersionCode,
-        versionName: versionName.trim(),
-        minSupportedVersionCode: parsedMinSupported,
-        sha256,
-        sizeBytes: file.size,
-        notes: parsedNotes,
-      })
-      createdId = created.id
+        setStage("creating")
+        const created = await createAppRelease({
+          versionCode: parsedVersionCode,
+          versionName: versionName.trim(),
+          minSupportedVersionCode: parsedMinSupported,
+          sha256,
+          sizeBytes: apkFile.size,
+          notes: parsedNotes,
+        })
+        createdId = created.id
+        if (!created.uploadUrl) {
+          throw new Error("The server did not return an upload URL.")
+        }
 
-      setStage("uploading")
-      setUploadProgress(0)
-      await uploadReleaseApk(created.uploadUrl, file, sha256, (percent) =>
-        setUploadProgress(percent)
-      )
-      uploaded = true
+        setStage("uploading")
+        setUploadProgress(0)
+        await uploadReleaseApk(created.uploadUrl, apkFile, sha256, (percent) =>
+          setUploadProgress(percent)
+        )
+        uploaded = true
+      } else {
+        setStage("resolving")
+        setUploadProgress(null)
+        const created = await createAppRelease({
+          versionCode: parsedVersionCode,
+          versionName: versionName.trim(),
+          minSupportedVersionCode: parsedMinSupported,
+          sourceUrl: trimmedGithubUrl,
+          notes: parsedNotes,
+        })
+        createdId = created.id
+        // The APK already lives on GitHub, so the release is installable now.
+        uploaded = true
+      }
 
-      if (autoActivate) {
+      if (autoActivate && createdId) {
         setStage("activating")
-        await activateAppRelease(created.id)
+        await activateAppRelease(createdId)
       }
 
       toast.add({
         title: `Version ${versionName.trim()} ready`,
         description: autoActivate
           ? "Published to the sideload channel."
-          : "Uploaded. Activate it when you are ready to publish.",
+          : usingLink
+            ? "Linked to GitHub. Activate it when you are ready to publish."
+            : "Uploaded. Activate it when you are ready to publish.",
         type: "success",
       })
       resetForm()
@@ -254,7 +293,7 @@ export default function AppUpdatesPage() {
       const description = e instanceof Error ? e.message : "Unknown error"
       if (createdId && uploaded) {
         toast.add({
-          title: "Release uploaded but not published",
+          title: "Release saved but not published",
           description: `${description} Use Activate in the releases table to publish it.`,
           type: "error",
         })
@@ -376,7 +415,8 @@ export default function AppUpdatesPage() {
         <h1 className="text-xl font-medium">App Updates</h1>
         <p className="text-sm text-muted-foreground">
           Create sideload releases and attach the APK that the Android app will
-          download and install.
+          download and install. Upload an APK file or paste a GitHub release
+          link.
         </p>
       </div>
 
@@ -465,21 +505,65 @@ export default function AppUpdatesPage() {
             </div>
 
             <div className="flex flex-col gap-2">
-              <Label htmlFor="apk-file">APK file</Label>
-              <Input
-                id="apk-file"
-                ref={fileInputRef}
-                type="file"
-                accept=".apk,application/vnd.android.package-archive"
-                onChange={handleFileChange}
-                disabled={busy}
-                className="file:mr-3 file:rounded-full file:bg-primary file:px-3 file:py-1 file:text-primary-foreground file:hover:bg-primary/80"
-              />
-              <p className="text-xs text-muted-foreground">
-                {file
-                  ? `${file.name} · ${formatBytes(file.size)}`
-                  : `Maximum ${formatBytes(MAX_APK_BYTES)}. The SHA-256 checksum is computed in your browser and verified before storing.`}
-              </p>
+              <Label>APK source</Label>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={attachMode === "upload" ? "default" : "outline"}
+                  onClick={() => setAttachMode("upload")}
+                  disabled={busy}
+                >
+                  Upload .apk file
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={attachMode === "link" ? "default" : "outline"}
+                  onClick={() => setAttachMode("link")}
+                  disabled={busy}
+                >
+                  Paste GitHub release link
+                </Button>
+              </div>
+
+              {attachMode === "upload" ? (
+                <div className="mt-1 flex flex-col gap-2">
+                  <Label htmlFor="apk-file">APK file</Label>
+                  <Input
+                    id="apk-file"
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".apk,application/vnd.android.package-archive"
+                    onChange={handleFileChange}
+                    disabled={busy}
+                    className="file:mr-3 file:rounded-full file:bg-primary file:px-3 file:py-1 file:text-primary-foreground file:hover:bg-primary/80"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {file
+                      ? `${file.name} · ${formatBytes(file.size)}`
+                      : `Maximum ${formatBytes(MAX_APK_BYTES)}. The SHA-256 checksum is computed in your browser and verified before storing.`}
+                  </p>
+                </div>
+              ) : (
+                <div className="mt-1 flex flex-col gap-2">
+                  <Label htmlFor="github-url">GitHub release link</Label>
+                  <Input
+                    id="github-url"
+                    type="url"
+                    inputMode="url"
+                    value={githubUrl}
+                    onChange={(e) => setGithubUrl(e.target.value)}
+                    placeholder="https://github.com/Anshul563/Pinglet/releases/download/v1.0.0/Pinglet-1.0.0.apk"
+                    disabled={busy}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Paste the direct <code>.apk</code> asset link from a GitHub
+                    release. The server reads its size and SHA-256 from GitHub,
+                    so the file stays on GitHub.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-col gap-2">
@@ -500,9 +584,15 @@ export default function AppUpdatesPage() {
                   onCheckedChange={setAutoActivate}
                   disabled={busy}
                 />
-                Publish immediately after upload
+                Publish immediately after saving
               </label>
-              <Button type="submit" disabled={busy || !file}>
+              <Button
+                type="submit"
+                disabled={
+                  busy ||
+                  (attachMode === "upload" ? !file : !githubUrl.trim())
+                }
+              >
                 {creating ? "Creating…" : "Create release"}
               </Button>
             </div>
@@ -618,6 +708,9 @@ export default function AppUpdatesPage() {
                             ) : (
                               <Badge variant="secondary">Inactive</Badge>
                             )}
+                            {release.sourceUrl ? (
+                              <Badge variant="outline">GitHub link</Badge>
+                            ) : null}
                             {release.uploaded ? (
                               <Badge variant="outline">APK stored</Badge>
                             ) : (
@@ -632,37 +725,41 @@ export default function AppUpdatesPage() {
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-wrap items-center justify-end gap-2">
-                            <input
-                              type="file"
-                              accept=".apk,application/vnd.android.package-archive"
-                              id={`apk-upload-${release.id}`}
-                              className="sr-only"
-                              disabled={busy}
-                              onChange={(event) => {
-                                const nextFile =
-                                  event.currentTarget.files?.[0] ?? null
-                                event.currentTarget.value = ""
-                                if (nextFile) {
-                                  void handleExistingUpload(release, nextFile)
-                                }
-                              }}
-                            />
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={busy}
-                              onClick={() =>
-                                document
-                                  .getElementById(`apk-upload-${release.id}`)
-                                  ?.click()
-                              }
-                            >
-                              {rowBusy && uploadingId === release.id
-                                ? "Uploading…"
-                                : release.uploaded
-                                  ? "Replace APK"
-                                  : "Upload APK"}
-                            </Button>
+                            {!release.sourceUrl ? (
+                              <>
+                                <input
+                                  type="file"
+                                  accept=".apk,application/vnd.android.package-archive"
+                                  id={`apk-upload-${release.id}`}
+                                  className="sr-only"
+                                  disabled={busy}
+                                  onChange={(event) => {
+                                    const nextFile =
+                                      event.currentTarget.files?.[0] ?? null
+                                    event.currentTarget.value = ""
+                                    if (nextFile) {
+                                      void handleExistingUpload(release, nextFile)
+                                    }
+                                  }}
+                                />
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    document
+                                      .getElementById(`apk-upload-${release.id}`)
+                                      ?.click()
+                                  }
+                                >
+                                  {rowBusy && uploadingId === release.id
+                                    ? "Uploading…"
+                                    : release.uploaded
+                                      ? "Replace APK"
+                                      : "Upload APK"}
+                                </Button>
+                              </>
+                            ) : null}
                             {release.isActive ? (
                               <Button
                                 size="sm"

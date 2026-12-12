@@ -12,6 +12,8 @@ export type AppRelease = {
   versionName: string
   minSupportedVersionCode: number
   apkKey: string
+  /** Set when the APK is hosted on an external GitHub release link. */
+  sourceUrl: string | null
   sha256: string
   sizeBytes: number
   notes: string[]
@@ -24,8 +26,10 @@ export type CreateAppReleaseInput = {
   versionCode: number
   versionName: string
   minSupportedVersionCode: number
-  sha256: string
-  sizeBytes: number
+  sha256?: string
+  sizeBytes?: number
+  /** Direct GitHub release asset link; the server resolves size and checksum. */
+  sourceUrl?: string
   notes: string[]
 }
 
@@ -33,9 +37,25 @@ export type CreatedAppRelease = {
   id: string
   versionCode: number
   apkKey: string
-  uploadUrl: string
-  uploadMethod: "PUT"
-  uploadHeaders: Record<string, string>
+  uploadUrl?: string
+  uploadMethod?: "PUT"
+  uploadHeaders?: Record<string, string>
+  sourceUrl?: string | null
+  sha256?: string
+  sizeBytes?: number
+  uploaded?: boolean
+}
+
+/** True for direct GitHub release asset links that point at an .apk file. */
+export function isGithubReleaseAssetUrl(value: string): boolean {
+  try {
+    const url = new URL(value.trim())
+    return url.protocol === "https:"
+      && (url.hostname === "github.com" || url.hostname === "www.github.com")
+      && /\/releases\/download\/.+\/[^/]+\.apk$/i.test(url.pathname)
+  } catch {
+    return false
+  }
 }
 
 export async function listAppReleases(): Promise<AppRelease[]> {

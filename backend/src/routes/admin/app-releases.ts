@@ -29,14 +29,161 @@ adminAppReleaseRoutes.use("*", requireAuth, async (c, next) => {
   await next();
 });
 
-const CreateReleaseSchema = z.object({
-  versionCode: z.number().int().positive().max(2_147_483_647),
-  versionName: z.string().trim().min(1).max(64),
-  minSupportedVersionCode: z.number().int().nonnegative().max(2_147_483_647),
-  sha256: z.string().regex(/^[a-fA-F0-9]{64}$/),
-  sizeBytes: z.number().int().positive().max(MAX_APK_BYTES),
-  notes: z.array(z.string().trim().min(1).max(500)).max(30).default([])
-}).strict();
+const CreateReleaseSchema = z
+  .object({
+    versionCode: z.number().int().positive().max(2_147_483_647),
+    versionName: z.string().trim().min(1).max(64),
+    minSupportedVersionCode: z.number().int().nonnegative().max(2_147_483_647),
+    sha256: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
+    sizeBytes: z.number().int().positive().max(MAX_APK_BYTES).optional(),
+    // Direct GitHub release asset link. When present the APK stays on GitHub
+    // and the server resolves its size/checksum from the GitHub API.
+    sourceUrl: z.string().trim().min(1).max(2048).optional(),
+    notes: z.array(z.string().trim().min(1).max(500)).max(30).default([])
+  })
+  .strict()
+  .refine(
+    (value) => Boolean(value.sourceUrl) || Boolean(value.sha256 && value.sizeBytes),
+    {
+      message: "A GitHub link or an uploaded APK checksum and size is required",
+      path: ["sha256"]
+    }
+  );
+
+type GithubReleaseAsset = {
+  name?: unknown;
+  size?: unknown;
+  digest?: unknown;
+  browser_download_url?: unknown;
+};
+
+const GITHUB_HOSTS = new Set(["github.com", "www.github.com"]);
+
+/**
+ * Resolves a direct GitHub release APK link to its canonical download URL,
+ * size, and SHA-256. GitHub's release API publishes the asset digest, so the
+ * Worker never has to download the (potentially 100+ MB) APK itself.
+ */
+async function resolveGithubReleaseAsset(sourceUrl: string): Promise<{
+  sha256: string;
+  sizeBytes: number;
+  sourceUrl: string;
+}> {
+  let url: URL;
+  try {
+    url = new URL(sourceUrl);
+  } catch {
+    throw new Error("Paste a valid GitHub release APK link.");
+  }
+  if (url.protocol !== "https:" || !GITHUB_HOSTS.has(url.hostname.toLowerCase())) {
+    throw new Error("Only HTTPS links from github.com are supported.");
+  }
+
+  let segments: string[];
+  try {
+    segments = url.pathname
+      .split("/")
+      .filter(Boolean)
+      .map((segment) => decodeURIComponent(segment));
+  } catch {
+    throw new Error("The GitHub link is not a valid release asset URL.");
+  }
+  if (segments.length < 6 || segments[2] !== "releases" || segments[3] !== "download") {
+    throw new Error(
+      "Use a direct asset link like https://github.com/<owner>/<repo>/releases/download/<tag>/<file>.apk"
+    );
+  }
+
+  const [owner, repo] = segments;
+  const filename = segments[segments.length - 1];
+  const tag = segments.slice(4, -1).join("/");
+  if (!/\.apk$/i.test(filename)) {
+    throw new Error("The GitHub link must point to an .apk file.");
+  }
+
+  const releaseResponse = await fetch(
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(
+      repo
+    )}/releases/tags/${encodeURIComponent(tag)}`,
+    {
+      headers: {
+        Accept: "application/vnd.github+json",
+        "User-Agent": "Pinglet-Admin",
+        "X-GitHub-Api-Version": "2022-11-28"
+      }
+    }
+  );
+  if (!releaseResponse.ok) {
+    if (releaseResponse.status === 404) {
+      throw new Error("GitHub release not found. Check the tag in the link.");
+    }
+    if (releaseResponse.status === 403) {
+      throw new Error(
+        "GitHub rate limit reached. Try again later or upload the APK file instead."
+      );
+    }
+    throw new Error(
+      `Could not read the GitHub release (HTTP ${releaseResponse.status}).`
+    );
+  }
+
+  const release = (await releaseResponse.json()) as { assets?: GithubReleaseAsset[] };
+  const assets = Array.isArray(release.assets) ? release.assets : [];
+  const asset = assets.find(
+    (candidate) => typeof candidate.name === "string" && candidate.name === filename
+  );
+  if (!asset) {
+    throw new Error(`The GitHub release has no asset named ${filename}.`);
+  }
+
+  const assetSize = asset.size;
+  if (
+    typeof assetSize !== "number" ||
+    !Number.isSafeInteger(assetSize) ||
+    assetSize <= 0 ||
+    assetSize > MAX_APK_BYTES
+  ) {
+    throw new Error("The GitHub APK size is invalid or exceeds the upload limit.");
+  }
+
+  let sha256 = "";
+  if (
+    typeof asset.digest === "string" &&
+    /^sha256:[a-f0-9]{64}$/i.test(asset.digest)
+  ) {
+    sha256 = asset.digest.slice("sha256:".length).toLowerCase();
+  } else {
+    // Older GitHub releases may omit `digest`; fall back to the optional
+    // "<file>.apk.sha256" sidecar the release workflow uploads.
+    const sidecar = assets.find(
+      (candidate) => candidate.name === `${filename}.sha256`
+    );
+    if (sidecar && typeof sidecar.browser_download_url === "string") {
+      const sidecarResponse = await fetch(sidecar.browser_download_url, {
+        headers: { "User-Agent": "Pinglet-Admin" }
+      });
+      if (sidecarResponse.ok) {
+        const match = /[a-f0-9]{64}/i.exec(await sidecarResponse.text());
+        if (match) sha256 = match[0].toLowerCase();
+      }
+    }
+  }
+
+  if (!/^[a-f0-9]{64}$/.test(sha256)) {
+    throw new Error(
+      "GitHub did not publish a SHA-256 digest for this APK. Upload the file instead."
+    );
+  }
+
+  return {
+    sha256,
+    sizeBytes: assetSize,
+    sourceUrl:
+      typeof asset.browser_download_url === "string"
+        ? asset.browser_download_url
+        : url.toString()
+  };
+}
 
 const CompleteMultipartUploadSchema = z.object({
   uploadId: z.string().min(1).max(1024),
@@ -54,19 +201,24 @@ adminAppReleaseRoutes.get("/", async (c) => {
     .orderBy(desc(appReleasesTable.version_code));
 
   const data = await Promise.all(releases.map(async (release) => {
-    const object = await c.env.APP_RELEASES.head(release.apk_key);
+    const object = release.source_url
+      ? null
+      : await c.env.APP_RELEASES.head(release.apk_key);
     return {
       id: release.id,
       versionCode: release.version_code,
       versionName: release.version_name,
       minSupportedVersionCode: release.min_supported_version_code,
       apkKey: release.apk_key,
+      sourceUrl: release.source_url,
       sha256: release.sha256,
       sizeBytes: release.size_bytes,
       notes: JSON.parse(release.notes) as string[],
       isActive: release.is_active === 1,
-      uploaded: object?.size === release.size_bytes
-        && object.customMetadata?.sha256 === release.sha256,
+      uploaded: release.source_url !== null || (
+        object?.size === release.size_bytes
+        && object.customMetadata?.sha256 === release.sha256
+      ),
       createdAt: release.created_at
     };
   }));
@@ -98,20 +250,66 @@ adminAppReleaseRoutes.post("/", async (c) => {
   if (existing) return ApiResponse.conflict(c, "Version code already exists");
 
   const id = crypto.randomUUID();
-  const apkKey = `releases/${input.versionCode}/${id}.apk`;
   const now = Date.now();
+
+  let apkKey: string;
+  let sha256: string;
+  let sizeBytes: number;
+  let sourceUrl: string | null = null;
+
+  if (input.sourceUrl) {
+    let resolved: Awaited<ReturnType<typeof resolveGithubReleaseAsset>>;
+    try {
+      resolved = await resolveGithubReleaseAsset(input.sourceUrl);
+    } catch (error) {
+      return ApiResponse.unprocessable(
+        c,
+        error instanceof Error ? error.message : "Could not read the GitHub release"
+      );
+    }
+    sha256 = resolved.sha256;
+    sizeBytes = resolved.sizeBytes;
+    sourceUrl = resolved.sourceUrl;
+    // No R2 object exists for link-based releases; the key still has to be
+    // unique, and this prefix makes that explicit in the database.
+    apkKey = `external/${input.versionCode}/${id}.apk`;
+  } else {
+    if (!input.sha256 || !input.sizeBytes) {
+      return ApiResponse.unprocessable(
+        c,
+        "sha256 and sizeBytes are required when uploading an APK"
+      );
+    }
+    sha256 = input.sha256.toLowerCase();
+    sizeBytes = input.sizeBytes;
+    apkKey = `releases/${input.versionCode}/${id}.apk`;
+  }
+
   await db.insert(appReleasesTable).values({
     id,
     version_code: input.versionCode,
     version_name: input.versionName,
     min_supported_version_code: input.minSupportedVersionCode,
     apk_key: apkKey,
-    sha256: input.sha256.toLowerCase(),
-    size_bytes: input.sizeBytes,
+    source_url: sourceUrl,
+    sha256,
+    size_bytes: sizeBytes,
     notes: JSON.stringify(input.notes),
     is_active: 0,
     created_at: now
   });
+
+  if (sourceUrl) {
+    return ApiResponse.created(c, "App release created", {
+      id,
+      versionCode: input.versionCode,
+      apkKey,
+      sourceUrl,
+      sha256,
+      sizeBytes,
+      uploaded: true
+    });
+  }
 
   const uploadUrl = new URL(
     `/api/admin/app/releases/${id}/apk`,
@@ -125,7 +323,7 @@ adminAppReleaseRoutes.post("/", async (c) => {
     uploadMethod: "PUT",
     uploadHeaders: {
       "Content-Type": "application/vnd.android.package-archive",
-      "X-Content-SHA256": input.sha256.toLowerCase()
+      "X-Content-SHA256": sha256
     }
   });
 });
@@ -365,13 +563,15 @@ adminAppReleaseRoutes.post("/:id/activate", async (c) => {
     .limit(1);
   if (!release) return ApiResponse.notFound(c, "Release not found");
 
-  const object = await c.env.APP_RELEASES.head(release.apk_key);
-  if (
-    !object
-    || object.size !== release.size_bytes
-    || object.customMetadata?.sha256 !== release.sha256
-  ) {
-    return ApiResponse.unprocessable(c, "Upload this release APK before activation");
+  if (!release.source_url) {
+    const object = await c.env.APP_RELEASES.head(release.apk_key);
+    if (
+      !object
+      || object.size !== release.size_bytes
+      || object.customMetadata?.sha256 !== release.sha256
+    ) {
+      return ApiResponse.unprocessable(c, "Upload this release APK before activation");
+    }
   }
 
   const isNewActivation = release.is_active !== 1;

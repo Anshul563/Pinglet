@@ -45,6 +45,7 @@ appReleaseRoutes.get("/releases/:id/apk", async (c) => {
   const [release] = await c.get("db")
     .select({
       apkKey: appReleasesTable.apk_key,
+      sourceUrl: appReleasesTable.source_url,
       sha256: appReleasesTable.sha256,
       sizeBytes: appReleasesTable.size_bytes
     })
@@ -56,6 +57,12 @@ appReleaseRoutes.get("/releases/:id/apk", async (c) => {
     .limit(1);
 
   if (!release) return ApiResponse.notFound(c, "Release not found");
+
+  // Link-based releases keep the APK on GitHub; hand the client the signed
+  // asset redirect directly instead of proxying large files through the Worker.
+  if (release.sourceUrl) {
+    return c.redirect(release.sourceUrl, 302);
+  }
 
   const etag = `"${release.sha256}"`;
   if (matchesEtag(c.req.header("If-None-Match"), etag)) {

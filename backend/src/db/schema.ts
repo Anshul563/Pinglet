@@ -371,6 +371,8 @@ export const appReleasesTable = sqliteTable("app_releases", {
   version_name: text().notNull(),
   min_supported_version_code: int().notNull(),
   apk_key: text().notNull().unique(),
+  // When set, the APK lives on an external (GitHub release) URL instead of R2.
+  source_url: text(),
   sha256: text().notNull(),
   size_bytes: int().notNull(),
   notes: text().notNull().default("[]"),
