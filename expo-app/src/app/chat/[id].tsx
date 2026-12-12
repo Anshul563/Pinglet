@@ -1486,6 +1486,10 @@ export default function ChatScreen() {
               ref={flatListRef}
               style={styles.list}
               inverted
+              // Keep the keyboard open when interacting with a bubble so the
+              // swipe responder gets the gesture instead of the first touch
+              // being swallowed to dismiss the keyboard.
+              keyboardShouldPersistTaps="handled"
               data={listRows}
               renderItem={renderItem}
               keyExtractor={(item) => item.key}
