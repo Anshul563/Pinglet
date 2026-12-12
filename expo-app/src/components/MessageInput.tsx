@@ -3,7 +3,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import PlusIcon from "@hugeicons/core-free-icons/PlusIcon";
 import SendIcon from "@hugeicons/core-free-icons/SendIcon";
-import Mic01Icon from "@hugeicons/core-free-icons/Mic01Icon";
+import SmileIcon from "@hugeicons/core-free-icons/SmileIcon";
 import { useTheme } from "@/context/ThemeContext";
 import React, { useEffect, useState } from "react";
 
@@ -12,7 +12,7 @@ interface MessageInputProps {
   onChangeText: (text: string) => void;
   onSend: () => void;
   onPlusPress?: () => void;
-  onMicPress?: () => void;
+  onEmojiPress?: () => void;
   sending?: boolean;
   disabled?: boolean;
   placeholder?: string;
@@ -32,7 +32,7 @@ export function MessageInput({
   onChangeText,
   onSend,
   onPlusPress,
-  onMicPress,
+  onEmojiPress,
   sending = false,
   disabled = false,
   placeholder = "Type a message…",
@@ -108,14 +108,14 @@ export function MessageInput({
 
         {showInlineActions ? (
           <TouchableOpacity
-            style={[styles.inlineButton, styles.micButton, { backgroundColor: background }]}
-            onPress={onMicPress}
+            style={[styles.inlineButton, styles.emojiButton, { backgroundColor: background }]}
+            onPress={onEmojiPress}
             activeOpacity={0.7}
             accessibilityRole="button"
-            accessibilityLabel="Record voice message"
+            accessibilityLabel="Open emoji picker"
             hitSlop={6}
           >
-            <HugeiconsIcon icon={Mic01Icon} size={18} color={textColor} strokeWidth={2} />
+            <HugeiconsIcon icon={SmileIcon} size={18} color={textColor} strokeWidth={2} />
           </TouchableOpacity>
         ) : null}
       </View>
@@ -167,7 +167,7 @@ const styles = StyleSheet.create({
   plusButton: {
     marginRight: 2,
   },
-  micButton: {
+  emojiButton: {
     marginLeft: 2,
   },
   input: {
