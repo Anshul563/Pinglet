@@ -60,6 +60,12 @@ async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
             ON cached_messages (conversation_id, created_at);
           CREATE INDEX IF NOT EXISTS idx_cached_messages_created
             ON cached_messages (created_at);
+          CREATE TABLE IF NOT EXISTS cached_message_hides (
+            conversation_id TEXT NOT NULL,
+            message_id TEXT NOT NULL,
+            hidden_at INTEGER NOT NULL,
+            PRIMARY KEY (conversation_id, message_id)
+          );
         `);
 
         // Cache databases created before message actions existed need the new
@@ -104,14 +110,23 @@ export async function loadCachedMessages(
       "DELETE FROM cached_messages WHERE created_at < ?",
       cutoff
     );
+    await db.runAsync(
+      "DELETE FROM cached_message_hides WHERE hidden_at < ?",
+      cutoff
+    );
     const rows = await db.getAllAsync<CachedMessageRow>(
       `SELECT id, sender_id, client_message_id, text, created_at,
               edited_at, deleted_at
        FROM cached_messages
        WHERE conversation_id = ? AND created_at >= ?
+         AND id NOT IN (
+           SELECT message_id FROM cached_message_hides
+           WHERE conversation_id = ?
+         )
        ORDER BY created_at ASC, id ASC`,
       conversationId,
-      cutoff
+      cutoff,
+      conversationId
     );
     return rows.map((row) => ({
       id: row.id,
@@ -188,13 +203,47 @@ export async function removeCachedMessage(
   if (!isSupported()) return;
   try {
     const db = await getDatabase();
+    await db.withExclusiveTransactionAsync(async (txn) => {
+      // Remember the hide so a later history refresh cannot bring the message
+      // back onto this device.
+      await txn.runAsync(
+        `INSERT INTO cached_message_hides (conversation_id, message_id, hidden_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(conversation_id, message_id) DO UPDATE SET
+           hidden_at = excluded.hidden_at`,
+        conversationId,
+        messageId,
+        Date.now()
+      );
+      await txn.runAsync(
+        "DELETE FROM cached_messages WHERE conversation_id = ? AND id = ?",
+        conversationId,
+        messageId
+      );
+    });
+  } catch (error) {
+    console.warn("Could not remove cached chat message", error);
+  }
+}
+
+/**
+ * Undo a local "delete for me" when the server refuses it, so the message is
+ * visible again on this device.
+ */
+export async function restoreCachedMessage(
+  conversationId: string,
+  messageId: string
+): Promise<void> {
+  if (!isSupported()) return;
+  try {
+    const db = await getDatabase();
     await db.runAsync(
-      "DELETE FROM cached_messages WHERE conversation_id = ? AND id = ?",
+      "DELETE FROM cached_message_hides WHERE conversation_id = ? AND message_id = ?",
       conversationId,
       messageId
     );
   } catch (error) {
-    console.warn("Could not remove cached chat message", error);
+    console.warn("Could not restore cached chat message", error);
   }
 }
 
@@ -210,8 +259,13 @@ export async function clearCachedMessages(
         "DELETE FROM cached_messages WHERE conversation_id = ?",
         conversationId
       );
+      await db.runAsync(
+        "DELETE FROM cached_message_hides WHERE conversation_id = ?",
+        conversationId
+      );
     } else {
       await db.runAsync("DELETE FROM cached_messages");
+      await db.runAsync("DELETE FROM cached_message_hides");
     }
   } catch (error) {
     console.warn("Could not clear cached chat history", error);

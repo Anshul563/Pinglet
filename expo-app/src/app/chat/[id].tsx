@@ -66,6 +66,7 @@ import {
   clearCachedMessages,
   loadCachedMessages,
   removeCachedMessage,
+  restoreCachedMessage,
 } from "@/lib/messageCache";
 import { markCachedConversationRead } from "@/lib/conversationCache";
 import { getAccessToken } from "@/lib/api";
@@ -1068,6 +1069,7 @@ export default function ChatScreen() {
           return;
         }
         // The hide was not persisted, so put the message back.
+        await restoreCachedMessage(conversationId, message.id);
         setMessages((current) => upsertMessage(current, message));
         await cacheMessages(conversationId, [message]);
         Alert.alert(
