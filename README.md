@@ -54,6 +54,39 @@ Android push is delivered through Firebase Cloud Messaging.
   notifications**. Once granted, the FCM token is registered with the backend
   automatically on every launch and whenever FCM rotates it.
 
+## Android APK releases
+
+The `.github/workflows/android-apk-release.yml` workflow builds a release APK
+with the native Android toolchain and attaches it to a GitHub release.
+
+- Push a version tag to build and publish automatically:
+
+  ```sh
+  git tag v1.0.0
+  git push origin v1.0.0
+  ```
+
+- Or run **Android APK Release** manually from the Actions tab. Leave the tag
+  input empty to publish `v<version from expo-app/app.json>`.
+
+The workflow runs `expo prebuild` with `SIDELOAD_BUILD=true`, so the APK
+includes the in-app updater and the install-packages permission. Bump
+`expo.android.versionCode` and `expo.version` in `expo-app/app.json` before
+tagging if the release is an update.
+
+Signing is optional. Without secrets, the workflow signs with the generated
+debug key so it still produces an installable APK. For proper release signing,
+add these repository secrets:
+
+| Secret | Description |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | Base64 of the release `.keystore` file |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+| `ANDROID_KEY_ALIAS` | Key alias |
+| `ANDROID_KEY_PASSWORD` | Key password |
+
+Keep the same keystore for every release so installed apps can update in place.
+
 ## Online presence
 
 Presence is global (not tied to a single chat) and backed by Upstash Redis:
