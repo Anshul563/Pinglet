@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
+import * as Clipboard from "expo-clipboard";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { ChatAppBar } from "@/components/ChatAppBar";
@@ -23,11 +24,17 @@ import { ChatMenuSheet, type ChatMenuItem } from "@/components/ChatMenuSheet";
 import { ChatWallpaper } from "@/components/ChatWallpaper";
 import { MessageInput } from "@/components/MessageInput";
 import { TypingIndicator } from "@/components/TypingIndicator";
+import { HugeiconsIcon } from "@hugeicons/react-native";
 import ColorsIcon from "@hugeicons/core-free-icons/ColorsIcon";
 import Notification03Icon from "@hugeicons/core-free-icons/Notification03Icon";
 import NotificationOff01Icon from "@hugeicons/core-free-icons/NotificationOff01Icon";
 import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
+import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
+import Edit03Icon from "@hugeicons/core-free-icons/Edit03Icon";
+import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import {
+  deleteChatMessage,
+  editChatMessage,
   getConversation,
   getMessages,
   markConversationRead,
@@ -58,6 +65,7 @@ import {
   cacheMessages,
   clearCachedMessages,
   loadCachedMessages,
+  removeCachedMessage,
 } from "@/lib/messageCache";
 import { markCachedConversationRead } from "@/lib/conversationCache";
 import { getAccessToken } from "@/lib/api";
@@ -167,6 +175,15 @@ export default function ChatScreen() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [peerLastReadAt, setPeerLastReadAt] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [selectedMessage, setSelectedMessage] = useState<ChatMessage | null>(
+    null
+  );
+  const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(
+    null
+  );
+  const [toast, setToast] = useState<{ id: number; text: string } | null>(
+    null
+  );
   const [muted, setMuted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -350,6 +367,9 @@ export default function ChatScreen() {
     initialReadMarkedRef.current = false;
     setPeerLastReadAt(null);
     setMuted(false);
+    setSelectedMessage(null);
+    setEditingMessage(null);
+    setDraft("");
     return () => {
       if (markReadTimerRef.current) {
         clearTimeout(markReadTimerRef.current);
@@ -443,6 +463,18 @@ export default function ChatScreen() {
       flatListRef.current?.scrollToOffset({ offset: 0, animated });
     });
   }, []);
+
+  const showToast = useCallback((text: string) => {
+    setToast({ id: Date.now(), text });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => {
+      setToast((current) => (current?.id === toast.id ? null : current));
+    }, 1600);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   useEffect(() => {
     const previousMessageId = lastRenderedMessageIdRef.current;
@@ -657,6 +689,34 @@ export default function ChatScreen() {
       }
     };
 
+    const handleMessageMutation = (incoming: ChatMessage) => {
+      if (
+        !incoming ||
+        typeof incoming.id !== "string" ||
+        typeof incoming.senderId !== "string" ||
+        typeof incoming.text !== "string" ||
+        typeof incoming.createdAt !== "number"
+      ) {
+        return;
+      }
+
+      // Only reconcile a mutation for a message that is already loaded; an edit
+      // for an older page should arrive with that page instead.
+      setMessages((previous) => {
+        if (!previous.some((message) => message.id === incoming.id)) {
+          return previous;
+        }
+        return upsertMessage(previous, incoming);
+      });
+      void cacheMessages(conversationId, [incoming]);
+
+      if (incoming.deletedAt != null) {
+        setEditingMessage((current) =>
+          current?.id === incoming.id ? null : current
+        );
+      }
+    };
+
     const handleTyping = (senderId: string | undefined, isTyping: boolean) => {
       const peerId = peerUserIdRef.current;
       if (
@@ -747,6 +807,15 @@ export default function ChatScreen() {
             return;
           }
 
+          if (
+            (data?.type === "message_updated" ||
+              data?.type === "message_deleted") &&
+            data?.message
+          ) {
+            handleMessageMutation(data.message as ChatMessage);
+            return;
+          }
+
           if (data?.type === "message" && data?.message) {
             handleIncomingMessage(data.message as ChatMessage);
           }
@@ -817,6 +886,12 @@ export default function ChatScreen() {
         await Promise.all([
           messageChannel.subscribe("message", (message) => {
             handleIncomingMessage(message.data as ChatMessage);
+          }),
+          messageChannel.subscribe("message_updated", (message) => {
+            handleMessageMutation(message.data as ChatMessage);
+          }),
+          messageChannel.subscribe("message_deleted", (message) => {
+            handleMessageMutation(message.data as ChatMessage);
           }),
           messageChannel.subscribe("read", (message) => {
             const receipt = message.data as
@@ -905,9 +980,142 @@ export default function ChatScreen() {
     };
   }, [conversationId, markRead]);
 
+  const openMessageActions = (message: ChatMessage) => {
+    // The optimistic row has no server id yet, so it cannot be edited/deleted.
+    if (message.id.startsWith("optimistic-")) return;
+    setSelectedMessage(message);
+  };
+
+  const copySelectedMessage = async () => {
+    const message = selectedMessage;
+    if (!message) return;
+    setSelectedMessage(null);
+    try {
+      await Clipboard.setStringAsync(message.text);
+      showToast("Copied to clipboard");
+    } catch {
+      Alert.alert("Could not copy", "The message could not be copied.");
+    }
+  };
+
+  const startEditingSelectedMessage = () => {
+    const message = selectedMessage;
+    if (!message) return;
+    setSelectedMessage(null);
+    if (message.deletedAt != null || message.senderId !== user?.id) return;
+    setEditingMessage(message);
+    setDraft(message.text);
+  };
+
+  const cancelEditing = () => {
+    setEditingMessage(null);
+    setDraft("");
+  };
+
+  const deleteForEveryone = (message: ChatMessage) => {
+    if (!conversationId) return;
+    setSelectedMessage(null);
+    Alert.alert(
+      "Delete for everyone",
+      "This message will be replaced with “This message was deleted” for both people.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => {
+            const previous = message;
+            const tombstone: ChatMessage = {
+              ...message,
+              text: "This message was deleted",
+              deletedAt: Date.now(),
+            };
+            setMessages((current) => upsertMessage(current, tombstone));
+            void cacheMessages(conversationId, [tombstone]);
+            if (editingMessage?.id === message.id) cancelEditing();
+
+            void deleteChatMessage(conversationId, message.id, "everyone").then(
+              async (deleted) => {
+                if (deleted) {
+                  showToast("Deleted for everyone");
+                  return;
+                }
+                setMessages((current) => upsertMessage(current, previous));
+                await cacheMessages(conversationId, [previous]);
+                Alert.alert(
+                  "Could not delete message",
+                  "Check your connection and try again."
+                );
+              }
+            );
+          },
+        },
+      ]
+    );
+  };
+
+  const deleteForMe = (message: ChatMessage) => {
+    if (!conversationId) return;
+    setSelectedMessage(null);
+    setMessages((current) => current.filter((item) => item.id !== message.id));
+    void removeCachedMessage(conversationId, message.id);
+    if (editingMessage?.id === message.id) cancelEditing();
+
+    void deleteChatMessage(conversationId, message.id, "me").then(
+      async (deleted) => {
+        if (deleted) {
+          showToast("Deleted for you");
+          return;
+        }
+        // The hide was not persisted, so put the message back.
+        setMessages((current) => upsertMessage(current, message));
+        await cacheMessages(conversationId, [message]);
+        Alert.alert(
+          "Could not delete message",
+          "Check your connection and try again."
+        );
+      }
+    );
+  };
+
+  const submitEdit = (text: string) => {
+    if (!conversationId || !editingMessage) return;
+    const target = editingMessage;
+    const optimistic: ChatMessage = {
+      ...target,
+      text,
+      editedAt: Date.now(),
+    };
+
+    setDraft("");
+    setEditingMessage(null);
+    setMessages((current) => upsertMessage(current, optimistic));
+    void cacheMessages(conversationId, [optimistic]);
+
+    void editChatMessage(conversationId, target.id, text).then(async (saved) => {
+      if (!saved) {
+        setMessages((current) => upsertMessage(current, target));
+        await cacheMessages(conversationId, [target]);
+        Alert.alert(
+          "Could not edit message",
+          "Check your connection and try again."
+        );
+        return;
+      }
+      setMessages((current) => upsertMessage(current, saved));
+      await cacheMessages(conversationId, [saved]);
+    });
+  };
+
   const send = () => {
     const text = draft.trim();
     if (!text || !conversationId) return;
+
+    if (editingMessage) {
+      stopTyping();
+      submitEdit(text);
+      return;
+    }
 
     stopTyping();
 
@@ -972,10 +1180,12 @@ export default function ChatScreen() {
 
     const message = item.message;
     const isMine = message.senderId === user?.id;
+    const isDeleted = message.deletedAt != null;
+    const isOptimistic = message.id.startsWith("optimistic-");
     const bubbleColor = isMine ? palette.myBubble : palette.otherBubble;
     const bubbleText = isMine ? palette.myBubbleText : palette.otherBubbleText;
-    const deliveryStatus = isMine
-      ? message.id.startsWith("optimistic-")
+    const deliveryStatus = isMine && !isDeleted
+      ? isOptimistic
         ? "Sending"
         : peerLastReadAt !== null && peerLastReadAt >= message.createdAt
           ? "Seen"
@@ -986,20 +1196,41 @@ export default function ChatScreen() {
         <View
           style={[styles.bubbleColumn, isMine ? styles.bubbleColumnMine : null]}
         >
-          <View
-            style={[
-              styles.bubble,
-              {
-                backgroundColor: bubbleColor,
-                borderTopLeftRadius: palette.radius,
-                borderTopRightRadius: palette.radius,
-                borderBottomLeftRadius: isMine ? palette.radius : 4,
-                borderBottomRightRadius: isMine ? 4 : palette.radius,
-              },
-            ]}
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onLongPress={() => openMessageActions(message)}
+            delayLongPress={250}
+            disabled={isOptimistic}
+            accessibilityRole="button"
+            accessibilityLabel="Message actions"
           >
-            <Text style={[styles.bubbleText, { color: bubbleText }]}>{message.text}</Text>
-          </View>
+            <View
+              style={[
+                styles.bubble,
+                {
+                  backgroundColor: bubbleColor,
+                  borderTopLeftRadius: palette.radius,
+                  borderTopRightRadius: palette.radius,
+                  borderBottomLeftRadius: isMine ? palette.radius : 4,
+                  borderBottomRightRadius: isMine ? 4 : palette.radius,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.bubbleText,
+                  {
+                    color: isDeleted
+                      ? withAlpha(bubbleText, 0.72)
+                      : bubbleText,
+                  },
+                  isDeleted && styles.bubbleTextDeleted,
+                ]}
+              >
+                {isDeleted ? "This message was deleted" : message.text}
+              </Text>
+            </View>
+          </TouchableOpacity>
           <View
             style={[
               styles.bubbleMeta,
@@ -1009,6 +1240,11 @@ export default function ChatScreen() {
             <Text style={[styles.bubbleTime, { color: palette.muted }]}>
               {formatMessageTime(message.createdAt)}
             </Text>
+            {message.editedAt != null && !isDeleted ? (
+              <Text style={[styles.bubbleStatus, { color: palette.muted }]}>
+                · edited
+              </Text>
+            ) : null}
             {deliveryStatus ? (
               <Text style={[styles.bubbleStatus, { color: palette.muted }]}>
                 · {deliveryStatus}
@@ -1076,6 +1312,44 @@ export default function ChatScreen() {
       },
     },
   ];
+
+  const selectedIsMine = selectedMessage?.senderId === user?.id;
+  const selectedIsDeleted = selectedMessage?.deletedAt != null;
+  const messageMenuItems: ChatMenuItem[] = [];
+  if (selectedMessage) {
+    if (!selectedIsDeleted) {
+      messageMenuItems.push({
+        key: "copy",
+        label: "Copy",
+        icon: Copy01Icon,
+        onPress: () => void copySelectedMessage(),
+      });
+    }
+    if (selectedIsMine && !selectedIsDeleted) {
+      messageMenuItems.push(
+        {
+          key: "edit",
+          label: "Edit",
+          icon: Edit03Icon,
+          onPress: startEditingSelectedMessage,
+        },
+        {
+          key: "delete-everyone",
+          label: "Delete for everyone",
+          icon: Delete02Icon,
+          destructive: true,
+          onPress: () => deleteForEveryone(selectedMessage),
+        }
+      );
+    }
+    messageMenuItems.push({
+      key: "delete-me",
+      label: "Delete for me",
+      icon: Delete02Icon,
+      destructive: true,
+      onPress: () => deleteForMe(selectedMessage),
+    });
+  }
 
   return (
     <KeyboardAvoidingView
@@ -1179,10 +1453,47 @@ export default function ChatScreen() {
               colors={[transparentBackground, palette.background]}
               style={styles.fadeFill}
             />
+            {editingMessage ? (
+              <View
+                style={[
+                  styles.editingBar,
+                  {
+                    backgroundColor: palette.surface,
+                    borderColor: palette.border,
+                  },
+                ]}
+              >
+                <View style={styles.editingText}>
+                  <Text style={[styles.editingLabel, { color: palette.accent }]}>
+                    Editing message
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.editingPreview, { color: palette.muted }]}
+                  >
+                    {editingMessage.text}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={cancelEditing}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel editing"
+                >
+                  <HugeiconsIcon
+                    icon={Cancel01Icon}
+                    size={18}
+                    color={palette.muted}
+                    strokeWidth={2}
+                  />
+                </TouchableOpacity>
+              </View>
+            ) : null}
             <MessageInput
               value={draft}
               onChangeText={handleDraftChange}
               onSend={send}
+              placeholder={editingMessage ? "Edit message…" : "Type a message…"}
               colors={
                 selectedChatTheme
                   ? {
@@ -1198,6 +1509,21 @@ export default function ChatScreen() {
               }
             />
           </View>
+
+          {toast ? (
+            <View pointerEvents="none" style={styles.toastWrap}>
+              <View
+                style={[
+                  styles.toast,
+                  { backgroundColor: withAlpha(palette.text, 0.9) },
+                ]}
+              >
+                <Text style={[styles.toastText, { color: palette.background }]}>
+                  {toast.text}
+                </Text>
+              </View>
+            </View>
+          ) : null}
         </View>
       </ChatWallpaper>
 
@@ -1205,6 +1531,13 @@ export default function ChatScreen() {
         visible={menuOpen}
         items={menuItems}
         onClose={() => setMenuOpen(false)}
+      />
+
+      <ChatMenuSheet
+        visible={selectedMessage !== null}
+        title="Message options"
+        items={messageMenuItems}
+        onClose={() => setSelectedMessage(null)}
       />
     </KeyboardAvoidingView>
   );
@@ -1226,6 +1559,46 @@ const styles = StyleSheet.create({
   },
   composerDock: {
     paddingTop: 12,
+  },
+  editingBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginHorizontal: 12,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderRadius: 14,
+  },
+  editingText: { flex: 1 },
+  editingLabel: {
+    fontSize: 11,
+    fontFamily: "Outfit",
+    fontWeight: "600",
+    letterSpacing: 0.2,
+  },
+  editingPreview: {
+    fontSize: 13,
+    fontFamily: "Outfit",
+    marginTop: 2,
+  },
+  toastWrap: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 92,
+    alignItems: "center",
+  },
+  toast: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 16,
+  },
+  toastText: {
+    fontSize: 13,
+    fontFamily: "Outfit",
+    fontWeight: "600",
   },
   fadeFill: {
     position: "absolute",
@@ -1255,6 +1628,7 @@ const styles = StyleSheet.create({
   bubbleMine: { borderBottomRightRadius: 4 },
   bubbleTheirs: { borderBottomLeftRadius: 4 },
   bubbleText: { fontSize: 15, fontFamily: "Outfit" },
+  bubbleTextDeleted: { fontStyle: "italic" },
   bubbleMeta: { flexDirection: "row", marginTop: 3, gap: 4 },
   bubbleMetaMine: { alignSelf: "flex-end" },
   bubbleMetaTheirs: { alignSelf: "flex-start" },

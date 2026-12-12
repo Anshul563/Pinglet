@@ -10,6 +10,8 @@ import {
 import {
   publishChatListUpdate,
   publishChatMessage,
+  publishChatMessageDeleted,
+  publishChatMessageUpdated,
   publishReadReceipt,
   publishTypingEvent
 } from "../lib/ably";
@@ -23,7 +25,11 @@ type ChatRoomMessage = {
   clientMessageId: string;
   text: string;
   createdAt: number;
+  editedAt: number | null;
+  deletedAt: number | null;
 };
+
+export const DELETED_MESSAGE_TEXT = "This message was deleted";
 
 type SendMessageInput = {
   userId: string;
@@ -42,7 +48,33 @@ type StoredMessage = {
   client_message_id: string;
   body: string;
   created_at: number;
+  edited_at: number | null;
+  deleted_at: number | null;
 };
+
+type EditMessageInput = {
+  userId: string;
+  messageId: string;
+  text: string;
+};
+
+type DeleteMessageInput = {
+  userId: string;
+  messageId: string;
+};
+
+type MessageActionFailure = {
+  ok: false;
+  code: "not_found" | "forbidden" | "deleted";
+};
+
+type EditMessageResult =
+  | { ok: true; message: ChatRoomMessage }
+  | MessageActionFailure;
+
+type DeleteMessageResult =
+  | { ok: true; message: ChatRoomMessage }
+  | MessageActionFailure;
 
 type ChatSocketAttachment = {
   userId: string;
@@ -71,12 +103,29 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
           client_message_id TEXT NOT NULL,
           body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 4000),
           created_at INTEGER NOT NULL,
+          edited_at INTEGER,
+          deleted_at INTEGER,
           UNIQUE (sender_id, client_message_id)
         )
       `);
       ctx.storage.sql.exec(
         "CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(created_at DESC, id DESC)"
       );
+
+      // Rooms created before message actions existed already have the table,
+      // so add the new columns in place.
+      const messageColumns = new Set(
+        ctx.storage.sql
+          .exec<{ name: string }>("PRAGMA table_info(messages)")
+          .toArray()
+          .map((column) => column.name)
+      );
+      if (!messageColumns.has("edited_at")) {
+        ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN edited_at INTEGER");
+      }
+      if (!messageColumns.has("deleted_at")) {
+        ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN deleted_at INTEGER");
+      }
     });
   }
 
@@ -141,7 +190,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     const rows = cursorParts
       ? this.ctx.storage.sql
           .exec<StoredMessage>(
-            `SELECT id, sender_id, client_message_id, body, created_at
+            `SELECT id, sender_id, client_message_id, body, created_at,
+                    edited_at, deleted_at
              FROM messages
              WHERE created_at < ? OR (created_at = ? AND id < ?)
              ORDER BY created_at DESC, id DESC
@@ -154,7 +204,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
           .toArray()
       : this.ctx.storage.sql
           .exec<StoredMessage>(
-            `SELECT id, sender_id, client_message_id, body, created_at
+            `SELECT id, sender_id, client_message_id, body, created_at,
+                    edited_at, deleted_at
              FROM messages
              ORDER BY created_at DESC, id DESC
              LIMIT ?`,
@@ -210,7 +261,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
   }: SendMessageInput): Promise<SendMessageResult> {
     const duplicate = this.ctx.storage.sql
       .exec<StoredMessage>(
-        `SELECT id, sender_id, client_message_id, body, created_at
+        `SELECT id, sender_id, client_message_id, body, created_at,
+                edited_at, deleted_at
          FROM messages WHERE sender_id = ? AND client_message_id = ? LIMIT 1`,
         userId,
         clientMessageId
@@ -226,7 +278,9 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       sender_id: userId,
       client_message_id: clientMessageId,
       body: text,
-      created_at: Date.now()
+      created_at: Date.now(),
+      edited_at: null,
+      deleted_at: null
     };
     this.ctx.storage.sql.exec(
       `INSERT INTO messages (id, sender_id, client_message_id, body, created_at)
@@ -385,6 +439,163 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     }
 
     return { message, duplicate: false };
+  }
+
+  /**
+   * Edits a message the caller owns. The room is the source of truth, so the
+   * new body is persisted before it is fanned out to open chats.
+   */
+  async editMessage({
+    userId,
+    messageId,
+    text
+  }: EditMessageInput): Promise<EditMessageResult> {
+    const row = this.ctx.storage.sql
+      .exec<StoredMessage>(
+        `SELECT id, sender_id, client_message_id, body, created_at,
+                edited_at, deleted_at
+         FROM messages WHERE id = ? LIMIT 1`,
+        messageId
+      )
+      .toArray()[0];
+
+    if (!row) return { ok: false, code: "not_found" };
+    if (row.sender_id !== userId) return { ok: false, code: "forbidden" };
+    if (row.deleted_at != null) return { ok: false, code: "deleted" };
+
+    const editedAt = Date.now();
+    this.ctx.storage.sql.exec(
+      "UPDATE messages SET body = ?, edited_at = ? WHERE id = ?",
+      text,
+      editedAt,
+      messageId
+    );
+
+    const message = toPublicMessage({
+      ...row,
+      body: text,
+      edited_at: editedAt
+    });
+    this.publishMessageMutation("message_updated", message);
+    return { ok: true, message };
+  }
+
+  /**
+   * Deletes a message for everyone. A tombstone is kept so both participants
+   * see "This message was deleted" instead of a gap in the conversation.
+   */
+  async deleteMessage({
+    userId,
+    messageId
+  }: DeleteMessageInput): Promise<DeleteMessageResult> {
+    const row = this.ctx.storage.sql
+      .exec<StoredMessage>(
+        `SELECT id, sender_id, client_message_id, body, created_at,
+                edited_at, deleted_at
+         FROM messages WHERE id = ? LIMIT 1`,
+        messageId
+      )
+      .toArray()[0];
+
+    if (!row) return { ok: false, code: "not_found" };
+    if (row.sender_id !== userId) return { ok: false, code: "forbidden" };
+    if (row.deleted_at != null) {
+      return { ok: true, message: toPublicMessage(row) };
+    }
+
+    const deletedAt = Date.now();
+    this.ctx.storage.sql.exec(
+      "UPDATE messages SET deleted_at = ? WHERE id = ?",
+      deletedAt,
+      messageId
+    );
+
+    const message = toPublicMessage({ ...row, deleted_at: deletedAt });
+    this.publishMessageMutation("message_deleted", message);
+    return { ok: true, message };
+  }
+
+  /** Fans a mutation out to sockets/Ably and refreshes the chat-list summary. */
+  private publishMessageMutation(
+    type: "message_updated" | "message_deleted",
+    message: ChatRoomMessage
+  ): void {
+    const conversationId = this.ctx.id.name as string;
+
+    for (const socket of this.ctx.getWebSockets()) {
+      sendEvent(
+        socket,
+        { type, message },
+        type === "message_updated"
+          ? "chat message update"
+          : "chat message delete"
+      );
+    }
+
+    this.ctx.waitUntil(invalidateHistoryCache(this.env, conversationId));
+
+    this.ctx.waitUntil(
+      (type === "message_updated"
+        ? publishChatMessageUpdated(this.env, conversationId, message)
+        : publishChatMessageDeleted(this.env, conversationId, message)
+      ).catch((error) => {
+        console.error("Could not publish chat message mutation to Ably", error);
+      })
+    );
+
+    this.ctx.waitUntil(
+      this.syncSummaryAfterMutation(conversationId, message).catch((error) => {
+        console.error("Could not update chat summary after message mutation", error);
+      })
+    );
+  }
+
+  /**
+   * Mirrors an edit/delete into D1 when the changed message is the newest one,
+   * then pushes the new preview to both participants' home lists.
+   */
+  private async syncSummaryAfterMutation(
+    conversationId: string,
+    message: ChatRoomMessage
+  ): Promise<void> {
+    const db = createDb(this.env.DB);
+    const updated = await db
+      .update(chatConversationsTable)
+      .set({
+        last_message_text: message.text,
+        summary_synced_at: Date.now()
+      })
+      .where(
+        and(
+          eq(chatConversationsTable.id, conversationId),
+          eq(chatConversationsTable.last_message_id, message.id)
+        )
+      )
+      .returning({ id: chatConversationsTable.id });
+
+    if (updated.length === 0) return;
+
+    const participants = await db
+      .select({
+        userId: chatParticipantsTable.user_id,
+        unreadCount: chatParticipantsTable.unread_count
+      })
+      .from(chatParticipantsTable)
+      .where(eq(chatParticipantsTable.conversation_id, conversationId));
+
+    await publishChatListUpdate(
+      this.env,
+      participants.map((participant) => ({
+        userId: participant.userId,
+        payload: {
+          conversationId,
+          lastMessage: message.text,
+          lastMessageAt: message.createdAt,
+          lastMessageSenderId: message.senderId,
+          unreadCount: participant.unreadCount
+        }
+      }))
+    );
   }
 
   async webSocketMessage(
@@ -547,12 +758,17 @@ function getSocketUserId(socket: WebSocket): string | null {
 }
 
 function toPublicMessage(row: StoredMessage): ChatRoomMessage {
+  const deleted = row.deleted_at != null;
   return {
     id: row.id,
     senderId: row.sender_id,
     clientMessageId: row.client_message_id,
-    text: row.body,
-    createdAt: row.created_at
+    // Older clients do not know about deletedAt, so give them the tombstone
+    // text instead of an empty bubble.
+    text: deleted ? DELETED_MESSAGE_TEXT : row.body,
+    createdAt: row.created_at,
+    editedAt: row.edited_at ?? null,
+    deletedAt: row.deleted_at ?? null
   };
 }
 

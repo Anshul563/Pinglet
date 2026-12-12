@@ -27,6 +27,8 @@ type CachedMessageRow = {
   client_message_id: string;
   text: string;
   created_at: number;
+  edited_at: number | null;
+  deleted_at: number | null;
 };
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
@@ -50,6 +52,8 @@ async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
             client_message_id TEXT NOT NULL,
             text TEXT NOT NULL,
             created_at INTEGER NOT NULL,
+            edited_at INTEGER,
+            deleted_at INTEGER,
             PRIMARY KEY (conversation_id, id)
           );
           CREATE INDEX IF NOT EXISTS idx_cached_messages_conversation
@@ -57,6 +61,23 @@ async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
           CREATE INDEX IF NOT EXISTS idx_cached_messages_created
             ON cached_messages (created_at);
         `);
+
+        // Cache databases created before message actions existed need the new
+        // columns added in place.
+        const columns = await db.getAllAsync<{ name: string }>(
+          "PRAGMA table_info(cached_messages)"
+        );
+        const columnNames = new Set(columns.map((column) => column.name));
+        if (!columnNames.has("edited_at")) {
+          await db.execAsync(
+            "ALTER TABLE cached_messages ADD COLUMN edited_at INTEGER"
+          );
+        }
+        if (!columnNames.has("deleted_at")) {
+          await db.execAsync(
+            "ALTER TABLE cached_messages ADD COLUMN deleted_at INTEGER"
+          );
+        }
         return db;
       })
       .catch((error) => {
@@ -84,7 +105,8 @@ export async function loadCachedMessages(
       cutoff
     );
     const rows = await db.getAllAsync<CachedMessageRow>(
-      `SELECT id, sender_id, client_message_id, text, created_at
+      `SELECT id, sender_id, client_message_id, text, created_at,
+              edited_at, deleted_at
        FROM cached_messages
        WHERE conversation_id = ? AND created_at >= ?
        ORDER BY created_at ASC, id ASC`,
@@ -97,6 +119,8 @@ export async function loadCachedMessages(
       clientMessageId: row.client_message_id,
       text: row.text,
       createdAt: row.created_at,
+      editedAt: row.edited_at,
+      deletedAt: row.deleted_at,
     }));
   } catch (error) {
     console.warn("Could not read cached chat history", error);
@@ -119,13 +143,16 @@ export async function cacheMessages(
     await db.withExclusiveTransactionAsync(async (txn) => {
       const statement = await txn.prepareAsync(
         `INSERT INTO cached_messages
-           (conversation_id, id, sender_id, client_message_id, text, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)
+           (conversation_id, id, sender_id, client_message_id, text, created_at,
+            edited_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(conversation_id, id) DO UPDATE SET
            sender_id = excluded.sender_id,
            client_message_id = excluded.client_message_id,
            text = excluded.text,
-           created_at = excluded.created_at`
+           created_at = excluded.created_at,
+           edited_at = excluded.edited_at,
+           deleted_at = excluded.deleted_at`
       );
       try {
         for (const message of messages) {
@@ -136,6 +163,8 @@ export async function cacheMessages(
             message.clientMessageId,
             message.text,
             message.createdAt,
+            message.editedAt ?? null,
+            message.deletedAt ?? null,
           ]);
         }
       } finally {
@@ -148,6 +177,24 @@ export async function cacheMessages(
     });
   } catch (error) {
     console.warn("Could not cache chat history", error);
+  }
+}
+
+/** Remove one message from the on-device cache ("delete for me"). */
+export async function removeCachedMessage(
+  conversationId: string,
+  messageId: string
+): Promise<void> {
+  if (!isSupported()) return;
+  try {
+    const db = await getDatabase();
+    await db.runAsync(
+      "DELETE FROM cached_messages WHERE conversation_id = ? AND id = ?",
+      conversationId,
+      messageId
+    );
+  } catch (error) {
+    console.warn("Could not remove cached chat message", error);
   }
 }
 

@@ -97,6 +97,18 @@ export const chatParticipantsTable = sqliteTable("chat_participants", {
   index("idx_chat_participants_user").on(table.user_id, table.conversation_id)
 ]);
 
+// Messages live in each conversation's Durable Object. "Delete for me" is a
+// viewer-scoped tombstone, so it is stored here rather than in the shared room.
+export const chatMessageHidesTable = sqliteTable("chat_message_hides", {
+  conversation_id: text().notNull().references(() => chatConversationsTable.id, { onDelete: "cascade" }),
+  message_id: text().notNull(),
+  user_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  hidden_at: int().notNull()
+}, (table) => [
+  primaryKey({ columns: [table.message_id, table.user_id] }),
+  index("idx_chat_message_hides_user").on(table.user_id, table.conversation_id)
+]);
+
 export const blocksTable = sqliteTable("blocks", {
   blocker_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
   blocked_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),

@@ -4,6 +4,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import {
   blocksTable,
   chatConversationsTable,
+  chatMessageHidesTable,
   chatParticipantsTable,
   friendshipsTable,
   profilesTable,
@@ -23,6 +24,8 @@ import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
 import {
   CreateDirectChatSchema,
+  DeleteMessageScopeSchema,
+  EditMessageSchema,
   SendMessageSchema,
   SetChatMuteSchema
 } from "../validators/chat";
@@ -30,6 +33,18 @@ import {
 export const chatRoutes = new Hono<AppEnv>();
 
 chatRoutes.use("*", requireAuth);
+
+/** Drop messages this viewer chose to delete only for themselves. */
+function withoutHiddenMessages<T extends { id: string }>(
+  page: { messages: T[]; nextCursor: string | null },
+  hiddenIds: Set<string>
+): { messages: T[]; nextCursor: string | null } {
+  if (hiddenIds.size === 0) return page;
+  return {
+    ...page,
+    messages: page.messages.filter((message) => !hiddenIds.has(message.id))
+  };
+}
 
 // Older conversations predate the D1 last-message projection. Backfill a small
 // batch per list request from the Durable Object so existing chats show their
@@ -496,11 +511,30 @@ chatRoutes.get("/:conversationId/messages", async (c) => {
     return ApiResponse.unprocessable(c, "Invalid message cursor");
   }
 
+  const hiddenRows = await c
+    .get("db")
+    .select({ messageId: chatMessageHidesTable.message_id })
+    .from(chatMessageHidesTable)
+    .where(
+      and(
+        eq(chatMessageHidesTable.conversation_id, conversationId),
+        eq(chatMessageHidesTable.user_id, userId)
+      )
+    );
+  const hiddenIds = new Set(hiddenRows.map((row) => row.messageId));
+
   const cacheable = isCacheableHistoryRequest(requestedLimit, cursor);
   if (cacheable) {
     const cached = await getCachedHistory(c.env, conversationId);
     if (cached) {
-      return ApiResponse.ok(c, "Messages retrieved", cached);
+      return ApiResponse.ok(
+        c,
+        "Messages retrieved",
+        withoutHiddenMessages(
+          cached as { messages: { id: string }[]; nextCursor: string | null },
+          hiddenIds
+        )
+      );
     }
   }
 
@@ -516,7 +550,7 @@ chatRoutes.get("/:conversationId/messages", async (c) => {
     return ApiResponse.ok(
       c,
       "Messages retrieved",
-      page
+      withoutHiddenMessages(page, hiddenIds)
     );
   } catch (error) {
     console.error("Could not retrieve chat history", error);
@@ -554,6 +588,97 @@ chatRoutes.post("/:conversationId/messages", async (c) => {
   } catch (error) {
     console.error("Could not send chat message", error);
     return ApiResponse.Error(c, "Could not send chat message");
+  }
+});
+
+chatRoutes.patch("/:conversationId/messages/:messageId", async (c) => {
+  const conversationId = c.req.param("conversationId");
+  const messageId = c.req.param("messageId");
+  const userId = c.get("userId");
+  if (!(await isChatParticipant(c.get("db"), conversationId, userId))) {
+    return ApiResponse.notFound(c, "Chat not found");
+  }
+
+  const body = await c.req.json().catch(() => null);
+  const parsed = EditMessageSchema.safeParse(body);
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "Invalid message",
+      parsed.error.issues
+    );
+  }
+
+  try {
+    const result = await c.env.CHAT_ROOMS.getByName(conversationId).editMessage({
+      userId,
+      messageId,
+      text: parsed.data.text
+    });
+    if (!result.ok) {
+      if (result.code === "not_found") {
+        return ApiResponse.notFound(c, "Message not found");
+      }
+      if (result.code === "forbidden") {
+        return ApiResponse.forbidden(c, "You can only edit your own messages");
+      }
+      return ApiResponse.conflict(c, "This message was deleted");
+    }
+    return ApiResponse.ok(c, "Message updated", result.message);
+  } catch (error) {
+    console.error("Could not edit chat message", error);
+    return ApiResponse.Error(c, "Could not edit chat message");
+  }
+});
+
+chatRoutes.delete("/:conversationId/messages/:messageId", async (c) => {
+  const conversationId = c.req.param("conversationId");
+  const messageId = c.req.param("messageId");
+  const userId = c.get("userId");
+  if (!(await isChatParticipant(c.get("db"), conversationId, userId))) {
+    return ApiResponse.notFound(c, "Chat not found");
+  }
+
+  const parsedScope = DeleteMessageScopeSchema.safeParse(c.req.query("scope"));
+  if (!parsedScope.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "scope must be 'me' or 'everyone'"
+    );
+  }
+
+  if (parsedScope.data === "me") {
+    await c
+      .get("db")
+      .insert(chatMessageHidesTable)
+      .values({
+        conversation_id: conversationId,
+        message_id: messageId,
+        user_id: userId,
+        hidden_at: Date.now()
+      })
+      .onConflictDoNothing();
+    return ApiResponse.ok(c, "Message deleted for you", { scope: "me" });
+  }
+
+  try {
+    const result = await c.env.CHAT_ROOMS.getByName(conversationId).deleteMessage({
+      userId,
+      messageId
+    });
+    if (!result.ok) {
+      if (result.code === "not_found") {
+        return ApiResponse.notFound(c, "Message not found");
+      }
+      return ApiResponse.forbidden(
+        c,
+        "You can only delete your own messages for everyone"
+      );
+    }
+    return ApiResponse.ok(c, "Message deleted for everyone", result.message);
+  } catch (error) {
+    console.error("Could not delete chat message", error);
+    return ApiResponse.Error(c, "Could not delete chat message");
   }
 });
 

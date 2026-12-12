@@ -30,6 +30,10 @@ export interface ChatMessage {
   clientMessageId: string;
   text: string;
   createdAt: number;
+  /** Set when the sender edited the message. */
+  editedAt?: number | null;
+  /** Set when the message was deleted for everyone; text is a tombstone. */
+  deletedAt?: number | null;
 }
 
 export async function getConversations(): Promise<ChatConversation[] | null> {
@@ -106,6 +110,41 @@ export async function sendChatMessage(
   );
   if (!result.success || !result.data) return null;
   return result.data;
+}
+
+export async function editChatMessage(
+  conversationId: string,
+  messageId: string,
+  text: string
+): Promise<ChatMessage | null> {
+  const result = await apiRequest<ChatMessage>(
+    "PATCH",
+    `/api/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}`,
+    { text },
+    { authenticated: true }
+  );
+  if (!result.success || !result.data) return null;
+  return result.data;
+}
+
+/**
+ * Deletes a message. `me` hides it only for this user; `everyone` replaces it
+ * with a tombstone for both participants.
+ */
+export async function deleteChatMessage(
+  conversationId: string,
+  messageId: string,
+  scope: "me" | "everyone"
+): Promise<boolean> {
+  const result = await apiRequest(
+    "DELETE",
+    `/api/chats/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(
+      messageId
+    )}?scope=${scope}`,
+    undefined,
+    { authenticated: true }
+  );
+  return !!result.success;
 }
 
 /** Clear this user's unread counter for a conversation. */

@@ -21,6 +21,8 @@ export type ChatMessagePayload = {
   clientMessageId: string;
   text: string;
   createdAt: number;
+  editedAt?: number | null;
+  deletedAt?: number | null;
 };
 
 export function chatChannelName(conversationId: string): string {
@@ -227,6 +229,38 @@ export async function publishChatMessage(
     "message",
     message,
     message.id
+  );
+}
+
+/** Publishes an edited message so both participants' open chats re-render. */
+export async function publishChatMessageUpdated(
+  env: AppEnv["Bindings"],
+  conversationId: string,
+  message: ChatMessagePayload
+): Promise<void> {
+  if (!env.ABLY_API_KEY) return;
+  await publish(
+    env.ABLY_API_KEY,
+    chatChannelName(conversationId),
+    "message_updated",
+    message,
+    `${message.id}:updated:${message.editedAt ?? 0}`
+  );
+}
+
+/** Publishes a deleted-for-everyone tombstone to the conversation channel. */
+export async function publishChatMessageDeleted(
+  env: AppEnv["Bindings"],
+  conversationId: string,
+  message: ChatMessagePayload
+): Promise<void> {
+  if (!env.ABLY_API_KEY) return;
+  await publish(
+    env.ABLY_API_KEY,
+    chatChannelName(conversationId),
+    "message_deleted",
+    message,
+    `${message.id}:deleted:${message.deletedAt ?? 0}`
   );
 }
 
