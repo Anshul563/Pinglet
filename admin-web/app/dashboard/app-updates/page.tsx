@@ -560,7 +560,8 @@ export default function AppUpdatesPage() {
                   <p className="text-xs text-muted-foreground">
                     Paste the direct <code>.apk</code> asset link from a GitHub
                     release. The server reads its size and SHA-256 from GitHub,
-                    so the file stays on GitHub.
+                    so the file stays on GitHub. The version code must match the
+                    APK&apos;s Android build version code.
                   </p>
                 </div>
               )}
