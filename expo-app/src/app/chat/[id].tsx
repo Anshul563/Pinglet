@@ -90,6 +90,7 @@ import {
   readableOn,
   withAlpha,
 } from "@/lib/chatThemes";
+import { emojiOnlyFontSize, isEmojiOnly } from "@/lib/emoji";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const MONTHS_SHORT = [
@@ -1511,6 +1512,9 @@ export default function ChatScreen() {
           : "Sent"
       : null;
     const isHighlighted = message.id === highlightedMessageId;
+    // A message made up entirely of emoji is shown big and without a bubble,
+    // unless it quotes another message (the quote needs the bubble chrome).
+    const emojiOnly = !isDeleted && !reply && isEmojiOnly(message.text);
     const bubbleRadii = {
       borderTopLeftRadius: palette.radius,
       borderTopRightRadius: palette.radius,
@@ -1547,7 +1551,9 @@ export default function ChatScreen() {
                 style={[
                   styles.bubble,
                   bubbleRadii,
-                  { backgroundColor: bubbleColor },
+                  emojiOnly
+                    ? styles.bubbleEmoji
+                    : { backgroundColor: bubbleColor },
                   isHighlighted ? { opacity: highlightOpacity } : null,
                 ]}
               >
@@ -1591,6 +1597,10 @@ export default function ChatScreen() {
                         : bubbleText,
                     },
                     isDeleted && styles.bubbleTextDeleted,
+                    emojiOnly && {
+                      fontSize: emojiOnlyFontSize(message.text),
+                      lineHeight: emojiOnlyFontSize(message.text) * 1.2,
+                    },
                   ]}
                 >
                   {isDeleted ? "This message was deleted" : message.text}
@@ -2234,6 +2244,12 @@ const styles = StyleSheet.create({
   bubbleColumn: { maxWidth: "78%", alignSelf: "flex-start" },
   bubbleColumnMine: { alignSelf: "flex-end" },
   bubble: { maxWidth: "100%", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16 },
+  // Emoji-only messages drop the bubble chrome so only the glyphs show.
+  bubbleEmoji: {
+    backgroundColor: "transparent",
+    paddingHorizontal: 2,
+    paddingVertical: 2,
+  },
   bubbleHighlight: {
     position: "absolute",
     top: 0,
