@@ -36,6 +36,7 @@ import Copy01Icon from "@hugeicons/core-free-icons/Copy01Icon";
 import Edit03Icon from "@hugeicons/core-free-icons/Edit03Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import CornerUpLeftIcon from "@hugeicons/core-free-icons/CornerUpLeftIcon";
+import ArrowDown01Icon from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import {
   deleteChatMessage,
   editChatMessage,
@@ -201,6 +202,14 @@ export default function ChatScreen() {
     "connecting" | "open" | "reconnecting"
   >("connecting");
   const [appBarHeight, setAppBarHeight] = useState(0);
+  const [composerHeight, setComposerHeight] = useState(0);
+  // Mirror of `isNearBottomRef` for rendering: when false, the list is scrolled
+  // up into the history and the "jump to latest" pill becomes available.
+  const [isNearBottom, setIsNearBottom] = useState(true);
+  const [newMessageCount, setNewMessageCount] = useState(0);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(
+    null
+  );
   const socketRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ablyClientRef = useRef<ChatAblyClient | null>(null);
@@ -225,6 +234,8 @@ export default function ChatScreen() {
   const typingStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const peerTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const markReadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jumpRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Per-message request sequence so a slow reaction response cannot overwrite a
   // newer optimistic toggle made right after it.
   const reactionSeqRef = useRef<Map<string, number>>(new Map());
@@ -379,6 +390,9 @@ export default function ChatScreen() {
   // because the inverted list opens on the newest message.
   useEffect(() => {
     isNearBottomRef.current = true;
+    setIsNearBottom(true);
+    setNewMessageCount(0);
+    setHighlightedMessageId(null);
     lastRenderedMessageIdRef.current = null;
     initialReadMarkedRef.current = false;
     setPeerLastReadAt(null);
@@ -392,6 +406,14 @@ export default function ChatScreen() {
       if (markReadTimerRef.current) {
         clearTimeout(markReadTimerRef.current);
         markReadTimerRef.current = null;
+      }
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
+      if (jumpRetryTimerRef.current) {
+        clearTimeout(jumpRetryTimerRef.current);
+        jumpRetryTimerRef.current = null;
       }
     };
   }, [conversationId]);
@@ -476,6 +498,8 @@ export default function ChatScreen() {
 
   const scrollToBottom = useCallback((animated: boolean) => {
     isNearBottomRef.current = true;
+    setIsNearBottom(true);
+    setNewMessageCount(0);
     requestAnimationFrame(() => {
       // Inverted list: offset 0 is the newest message.
       flatListRef.current?.scrollToOffset({ offset: 0, animated });
@@ -484,6 +508,69 @@ export default function ChatScreen() {
 
   const showToast = useCallback((text: string) => {
     setToast({ id: Date.now(), text });
+  }, []);
+
+  /**
+   * Jump to the message a reply quotes, then flash it so the user can see the
+   * context. The list is inverted, so the row index comes straight from the
+   * rendered data array.
+   */
+  const jumpToMessage = useCallback(
+    (messageId: string) => {
+      const index = listRows.findIndex(
+        (row) => row.type === "message" && row.message.id === messageId
+      );
+      if (index < 0) {
+        showToast("That message isn't loaded in this chat");
+        return;
+      }
+
+      setHighlightedMessageId(messageId);
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      highlightTimerRef.current = setTimeout(() => {
+        highlightTimerRef.current = null;
+        setHighlightedMessageId(null);
+      }, 2200);
+
+      // Leaving the newest message means the jump-to-latest pill should be
+      // available; index 0 is already the bottom of the inverted list.
+      if (index > 0) {
+        isNearBottomRef.current = false;
+        setIsNearBottom(false);
+      }
+
+      requestAnimationFrame(() => {
+        flatListRef.current?.scrollToIndex({
+          index,
+          viewPosition: 0.45,
+          animated: true,
+        });
+      });
+    },
+    [listRows, showToast]
+  );
+
+  const handleScrollToIndexFailed = useCallback(
+    (info: { index: number; averageItemLength: number }) => {
+      // Rows have variable heights and are measured lazily. Jump close to the
+      // target using the average height, then retry once it has rendered.
+      const offset = Math.max(0, info.averageItemLength * info.index);
+      flatListRef.current?.scrollToOffset({ offset, animated: true });
+      if (jumpRetryTimerRef.current) clearTimeout(jumpRetryTimerRef.current);
+      jumpRetryTimerRef.current = setTimeout(() => {
+        jumpRetryTimerRef.current = null;
+        flatListRef.current?.scrollToIndex({
+          index: info.index,
+          viewPosition: 0.45,
+          animated: true,
+        });
+      }, 250);
+    },
+    []
+  );
+
+  const handleComposerLayout = useCallback((event: LayoutChangeEvent) => {
+    setComposerHeight(event.nativeEvent.layout.height);
   }, []);
 
   useEffect(() => {
@@ -523,7 +610,12 @@ export default function ChatScreen() {
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset } = event.nativeEvent;
       // Inverted list: offset 0 is the bottom (newest message).
-      isNearBottomRef.current = contentOffset.y < 120;
+      const near = contentOffset.y < 120;
+      if (near === isNearBottomRef.current) return;
+      isNearBottomRef.current = near;
+      setIsNearBottom(near);
+      // Reaching the latest messages clears the "N new messages" badge.
+      if (near) setNewMessageCount(0);
     },
     []
   );
@@ -691,6 +783,12 @@ export default function ChatScreen() {
           peerTypingTimerRef.current = null;
         }
         setPeerTyping(false);
+
+        // While reading older messages, count what arrived so the floating
+        // button can offer to jump to it.
+        if (!isNearBottomRef.current) {
+          setNewMessageCount((count) => count + 1);
+        }
       }
 
       setMessages((previous) => upsertMessage(previous, incoming));
@@ -1283,6 +1381,8 @@ export default function ChatScreen() {
     setReplyingTo(null);
     // Sending always brings the conversation back to the newest message.
     isNearBottomRef.current = true;
+    setIsNearBottom(true);
+    setNewMessageCount(0);
     setMessages((previous) => upsertMessage(previous, optimistic));
 
     void sendChatMessage(conversationId, {
@@ -1358,6 +1458,13 @@ export default function ChatScreen() {
           ? "Seen"
           : "Sent"
       : null;
+    const isHighlighted = message.id === highlightedMessageId;
+    const bubbleRadii = {
+      borderTopLeftRadius: palette.radius,
+      borderTopRightRadius: palette.radius,
+      borderBottomLeftRadius: isMine ? palette.radius : 4,
+      borderBottomRightRadius: isMine ? 4 : palette.radius,
+    };
     return (
       <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
         <View
@@ -1372,22 +1479,23 @@ export default function ChatScreen() {
           >
             <TouchableOpacity
               activeOpacity={0.85}
+              onPress={() => {
+                // Tapping a reply bubble jumps to the quoted message.
+                if (reply) jumpToMessage(reply.id);
+              }}
               onLongPress={() => openMessageActions(message)}
               delayLongPress={250}
               disabled={isOptimistic}
               accessibilityRole="button"
-              accessibilityLabel="Message actions"
+              accessibilityLabel={
+                reply ? "Message actions, tap to view replied message" : "Message actions"
+              }
             >
               <View
                 style={[
                   styles.bubble,
-                  {
-                    backgroundColor: bubbleColor,
-                    borderTopLeftRadius: palette.radius,
-                    borderTopRightRadius: palette.radius,
-                    borderBottomLeftRadius: isMine ? palette.radius : 4,
-                    borderBottomRightRadius: isMine ? 4 : palette.radius,
-                  },
+                  bubbleRadii,
+                  { backgroundColor: bubbleColor },
                 ]}
               >
                 {reply ? (
@@ -1434,6 +1542,19 @@ export default function ChatScreen() {
                 >
                   {isDeleted ? "This message was deleted" : message.text}
                 </Text>
+                {isHighlighted ? (
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.bubbleHighlight,
+                      bubbleRadii,
+                      {
+                        borderColor: palette.accent,
+                        backgroundColor: withAlpha(palette.accent, 0.16),
+                      },
+                    ]}
+                  />
+                ) : null}
               </View>
             </TouchableOpacity>
           </SwipeToReply>
@@ -1646,7 +1767,8 @@ export default function ChatScreen() {
               keyExtractor={(item) => item.key}
               // Re-render rows when the peer's read cursor moves so "sent"
               // flips to "seen" even though the message list is unchanged.
-              extraData={peerLastReadAt}
+              // The highlight id is included so a jump can flash its target.
+              extraData={`${peerLastReadAt ?? ""}:${highlightedMessageId ?? ""}`}
               contentContainerStyle={[
                 styles.listContent,
                 // Inverted content: bottom padding is the visual top, which
@@ -1655,6 +1777,7 @@ export default function ChatScreen() {
               ]}
               onContentSizeChange={handleListContentSizeChange}
               onScroll={handleListScroll}
+              onScrollToIndexFailed={handleScrollToIndexFailed}
               scrollEventThrottle={16}
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               ListEmptyComponent={() => (
@@ -1707,9 +1830,64 @@ export default function ChatScreen() {
             />
           </View>
 
+          {!isNearBottom ? (
+            <View
+              pointerEvents="box-none"
+              style={[styles.jumpWrap, { bottom: composerHeight + 8 }]}
+            >
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => scrollToBottom(true)}
+                style={[
+                  styles.jumpButton,
+                  newMessageCount > 0
+                    ? {
+                        backgroundColor: palette.accent,
+                        borderColor: palette.accent,
+                      }
+                    : {
+                        backgroundColor: palette.surface,
+                        borderColor: palette.border,
+                      },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  newMessageCount > 0
+                    ? `Jump to latest, ${newMessageCount} new message${
+                        newMessageCount === 1 ? "" : "s"
+                      }`
+                    : "Jump to latest messages"
+                }
+              >
+                <HugeiconsIcon
+                  icon={ArrowDown01Icon}
+                  size={16}
+                  color={
+                    newMessageCount > 0
+                      ? readableOn(palette.accent)
+                      : palette.accent
+                  }
+                  strokeWidth={2.2}
+                />
+                {newMessageCount > 0 ? (
+                  <Text
+                    style={[
+                      styles.jumpButtonText,
+                      { color: readableOn(palette.accent) },
+                    ]}
+                  >
+                    {newMessageCount > 99 ? "99+" : newMessageCount} New Message
+                    {newMessageCount === 1 ? "" : "s"}
+                  </Text>
+                ) : null}
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
           <View
             style={styles.composerDock}
             pointerEvents="box-none"
+            onLayout={handleComposerLayout}
           >
             <LinearGradient
               pointerEvents="none"
@@ -1891,6 +2069,34 @@ const styles = StyleSheet.create({
   composerDock: {
     paddingTop: 12,
   },
+  jumpWrap: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    alignItems: "flex-end",
+    paddingHorizontal: 16,
+    zIndex: 9,
+  },
+  jumpButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    shadowColor: "#000",
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
+  jumpButtonText: {
+    fontSize: 12,
+    fontFamily: "OutfitSemiBold",
+    fontWeight: "600",
+    letterSpacing: 0.1,
+  },
   editingBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -1961,6 +2167,14 @@ const styles = StyleSheet.create({
   bubbleColumn: { maxWidth: "78%", alignSelf: "flex-start" },
   bubbleColumnMine: { alignSelf: "flex-end" },
   bubble: { maxWidth: "100%", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16 },
+  bubbleHighlight: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderWidth: 2,
+  },
   bubbleMine: { borderBottomRightRadius: 4 },
   bubbleTheirs: { borderBottomLeftRadius: 4 },
   bubbleText: { fontSize: 15, fontFamily: "Outfit" },
