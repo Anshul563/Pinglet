@@ -1,4 +1,5 @@
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, Alert } from "react-native";
+import * as Application from "expo-application";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import AtSignIcon from "@hugeicons/core-free-icons/AtSignIcon";
 import Message01Icon from "@hugeicons/core-free-icons/Message01Icon";
@@ -10,8 +11,8 @@ import Mail01Icon from "@hugeicons/core-free-icons/Mail01Icon";
 import { useTheme } from "@/context/ThemeContext";
 import { useAppUpdateController } from "@/context/AppUpdateContext";
 import { BackButton } from "@/components/BackButton";
-import { router } from "expo-router";
-import React, { useCallback, useEffect, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import React, { useCallback, useState } from "react";
 import {
   getNotifications,
   markNotificationRead,
@@ -43,6 +44,18 @@ function relativeTime(ts: number): string {
   return new Date(ts).toLocaleDateString();
 }
 
+function isInstalledAppUpdate(item: NotificationItem): boolean {
+  const appUpdate = parseAppUpdateNotification(item.data);
+  const installedVersion = Application.nativeBuildVersion;
+  if (!appUpdate?.versionCode || !installedVersion) return false;
+
+  const installedVersionCode = Number(installedVersion);
+  return (
+    Number.isFinite(installedVersionCode) &&
+    appUpdate.versionCode <= installedVersionCode
+  );
+}
+
 export default function NotificationsScreen() {
   const { theme } = useTheme();
   const update = useAppUpdateController();
@@ -52,7 +65,6 @@ export default function NotificationsScreen() {
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [markingAll, setMarkingAll] = useState(false);
   const [checkingUpdateId, setCheckingUpdateId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,19 +74,45 @@ export default function NotificationsScreen() {
     setError(null);
     try {
       const result = await getNotifications(50);
-      setItems(result.items.filter((item) => item.type !== "message"));
-      void refreshUnseen();
+      const visibleItems = result.items.filter(
+        (item) => item.type !== "message" && !isInstalledAppUpdate(item)
+      );
+      if (
+        result.items.some(
+          (item) => item.type !== "message" && !item.readAt
+        )
+      ) {
+        const changed = await markAllNotificationsRead();
+        if (changed === null) {
+          setItems(visibleItems);
+          setError("Could not mark notifications as read. Please try again.");
+          return;
+        }
+        const readAt = Date.now();
+        setItems(
+          visibleItems.map((item) => ({
+            ...item,
+            readAt: item.readAt ?? readAt,
+          }))
+        );
+        setUnseenCount(0);
+      } else {
+        setItems(visibleItems);
+        void refreshUnseen();
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [refreshUnseen]);
+  }, [refreshUnseen, setUnseenCount]);
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load])
+  );
 
   const handlePress = async (item: NotificationItem) => {
     if (!item.readAt) {
@@ -88,21 +126,6 @@ export default function NotificationsScreen() {
     }
     if (item.targetConversationId) {
       router.push(`/chat/${item.targetConversationId}` as any);
-    }
-  };
-
-  const handleMarkAll = async () => {
-    setMarkingAll(true);
-    try {
-      const changed = await markAllNotificationsRead();
-      if (changed > 0) {
-        setUnseenCount(0);
-        setItems((prev) =>
-          prev.map((n) => ({ ...n, readAt: n.readAt ?? Date.now() }))
-        );
-      }
-    } finally {
-      setMarkingAll(false);
     }
   };
 
@@ -150,28 +173,11 @@ export default function NotificationsScreen() {
     }
   };
 
-  const hasUnread = items.some((n) => !n.readAt);
-
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.header}>
         <BackButton onPress={() => router.back()} isBackgroundVisible={false} />
         <Text style={[styles.title, { color: theme.text }]}>Notifications</Text>
-        <TouchableOpacity
-          style={styles.markAllButton}
-          onPress={handleMarkAll}
-          disabled={!hasUnread || markingAll}
-          accessibilityLabel="Mark all as read"
-        >
-          <Text
-            style={[
-              styles.markAllText,
-              { color: hasUnread && !markingAll ? theme.accent : theme.muted },
-            ]}
-          >
-            {markingAll ? "…" : "Mark all read"}
-          </Text>
-        </TouchableOpacity>
       </View>
 
       {loading ? (
@@ -242,25 +248,25 @@ export default function NotificationsScreen() {
                   <Text style={[styles.rowTime, { color: theme.muted }]}>
                     {relativeTime(item.createdAt)}
                   </Text>
-                  {appUpdate ? (
-                    <TouchableOpacity
-                      accessibilityRole="button"
-                      style={[
-                        styles.updateButton,
-                        { backgroundColor: theme.accent, opacity: checkingUpdate ? 0.7 : 1 },
-                      ]}
-                      onPress={() => {
-                        void handleUpdatePress(item);
-                      }}
-                      disabled={checkingUpdate}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={[styles.updateButtonText, { color: theme.white }]}>
-                        {checkingUpdate ? "Checking…" : "Update now"}
-                      </Text>
-                    </TouchableOpacity>
-                  ) : null}
                 </View>
+                {appUpdate ? (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    style={[
+                      styles.updateButton,
+                      { backgroundColor: theme.accent, opacity: checkingUpdate ? 0.7 : 1 },
+                    ]}
+                    onPress={() => {
+                      void handleUpdatePress(item);
+                    }}
+                    disabled={checkingUpdate}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.updateButtonText, { color: theme.white }]}>
+                      {checkingUpdate ? "Checking…" : "Update"}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
               </TouchableOpacity>
             );
           }}
@@ -285,8 +291,6 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   title: { flex: 1, fontSize: 18, fontWeight: "700", fontFamily: "OutfitSemiBold" },
-  markAllButton: { paddingHorizontal: 8, paddingVertical: 6 },
-  markAllText: { fontSize: 13, fontWeight: "600", fontFamily: "OutfitSemiBold" },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   emptyText: { fontSize: 15, fontFamily: "Outfit" },
   retryText: { fontSize: 14, fontWeight: "600", fontFamily: "OutfitSemiBold" },
@@ -311,11 +315,9 @@ const styles = StyleSheet.create({
   rowBodyText: { fontSize: 14, fontFamily: "Outfit", lineHeight: 18 },
   rowTime: { fontSize: 12, fontFamily: "Outfit" },
   updateButton: {
-    alignSelf: "flex-start",
     borderRadius: 999,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    marginTop: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
   },
   updateButtonText: { fontSize: 13, fontWeight: "600", fontFamily: "OutfitSemiBold" },
   dot: { width: 8, height: 8, borderRadius: 4 },

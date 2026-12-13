@@ -89,13 +89,14 @@ export async function markNotificationRead(notificationId: string): Promise<bool
   return !!result.success;
 }
 
-export async function markAllNotificationsRead(): Promise<number> {
+export async function markAllNotificationsRead(): Promise<number | null> {
   const result = await apiRequest<{ changed?: number }>(
     "POST",
     "/api/notifications/read-all",
     {},
     { authenticated: true }
   );
+  if (!result.success || !result.data) return null;
   return result.data?.changed ?? 0;
 }
 
