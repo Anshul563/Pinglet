@@ -2,6 +2,9 @@ import { useState } from "react";
 import { View, StyleSheet, Text, TouchableOpacity } from "react-native";
 import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
+import { HugeiconsIcon } from "@hugeicons/react-native";
+import PinIcon from "@hugeicons/core-free-icons/PinIcon";
+import BellOffIcon from "@hugeicons/core-free-icons/BellOffIcon";
 import { useTheme } from "@/context/ThemeContext";
 import { toAbsoluteAvatarUrl } from "@/lib/avatars";
 
@@ -16,9 +19,19 @@ type Chat = {
   unreadCount: number;
   lastMessageIsMine?: boolean;
   online?: boolean;
+  pinned?: boolean;
+  muted?: boolean;
 };
 
-export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void }) {
+export function ChatItem({
+  chat,
+  onPress,
+  onLongPress,
+}: {
+  chat: Chat;
+  onPress: () => void;
+  onLongPress?: () => void;
+}) {
   const { theme } = useTheme();
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
 
@@ -44,14 +57,26 @@ export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void })
     onPress();
   };
 
+  const handleLongPress = () => {
+    if (!onLongPress) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    onLongPress();
+  };
+
   return (
     <TouchableOpacity
       style={styles.row}
       onPress={handlePress}
+      onLongPress={onLongPress ? handleLongPress : undefined}
+      delayLongPress={350}
       activeOpacity={0.7}
       accessibilityRole="button"
-      accessibilityLabel={`${chat.name}${unread ? `, ${chat.unreadCount} unread` : ""}. ${preview}`}
-      accessibilityHint="Opens this chat"
+      accessibilityLabel={`${chat.name}${unread ? `, ${chat.unreadCount} unread` : ""}${chat.muted ? ", muted" : ""}${chat.pinned ? ", pinned" : ""}. ${preview}`}
+      accessibilityHint={
+        onLongPress
+          ? "Opens this chat. Long press for pin, mute, nickname and delete options"
+          : "Opens this chat"
+      }
     >
       <View style={styles.avatarWrap}>
         <View style={[styles.avatar, { backgroundColor: theme.accentSoft }]}>
@@ -95,6 +120,26 @@ export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void })
           >
             {chat.name}
           </Text>
+          {chat.pinned || chat.muted ? (
+            <View style={styles.badges}>
+              {chat.pinned ? (
+                <HugeiconsIcon
+                  icon={PinIcon}
+                  size={13}
+                  color={theme.accent}
+                  strokeWidth={2.2}
+                />
+              ) : null}
+              {chat.muted ? (
+                <HugeiconsIcon
+                  icon={BellOffIcon}
+                  size={13}
+                  color={theme.muted}
+                  strokeWidth={2.2}
+                />
+              ) : null}
+            </View>
+          ) : null}
           {chat.time ? (
             <Text
               style={[
@@ -127,7 +172,14 @@ export function ChatItem({ chat, onPress }: { chat: Chat; onPress: () => void })
             {preview}
           </Text>
           {unread ? (
-            <View style={[styles.countPill, { backgroundColor: theme.accent }]}>
+            <View
+              style={[
+                styles.countPill,
+                {
+                  backgroundColor: chat.muted ? theme.muted : theme.accent,
+                },
+              ]}
+            >
               <Text
                 style={[styles.countText, { color: theme.white }]}
                 numberOfLines={1}
@@ -197,6 +249,11 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 20,
     letterSpacing: -0.1,
+  },
+  badges: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   time: {
     fontSize: 12,

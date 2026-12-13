@@ -21,6 +21,7 @@ import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
+import { useChatPrefsStore, MUTE_FOREVER } from "@/stores/chatPrefsStore";
 import { ChatAppBar } from "@/components/ChatAppBar";
 import { ChatMenuSheet, type ChatMenuItem } from "@/components/ChatMenuSheet";
 import { ChatWallpaper } from "@/components/ChatWallpaper";
@@ -181,6 +182,9 @@ export default function ChatScreen() {
   const { theme } = useTheme();
   const { user } = useAuth();
   const { selected: selectedChatTheme, hydrate: hydrateChatTheme } = useChatThemeStore();
+  const chatPrefs = useChatPrefsStore((state) => state.prefs);
+  const hydrateChatPrefs = useChatPrefsStore((state) => state.hydrate);
+  const updateChatPref = useChatPrefsStore((state) => state.updatePref);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [peerLastReadAt, setPeerLastReadAt] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -248,12 +252,21 @@ export default function ChatScreen() {
   const peerUserId = peerInfo?.id ?? peerUserIdFromRoute;
   const peerFirstName = peerInfo?.firstName ?? paramFirstName;
   const peerLastName = peerInfo?.lastName ?? paramLastName;
+  // A nickname saved on this device wins over the profile name, both here and
+  // on the home screen.
+  const localNickname = (
+    peerUserId ? chatPrefs[peerUserId]?.nickname : undefined
+  )?.trim() || "";
   const displayName =
-    (peerInfo
+    localNickname ||
+    ((peerInfo
       ? `${peerInfo.firstName} ${peerInfo.lastName}`.trim() || peerInfo.username
-      : paramName) || "Chat";
+      : paramName) || "Chat");
+  const displayNameParts = displayName.trim().split(/\s+/);
   const initials = (
-    (peerFirstName[0] ?? displayName[0] ?? "") + (peerLastName[0] ?? "")
+    localNickname
+      ? `${displayNameParts[0]?.[0] ?? ""}${displayNameParts[1]?.[0] ?? ""}`
+      : (peerFirstName[0] ?? displayName[0] ?? "") + (peerLastName[0] ?? "")
   ).toUpperCase();
   const peerAvatarUri = peerInfo?.avatarUrl
     ? toAbsoluteAvatarUrl(peerInfo.avatarUrl)
@@ -496,6 +509,11 @@ export default function ChatScreen() {
   useEffect(() => {
     void hydrateChatTheme();
   }, [hydrateChatTheme]);
+
+  // Device-local chat preferences (nicknames) are keyed by user id.
+  useEffect(() => {
+    if (user?.id) void hydrateChatPrefs(user.id);
+  }, [user?.id, hydrateChatPrefs]);
 
   const scrollToBottom = useCallback((animated: boolean) => {
     isNearBottomRef.current = true;
@@ -1688,6 +1706,12 @@ export default function ChatScreen() {
       return;
     }
     setMuted(savedMuted);
+    // Keep the home screen's mute preference in sync with this chat menu toggle.
+    if (user?.id && peerUserId) {
+      await updateChatPref(user.id, peerUserId, {
+        mutedUntil: savedMuted ? MUTE_FOREVER : null,
+      });
+    }
     setMenuOpen(false);
   };
 

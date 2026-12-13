@@ -91,6 +91,24 @@ export async function clearCachedConversations(
   }
 }
 
+/** Drop one conversation from the cached list without touching the server. */
+export async function removeCachedConversation(
+  userId: string,
+  conversationId: string
+): Promise<void> {
+  try {
+    const conversations = await loadCachedConversations(userId);
+    const next = conversations.filter(
+      (conversation) => conversation.id !== conversationId
+    );
+    if (next.length !== conversations.length) {
+      await cacheConversations(userId, next);
+    }
+  } catch {
+    // A stale cache entry is harmless; the next refresh corrects it.
+  }
+}
+
 /**
  * Zero a conversation's unread badge in the cached list so the home screen
  * stays correct even if it is opened offline after reading the chat.

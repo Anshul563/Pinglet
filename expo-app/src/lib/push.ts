@@ -9,6 +9,7 @@ import {
 import { router } from "expo-router";
 import { registerNotificationDevice } from "@/lib/notifications";
 import { getConversations } from "@/lib/chat";
+import { useChatPrefsStore } from "@/stores/chatPrefsStore";
 
 export const DEFAULT_CHANNEL_ID = "default";
 export const MESSAGE_CHANNEL_ID = "messages";
@@ -91,10 +92,19 @@ export async function refreshChatBadgeCount(): Promise<void> {
   try {
     const conversations = await getConversations();
     if (!conversations) return;
-    const unreadCount = conversations.reduce(
-      (total, conversation) => total + (conversation.unreadCount ?? 0),
-      0
-    );
+    const prefs = useChatPrefsStore.getState().prefs;
+    const unreadCount = conversations.reduce((total, conversation) => {
+      // Chats removed from this device do not contribute to the app badge
+      // until a newer message brings them back.
+      const pref = prefs[conversation.participant.id];
+      if (
+        pref?.hiddenAt &&
+        (conversation.lastMessageAt ?? 0) <= pref.hiddenAt
+      ) {
+        return total;
+      }
+      return total + (conversation.unreadCount ?? 0);
+    }, 0);
     await Notifications.setBadgeCountAsync(unreadCount);
   } catch (error) {
     console.warn("Could not update the app badge from unread chats", error);

@@ -14,12 +14,14 @@ import * as Haptics from "expo-haptics";
 import { useTheme } from "@/context/ThemeContext";
 import { TopAppBar } from "@/components/TopAppBar";
 import { ChatItem } from "@/components/ChatItem";
+import { ChatActionsSheet, type ChatActionTarget } from "@/components/ChatActionsSheet";
 import { FilterSheet } from "@/components/FilterSheet";
 import { useFilterStore, type CustomFilter } from "@/stores/filterStore";
+import { useChatPrefsStore, isChatMuted } from "@/stores/chatPrefsStore";
 import { router, useFocusEffect } from "expo-router";
 import { useAuth } from "@/context/AuthContext";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getConversations, type ChatConversation } from "@/lib/chat";
+import { getConversations, setConversationMuted, type ChatConversation } from "@/lib/chat";
 import {
   createUserAblyClient,
   getAblyUserToken,
@@ -29,9 +31,11 @@ import {
 } from "@/lib/ably";
 import { getAccessToken } from "@/lib/api";
 import { getPresence } from "@/lib/presence";
+import { clearCachedMessages } from "@/lib/messageCache";
 import {
   cacheConversations,
   loadCachedConversations,
+  removeCachedConversation,
 } from "@/lib/conversationCache";
 
 type Chat = {
@@ -42,6 +46,7 @@ type Chat = {
   lastName?: string;
   avatarUrl?: string | null;
   lastMessage: string;
+  lastMessageAt?: number | null;
   time: string;
   unreadCount: number;
   lastMessageIsMine: boolean;
@@ -49,6 +54,11 @@ type Chat = {
   group?: boolean;
   online: boolean;
   lastSeenAt: number | null;
+  /** Server-side mute flag (synced from the chat screen or the mute sheet). */
+  serverMuted?: boolean;
+  /** Derived from local preferences. */
+  pinned?: boolean;
+  muted?: boolean;
 };
 
 type Filter = "all" | "unread" | "favorite" | "groups";
@@ -127,6 +137,7 @@ function toChat(
     lastName: participant.lastName,
     avatarUrl: participant.avatarUrl ?? null,
     lastMessage,
+    lastMessageAt,
     time: lastMessageAt ? formatChatListTime(lastMessageAt) : "",
     unreadCount: conversation.unreadCount ?? 0,
     lastMessageIsMine:
@@ -135,7 +146,37 @@ function toChat(
       conversation.lastMessageSenderId === currentUserId,
     online: participant.online ?? false,
     lastSeenAt: participant.lastSeenAt ?? null,
+    serverMuted: conversation.muted === true,
   };
+}
+
+/**
+ * Timed mutes are stored locally, but the server also has a boolean mute flag
+ * that drives push/email. When a timed mute runs out, turn the server flag off
+ * again so notifications resume. Permanent mutes never expire.
+ */
+async function expireChatMutes(
+  conversations: ChatConversation[],
+  userId: string
+): Promise<void> {
+  const store = useChatPrefsStore.getState();
+  if (store.hydratedFor !== userId) return;
+  const snapshot = store.prefs;
+  const now = Date.now();
+  for (const conversation of conversations) {
+    const pref = snapshot[conversation.participant.id];
+    if (!pref?.mutedUntil || pref.mutedUntil > now) continue;
+    if (conversation.muted) {
+      // Keep the local pref until the server acknowledges, so a failed
+      // request is retried on the next refresh instead of leaving push
+      // notifications muted forever.
+      const applied = await setConversationMuted(conversation.id, false);
+      if (applied === null) continue;
+    }
+    await store.updatePref(userId, conversation.participant.id, {
+      mutedUntil: null,
+    });
+  }
 }
 
 export default function Chats() {
@@ -155,9 +196,30 @@ export default function Chats() {
   const saveFilter = useFilterStore((state) => state.saveFilter);
   const deleteFilter = useFilterStore((state) => state.deleteFilter);
 
+  const chatPrefs = useChatPrefsStore((state) => state.prefs);
+  const hydrateChatPrefs = useChatPrefsStore((state) => state.hydrate);
+  const updateChatPref = useChatPrefsStore((state) => state.updatePref);
+
+  // The chat whose long-press options sheet is open.
+  const [actionChat, setActionChat] = useState<Chat | null>(null);
+  // Ticking clock so timed mutes disappear from the list when they expire.
+  // Starts at 0 so any positive `mutedUntil` reads as muted until the first
+  // effect pass.
+  const [now, setNow] = useState(0);
+
+  useEffect(() => {
+    setNow(Date.now());
+    const interval = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(interval);
+  }, []);
+
   useEffect(() => {
     if (user?.id) hydrateFilters(user.id);
   }, [user?.id, hydrateFilters]);
+
+  useEffect(() => {
+    if (userId) void hydrateChatPrefs(userId);
+  }, [userId, hydrateChatPrefs]);
 
   const load = useCallback(async () => {
     if (!userId) {
@@ -198,6 +260,8 @@ export default function Chats() {
       setChats(convs.map((conversation) => toChat(conversation, userId)));
       // Store the raw server shape so the next launch can restore it.
       void cacheConversations(userId, convs);
+      // Turn off server mutes whose local timer has run out.
+      void expireChatMutes(convs, userId);
     } catch (e) {
       if (!hasCached) setError((e as Error).message);
     } finally {
@@ -275,6 +339,7 @@ export default function Chats() {
             update.lastMessageSenderId === userId;
         }
         if (update.lastMessageAt !== undefined) {
+          next.lastMessageAt = update.lastMessageAt;
           next.time = update.lastMessageAt
             ? formatChatListTime(update.lastMessageAt)
             : "";
@@ -444,13 +509,94 @@ export default function Chats() {
     setEditingFilter(null);
   };
 
-  const filteredChats = chats.filter((chat) => {
-    if (activeCustomFilter) return activeCustomFilter.chatIds.includes(chat.id);
-    if (filter === "unread") return chat.unreadCount > 0;
-    if (filter === "favorite") return chat.favorite === true;
-    if (filter === "groups") return chat.group === true;
-    return true;
-  });
+  // Apply local preferences (nickname, pin, mute) and drop chats the user
+  // removed from this device; a newer message brings the chat back.
+  const decoratedChats = useMemo(() => {
+    return chats
+      .filter((chat) => {
+        const pref = chatPrefs[chat.participantId];
+        if (!pref?.hiddenAt) return true;
+        return (chat.lastMessageAt ?? 0) > pref.hiddenAt;
+      })
+      .map((chat) => {
+        const pref = chatPrefs[chat.participantId];
+        return {
+          ...chat,
+          name: pref?.nickname?.trim() || chat.name,
+          pinned: pref?.pinned === true,
+          muted: isChatMuted(pref, now) || chat.serverMuted === true,
+        };
+      });
+  }, [chats, chatPrefs, now]);
+
+  const filteredChats = useMemo(() => {
+    const visible = decoratedChats.filter((chat) => {
+      if (activeCustomFilter) {
+        return activeCustomFilter.chatIds.includes(chat.id);
+      }
+      if (filter === "unread") return chat.unreadCount > 0;
+      if (filter === "favorite") return chat.favorite === true;
+      if (filter === "groups") return chat.group === true;
+      return true;
+    });
+    // Pinned chats float to the top; sort is stable so they keep their order.
+    return [...visible].sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  }, [decoratedChats, activeCustomFilter, filter]);
+
+  const actionPref = actionChat
+    ? chatPrefs[actionChat.participantId]
+    : undefined;
+  const actionTarget: ChatActionTarget | null = actionChat
+    ? {
+        conversationId: actionChat.id,
+        participantId: actionChat.participantId,
+        name: actionPref?.nickname?.trim() || actionChat.name,
+        nickname: actionPref?.nickname?.trim() || null,
+        pinned: actionPref?.pinned === true,
+        muted: isChatMuted(actionPref, now) || actionChat.serverMuted === true,
+      }
+    : null;
+
+  const handleTogglePin = async () => {
+    if (!userId || !actionChat) return;
+    await updateChatPref(userId, actionChat.participantId, {
+      pinned: !(actionPref?.pinned === true),
+    });
+  };
+
+  const handleMuteChat = async (mutedUntil: number | null) => {
+    if (!userId || !actionChat) return;
+    const target = actionChat;
+    await updateChatPref(userId, target.participantId, { mutedUntil });
+    // Reflect the change immediately; the server flag is what actually stops
+    // push and email notifications.
+    setChats((previous) =>
+      previous.map((chat) =>
+        chat.id === target.id
+          ? { ...chat, serverMuted: mutedUntil !== null }
+          : chat
+      )
+    );
+    await setConversationMuted(target.id, mutedUntil !== null);
+  };
+
+  const handleRenameChat = async (nickname: string | null) => {
+    if (!userId || !actionChat) return;
+    await updateChatPref(userId, actionChat.participantId, { nickname });
+  };
+
+  const handleDeleteChat = async () => {
+    if (!userId || !actionChat) return;
+    const target = actionChat;
+    await updateChatPref(userId, target.participantId, {
+      hiddenAt: Date.now(),
+    });
+    setChats((previous) => previous.filter((chat) => chat.id !== target.id));
+    await Promise.all([
+      clearCachedMessages(target.id),
+      removeCachedConversation(userId, target.id),
+    ]);
+  };
 
   const renderItem = ({ item }: { item: Chat }) => (
     <ChatItem
@@ -463,6 +609,7 @@ export default function Chats() {
           `/chat/${item.id}?name=${encodeURIComponent(item.name)}&firstName=${encodeURIComponent(item.firstName ?? "")}&lastName=${encodeURIComponent(item.lastName ?? "")}&userId=${encodeURIComponent(item.participantId)}` as any
         );
       }}
+      onLongPress={() => setActionChat(item)}
     />
   );
 
@@ -626,11 +773,21 @@ export default function Chats() {
 
       <FilterSheet
         visible={filterSheetOpen}
-        chats={chats.map((chat) => ({ id: chat.id, name: chat.name }))}
+        chats={decoratedChats.map((chat) => ({ id: chat.id, name: chat.name }))}
         initialFilter={editingFilter}
         onSave={handleSaveFilter}
         onDelete={editingFilter ? handleDeleteFilter : undefined}
         onClose={closeFilterSheet}
+      />
+
+      <ChatActionsSheet
+        visible={actionChat !== null}
+        target={actionTarget}
+        onClose={() => setActionChat(null)}
+        onTogglePin={handleTogglePin}
+        onMute={handleMuteChat}
+        onRename={handleRenameChat}
+        onDelete={handleDeleteChat}
       />
     </View>
   );
