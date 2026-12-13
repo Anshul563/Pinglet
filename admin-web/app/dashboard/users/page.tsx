@@ -1,8 +1,7 @@
 "use client"
 
-import { useState } from "react"
-import { useAuth } from "@/lib/auth"
-import { apiGet } from "@/lib/auth"
+import { useCallback, useEffect, useState } from "react"
+import { apiGet, apiUrl, useAuth } from "@/lib/auth"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -20,27 +19,73 @@ type SearchUser = {
   username: string | null
   firstName: string | null
   lastName: string | null
-  email?: string
-  role?: string
+  email: string
+  role: string
+  avatarKey: string | null
+}
+
+function UserAvatar({ user }: { user: SearchUser }) {
+  const [imageFailed, setImageFailed] = useState(false)
+  const initials = (
+    user.firstName?.trim().charAt(0) ||
+    user.username?.charAt(0) ||
+    user.email.charAt(0) ||
+    "?"
+  ).toUpperCase()
+  const avatarPath = user.avatarKey
+    ?.split("/")
+    .map(encodeURIComponent)
+    .join("/")
+
+  return (
+    <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-sm font-medium text-primary">
+      {avatarPath && !imageFailed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={apiUrl(`/api/avatars/${avatarPath}`)}
+          alt={`${user.firstName ?? user.username ?? "User"} profile`}
+          className="h-full w-full object-cover"
+          onError={() => setImageFailed(true)}
+        />
+      ) : (
+        initials
+      )}
+    </div>
+  )
 }
 
 export default function UsersPage() {
   const [users, setUsers] = useState<SearchUser[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
+  const [error, setError] = useState<string | null>(null)
   const { state } = useAuth()
 
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async (query: string) => {
     setLoading(true)
+    setError(null)
     try {
-      const data = await apiGet<SearchUser[]>(`/api/usernames/search?q=${encodeURIComponent(search)}`)
+      const data = await apiGet<SearchUser[]>(
+        `/api/admin/users?q=${encodeURIComponent(query.trim())}`
+      )
       setUsers(Array.isArray(data) ? data : [])
-    } catch {
+    } catch (fetchError) {
       setUsers([])
+      setError(
+        fetchError instanceof Error
+          ? fetchError.message
+          : "Could not load users. Please try again."
+      )
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    // Load the directory when the page first opens.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void fetchUsers("")
+  }, [fetchUsers])
 
   const isAdmin = state.user?.role === "admin"
 
@@ -59,12 +104,15 @@ export default function UsersPage() {
       <div className="flex flex-col lg:flex-row gap-4">
         <div className="flex-1">
           <Input
-            placeholder="Search users by username or email..."
+            placeholder="Search users by username, name, or email..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void fetchUsers(search)
+            }}
           />
         </div>
-        <Button onClick={fetchUsers} disabled={loading}>
+        <Button onClick={() => void fetchUsers(search)} disabled={loading}>
           {loading ? "Loading..." : "Search"}
         </Button>
       </div>
@@ -86,9 +134,7 @@ export default function UsersPage() {
             {users.map((user) => (
               <TableRow key={user.id}>
                 <TableCell>
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-primary text-sm font-medium">
-                    {user.username?.charAt(0).toUpperCase() ?? "?"}
-                  </div>
+                  <UserAvatar user={user} />
                 </TableCell>
                 <TableCell className="font-medium">{user.username ?? "—"}</TableCell>
                 <TableCell>
@@ -113,7 +159,13 @@ export default function UsersPage() {
             {users.length === 0 && (
               <TableRow>
                 <TableCell colSpan={isAdmin ? 7 : 6} className="text-center py-8 text-muted-foreground">
-                  No users found.
+                  {loading
+                    ? "Loading users…"
+                    : error
+                      ? error
+                      : search.trim()
+                        ? "No users found."
+                        : "No users yet."}
                 </TableCell>
               </TableRow>
             )}

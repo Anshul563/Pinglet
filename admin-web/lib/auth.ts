@@ -18,13 +18,92 @@ type AuthState = {
 }
 
 type AuthActions = {
-  login: (token: string, user: User) => void
+  login: (token: string, refreshToken: string, user: User) => void
   logout: () => void
   setUser: (user: User) => void
 }
 
 export const AUTH_STORAGE_KEY = "pinglet_admin_token"
+export const REFRESH_STORAGE_KEY = "pinglet_admin_refresh_token"
 const USER_STORAGE_KEY = "pinglet_admin_user"
+const AUTH_REFRESHED_EVENT = "pinglet-admin:auth-refreshed"
+const AUTH_EXPIRED_EVENT = "pinglet-admin:auth-expired"
+
+type AuthResponse = {
+  accessToken: string
+  refreshToken: string
+  user: User
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null
+}
+
+function parseUser(value: unknown): User {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    typeof value.firstName !== "string" ||
+    typeof value.lastName !== "string" ||
+    typeof value.email !== "string"
+  ) {
+    throw new Error("Invalid user in authentication response")
+  }
+  return {
+    id: value.id,
+    firstName: value.firstName,
+    lastName: value.lastName,
+    email: value.email,
+    role: typeof value.role === "string" ? value.role : "user",
+    username: typeof value.username === "string" ? value.username : null,
+  }
+}
+
+function parseAuthResponse(value: unknown): AuthResponse {
+  const envelope = isRecord(value) ? value : null
+  const payload =
+    envelope && isRecord(envelope.data) ? envelope.data : envelope
+  if (
+    !payload ||
+    typeof payload.accessToken !== "string" ||
+    typeof payload.refreshToken !== "string"
+  ) {
+    throw new Error("Invalid authentication response")
+  }
+  return {
+    accessToken: payload.accessToken,
+    refreshToken: payload.refreshToken,
+    user: parseUser(payload.user),
+  }
+}
+
+function clearStoredAuth() {
+  if (typeof window === "undefined") return
+  window.localStorage.removeItem(AUTH_STORAGE_KEY)
+  window.localStorage.removeItem(REFRESH_STORAGE_KEY)
+  window.localStorage.removeItem(USER_STORAGE_KEY)
+}
+
+function readStoredAuth(): AuthState {
+  const token = window.localStorage.getItem(AUTH_STORAGE_KEY)
+  const refreshToken = window.localStorage.getItem(REFRESH_STORAGE_KEY)
+  const userRaw = window.localStorage.getItem(USER_STORAGE_KEY)
+  if (!token || !refreshToken || !userRaw) {
+    if (token || refreshToken || userRaw) clearStoredAuth()
+    return { user: null, token: null, isLoading: false }
+  }
+
+  try {
+    return {
+      user: parseUser(JSON.parse(userRaw) as unknown),
+      token,
+      isLoading: false,
+    }
+  } catch {
+    clearStoredAuth()
+    return { user: null, token: null, isLoading: false }
+  }
+}
 
 const defaultState: AuthState = {
   user: null,
@@ -53,34 +132,43 @@ export function AuthProvider({
       return defaultState
     }
 
-    const token = window.localStorage.getItem(AUTH_STORAGE_KEY)
-    const userRaw = window.localStorage.getItem(USER_STORAGE_KEY)
-    if (!token || !userRaw) {
-      return { user: null, token: null, isLoading: false }
-    }
-
-    try {
-      return {
-        user: JSON.parse(userRaw) as User,
-        token,
-        isLoading: false,
-      }
-    } catch {
-      window.localStorage.removeItem(AUTH_STORAGE_KEY)
-      window.localStorage.removeItem(USER_STORAGE_KEY)
-      return { user: null, token: null, isLoading: false }
-    }
+    return readStoredAuth()
   })
 
-  const login = React.useCallback((token: string, user: User) => {
+  React.useEffect(() => {
+    const syncAuth = () => setState(readStoredAuth())
+    const expireAuth = () =>
+      setState({ user: null, token: null, isLoading: false })
+    const handleStorage = (event: StorageEvent) => {
+      if (
+        event.key === AUTH_STORAGE_KEY ||
+        event.key === REFRESH_STORAGE_KEY ||
+        event.key === USER_STORAGE_KEY ||
+        event.key === null
+      ) {
+        syncAuth()
+      }
+    }
+
+    window.addEventListener(AUTH_REFRESHED_EVENT, syncAuth)
+    window.addEventListener(AUTH_EXPIRED_EVENT, expireAuth)
+    window.addEventListener("storage", handleStorage)
+    return () => {
+      window.removeEventListener(AUTH_REFRESHED_EVENT, syncAuth)
+      window.removeEventListener(AUTH_EXPIRED_EVENT, expireAuth)
+      window.removeEventListener("storage", handleStorage)
+    }
+  }, [])
+
+  const login = React.useCallback((token: string, refreshToken: string, user: User) => {
     localStorage.setItem(AUTH_STORAGE_KEY, token)
+    localStorage.setItem(REFRESH_STORAGE_KEY, refreshToken)
     localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user))
     setState({ user, token, isLoading: false })
   }, [])
 
   const logout = React.useCallback(() => {
-    localStorage.removeItem(AUTH_STORAGE_KEY)
-    localStorage.removeItem(USER_STORAGE_KEY)
+    clearStoredAuth()
     setState({ user: null, token: null, isLoading: false })
   }, [])
 
@@ -104,9 +192,69 @@ export class ApiError extends Error {
 }
 
 const API_BASE_URL = "https://backend.anshulshakya18168.workers.dev"
+let refreshPromise: Promise<boolean> | null = null
 
 export function apiUrl(path: string): string {
   return `${API_BASE_URL}${path}`
+}
+
+function dispatchAuthEvent(name: string) {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(name))
+  }
+}
+
+export async function refreshAdminSession(): Promise<boolean> {
+  if (refreshPromise) return refreshPromise
+
+  refreshPromise = (async () => {
+    const refreshToken =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(REFRESH_STORAGE_KEY)
+        : null
+    if (!refreshToken) {
+      clearStoredAuth()
+      dispatchAuthEvent(AUTH_EXPIRED_EVENT)
+      return false
+    }
+
+    let response: Response
+    try {
+      response = await fetch(apiUrl("/api/auth/refresh"), {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ refreshToken }),
+      })
+    } catch {
+      throw new ApiError(0, "Network error while refreshing your session")
+    }
+
+    if (response.status === 401) {
+      clearStoredAuth()
+      dispatchAuthEvent(AUTH_EXPIRED_EVENT)
+      return false
+    }
+    if (!response.ok) {
+      throw await responseError(response, "Session refresh failed")
+    }
+
+    const auth = parseAuthResponse(await response.json() as unknown)
+    window.localStorage.setItem(AUTH_STORAGE_KEY, auth.accessToken)
+    window.localStorage.setItem(REFRESH_STORAGE_KEY, auth.refreshToken)
+    window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(auth.user))
+    dispatchAuthEvent(AUTH_REFRESHED_EVENT)
+    return true
+  })()
+
+  const currentRefresh = refreshPromise
+  try {
+    return await currentRefresh
+  } finally {
+    if (refreshPromise === currentRefresh) refreshPromise = null
+  }
 }
 
 async function request(
@@ -118,51 +266,68 @@ async function request(
   if (init.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json")
   }
+  const authEndpoint =
+    String(input).includes("/api/auth/login") ||
+    String(input).includes("/api/auth/refresh")
   if (typeof window !== "undefined") {
     const token = window.localStorage.getItem(AUTH_STORAGE_KEY)
-    if (token && !headers.has("Authorization")) {
+    if (token && !headers.has("Authorization") && !authEndpoint) {
       headers.set("Authorization", `Bearer ${token}`)
     }
   }
-  const response = await fetch(`${API_BASE_URL}${input}`, {
+  const url = input instanceof Request || input instanceof URL
+    ? input
+    : `${API_BASE_URL}${input}`
+  const retryInput = input instanceof Request ? input.clone() : url
+  let response = await fetch(url, {
     ...init,
     headers,
   })
-  if (response.status >= 400) {
-    let message = `Request failed (${response.status})`
-    try {
-      const body = await response.json()
-      message = body?.message ?? message
-    } catch {
-      // ignore
+
+  if (response.status === 401 && headers.has("Authorization") && !authEndpoint) {
+    const requestAuthorization = headers.get("Authorization")
+    const latestToken =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem(AUTH_STORAGE_KEY)
+        : null
+    const refreshed =
+      latestToken && requestAuthorization !== `Bearer ${latestToken}`
+        ? true
+        : await refreshAdminSession()
+    if (refreshed) {
+      const retryHeaders = new Headers(headers)
+      const refreshedToken = window.localStorage.getItem(AUTH_STORAGE_KEY)
+      if (refreshedToken) {
+        retryHeaders.set("Authorization", `Bearer ${refreshedToken}`)
+      }
+      response = await fetch(retryInput, { ...init, headers: retryHeaders })
     }
-    throw new ApiError(response.status, message)
   }
+
+  if (!response.ok) throw await responseError(response, "Request failed")
   return response
+}
+
+async function responseError(response: Response, prefix: string): Promise<ApiError> {
+  let message = `${prefix} (${response.status})`
+  try {
+    const body = await response.json()
+    message = body?.message ?? message
+  } catch {
+    // Keep the HTTP status when the server does not return JSON.
+  }
+  return new ApiError(response.status, message)
 }
 
 export async function apiLogin(
   identifier: string,
   password: string
-): Promise<{ accessToken: string; user: User }> {
+): Promise<AuthResponse> {
   const response = await request("/api/auth/login", {
     method: "POST",
     body: JSON.stringify({ identifier, password }),
   })
-  const data = await response.json()
-  // Backend wraps response in { data: { accessToken, user } }
-  const payload = data.data ?? data
-  return {
-    accessToken: payload.accessToken,
-    user: {
-      id: payload.user.id,
-      firstName: payload.user.firstName,
-      lastName: payload.user.lastName,
-      email: payload.user.email,
-      role: payload.user.role ?? "user",
-      username: payload.user.username ?? null,
-    },
-  }
+  return parseAuthResponse(await response.json() as unknown)
 }
 
 export async function apiGet<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
@@ -211,23 +376,9 @@ export async function apiDelete<T = unknown>(path: string, init: RequestInit = {
 export async function apiUploadFile(path: string, file: File): Promise<void> {
   const headers = new Headers()
   headers.set("Content-Type", file.type)
-  if (typeof window !== "undefined") {
-    const token = window.localStorage.getItem(AUTH_STORAGE_KEY)
-    if (token) headers.set("Authorization", `Bearer ${token}`)
-  }
-  const response = await fetch(apiUrl(path), {
+  await request(path, {
     method: "PUT",
     headers,
     body: file,
   })
-  if (!response.ok) {
-    let message = `Upload failed (${response.status})`
-    try {
-      const body = await response.json()
-      message = body?.message ?? message
-    } catch {
-      // ignore
-    }
-    throw new ApiError(response.status, message)
-  }
 }

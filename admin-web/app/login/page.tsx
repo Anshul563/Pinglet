@@ -24,12 +24,12 @@ export default function LoginPage() {
     setError("")
     setLoading(true)
     try {
-      const { accessToken, user } = await apiLogin(identifier, password)
+      const { accessToken, refreshToken, user } = await apiLogin(identifier, password)
       if (user.role !== "admin") {
         setError("This account does not have admin access.")
         return
       }
-      actions.login(accessToken, user)
+      actions.login(accessToken, refreshToken, user)
       router.push("/dashboard")
     } catch (err) {
       if (err instanceof Error) {

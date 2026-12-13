@@ -1,4 +1,12 @@
-import { ApiError, AUTH_STORAGE_KEY, apiGet, apiPost, apiUrl } from "@/lib/auth"
+import {
+  ApiError,
+  AUTH_STORAGE_KEY,
+  apiDelete,
+  apiGet,
+  apiPost,
+  apiUrl,
+  refreshAdminSession,
+} from "@/lib/auth"
 import { bytesToHex } from "@noble/hashes/utils.js"
 import { sha256 } from "@noble/hashes/sha2.js"
 
@@ -164,7 +172,8 @@ async function uploadMultipartApk(
 function uploadMultipartPart(
   path: string,
   body: Blob,
-  onProgress: (loaded: number) => void
+  onProgress: (loaded: number) => void,
+  hasRetried = false
 ): Promise<{ partNumber: number; etag: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
@@ -182,6 +191,20 @@ function uploadMultipartPart(
     }
 
     xhr.onload = () => {
+      if (xhr.status === 401 && !hasRetried) {
+        void refreshAdminSession().then(
+          (refreshed) => {
+            if (!refreshed) {
+              reject(new ApiError(401, "Your session has expired. Please sign in again."))
+              return
+            }
+            void uploadMultipartPart(path, body, onProgress, true).then(resolve, reject)
+          },
+          reject
+        )
+        return
+      }
+
       if (xhr.status < 200 || xhr.status >= 300) {
         reject(new ApiError(xhr.status, readErrorMessage(xhr)))
         return
@@ -217,20 +240,9 @@ async function cancelMultipartUpload(
   multipartPath: string,
   uploadId: string
 ): Promise<void> {
-  const token =
-    typeof window !== "undefined"
-      ? window.localStorage.getItem(AUTH_STORAGE_KEY)
-      : null
-  const response = await fetch(
-    apiUrl(`${multipartPath}?uploadId=${encodeURIComponent(uploadId)}`),
-    {
-      method: "DELETE",
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    }
+  await apiDelete(
+    `${multipartPath}?uploadId=${encodeURIComponent(uploadId)}`
   )
-  if (!response.ok) {
-    throw new ApiError(response.status, `Multipart cleanup failed (${response.status})`)
-  }
 }
 
 function readErrorMessage(xhr: XMLHttpRequest): string {
