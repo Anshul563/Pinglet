@@ -9,6 +9,7 @@ import {
   Keyboard,
   type TextInputInstance,
 } from "react-native";
+import { Image } from "expo-image";
 import { useRef, useState, useCallback, useEffect } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
@@ -21,6 +22,42 @@ import * as Haptics from "expo-haptics";
 import { useTheme } from "@/context/ThemeContext";
 import { router } from "expo-router";
 import { searchUsers, openDirectChat, type ChatUser } from "@/lib/chat";
+import { toAbsoluteAvatarUrl } from "@/lib/avatars";
+
+function SearchResultAvatar({
+  user,
+  initials,
+}: {
+  user: ChatUser;
+  initials: string;
+}) {
+  const { theme } = useTheme();
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const avatarUrl = toAbsoluteAvatarUrl(user.avatarUrl);
+  const showAvatar = Boolean(avatarUrl) && avatarUrl !== failedUrl;
+
+  return (
+    <View style={[styles.avatar, { backgroundColor: theme.accentSoft }]}>
+      {showAvatar && avatarUrl ? (
+        <Image
+          source={{ uri: avatarUrl }}
+          style={styles.avatarImage}
+          contentFit="cover"
+          recyclingKey={user.id}
+          transition={120}
+          onError={() => setFailedUrl(avatarUrl)}
+        />
+      ) : (
+        <Text
+          style={[styles.avatarInitials, { color: theme.accent }]}
+          maxFontSizeMultiplier={1.2}
+        >
+          {initials || "?"}
+        </Text>
+      )}
+    </View>
+  );
+}
 
 export default function SearchScreen() {
   const { theme } = useTheme();
@@ -257,14 +294,7 @@ export default function SearchScreen() {
                 accessibilityHint="Opens a direct chat"
                 accessibilityState={{ busy: isOpening }}
               >
-                <View style={[styles.avatar, { backgroundColor: theme.accent }]}>
-                  <Text
-                    style={[styles.avatarInitials, { color: theme.white }]}
-                    maxFontSizeMultiplier={1.2}
-                  >
-                    {initials}
-                  </Text>
-                </View>
+                <SearchResultAvatar user={item} initials={initials} />
                 <View style={styles.rowBody}>
                   <Text
                     style={[styles.rowName, { color: theme.text }]}
@@ -433,8 +463,13 @@ const styles = StyleSheet.create({
     width: AVATAR_SIZE,
     height: AVATAR_SIZE,
     borderRadius: AVATAR_SIZE / 2,
+    overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
+  },
+  avatarImage: {
+    width: "100%",
+    height: "100%",
   },
   avatarInitials: {
     fontSize: 16,

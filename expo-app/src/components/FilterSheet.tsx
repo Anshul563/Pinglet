@@ -4,7 +4,6 @@ import {
   Alert,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -133,7 +132,7 @@ export function FilterSheet({
         accessibilityLabel="Close filter editor"
       />
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "height" : undefined}
+        behavior="height"
         style={styles.keyboardView}
         pointerEvents="box-none"
       >

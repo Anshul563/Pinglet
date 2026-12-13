@@ -34,7 +34,6 @@ function TabButton({
   onPress,
   circular = false,
   theme,
-  tabButtonSelectedStyle,
 }: {
   label: string;
   icon: any;
@@ -42,10 +41,14 @@ function TabButton({
   onPress: () => void;
   circular?: boolean;
   theme: any;
-  tabButtonSelectedStyle?: any;
 }) {
-  const iconColor = selected ? theme.accent : theme.text;
-  const labelColor = selected ? theme.accent : theme.text;
+  const inactiveColor = theme.name === "light" ? theme.muted : theme.text;
+  const iconColor = selected ? theme.accent : inactiveColor;
+  const labelColor = selected ? theme.accent : inactiveColor;
+  const selectedStyle =
+    theme.name === "light"
+      ? { backgroundColor: theme.accentSoft, borderColor: theme.accent }
+      : { backgroundColor: theme.surface, borderColor: theme.selectedBorder };
 
   return (
     <Pressable
@@ -56,9 +59,10 @@ function TabButton({
       style={[
         circular ? styles.searchButton : styles.tabButton,
         selected &&
-          (circular
-            ? styles.searchButtonSelected
-            : [styles.tabButtonSelected, tabButtonSelectedStyle]),
+          [
+            circular ? styles.searchButtonSelected : styles.tabButtonSelected,
+            selectedStyle,
+          ],
       ]}
     >
       <HugeiconsIcon
@@ -127,10 +131,6 @@ function PingletTabBar({ state, descriptors, insets }: any) {
         onPress={onPress}
         circular={circular}
         theme={theme}
-        tabButtonSelectedStyle={[
-          styles.tabButtonSelected,
-          { backgroundColor: theme.surface, borderColor: theme.selectedBorder },
-        ]}
       />
     );
   };

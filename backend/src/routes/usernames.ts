@@ -34,7 +34,8 @@ usernameRoutes.get("/search", requireAuth, async (c) => {
       id: usersTable.id,
       username: usernamesTable.username,
       firstName: usersTable.first_name,
-      lastName: usersTable.last_name
+      lastName: usersTable.last_name,
+      avatarUrl: profilesTable.avatar_key
     })
     .from(usernamesTable)
     .innerJoin(usersTable, eq(usersTable.id, usernamesTable.user_id))

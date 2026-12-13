@@ -47,7 +47,7 @@ export function TopAppBar({
       <View style={styles.left}>
         <Image
           source={require("@/assets/images/Pinglet.png")}
-          style={styles.logo}
+          style={[styles.logo, { tintColor: theme.accent }]}
           contentFit="contain"
         />
         <View style={styles.brand}>

@@ -3,7 +3,6 @@ import {
   Alert,
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -141,7 +140,7 @@ export function ChatActionsSheet({
         accessibilityLabel="Close chat options"
       />
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "height" : undefined}
+        behavior="height"
         style={styles.keyboardView}
         pointerEvents="box-none"
       >
