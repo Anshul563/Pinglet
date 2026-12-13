@@ -526,6 +526,7 @@ export default function ChatScreen() {
         return;
       }
 
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       setHighlightedMessageId(messageId);
       // Restart the blink when the same reply is tapped again.
       setHighlightNonce((nonce) => nonce + 1);
@@ -1870,10 +1871,14 @@ export default function ChatScreen() {
               style={[styles.jumpWrap, { bottom: composerHeight + 8 }]}
             >
               <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => scrollToBottom(true)}
+                activeOpacity={0.8}
+                onPress={() => {
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  scrollToBottom(true);
+                }}
                 style={[
                   styles.jumpButton,
+                  newMessageCount > 0 ? styles.jumpButtonWithCount : null,
                   newMessageCount > 0
                     ? {
                         backgroundColor: palette.accent,
@@ -1895,13 +1900,13 @@ export default function ChatScreen() {
               >
                 <HugeiconsIcon
                   icon={ArrowDown01Icon}
-                  size={16}
+                  size={20}
                   color={
                     newMessageCount > 0
                       ? readableOn(palette.accent)
                       : palette.accent
                   }
-                  strokeWidth={2.2}
+                  strokeWidth={2.4}
                 />
                 {newMessageCount > 0 ? (
                   <Text
@@ -2114,19 +2119,23 @@ const styles = StyleSheet.create({
   jumpButton: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    borderWidth: StyleSheet.hairlineWidth,
+    justifyContent: "center",
+    gap: 7,
+    height: 42,
+    minWidth: 42,
     borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    borderWidth: StyleSheet.hairlineWidth,
     shadowColor: "#000",
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 4,
+    shadowOpacity: 0.22,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  jumpButtonWithCount: {
+    paddingHorizontal: 16,
   },
   jumpButtonText: {
-    fontSize: 12,
+    fontSize: 13,
     fontFamily: "OutfitSemiBold",
     fontWeight: "600",
     letterSpacing: 0.1,
