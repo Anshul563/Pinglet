@@ -2073,7 +2073,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 0,
     right: 0,
-    alignItems: "flex-end",
+    alignItems: "center",
     paddingHorizontal: 16,
     zIndex: 9,
   },
