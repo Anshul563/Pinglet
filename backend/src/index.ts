@@ -14,6 +14,7 @@ import { adminThemeRoutes } from "./routes/admin/themes";
 import { appReleaseRoutes } from "./routes/app-releases";
 import { adminAppReleaseRoutes } from "./routes/admin/app-releases";
 import { adminUserRoutes } from "./routes/admin/users";
+import { adminDashboardRoutes } from "./routes/admin/dashboard";
 import type { AppEnv } from "./types";
 import { ApiResponse } from "./utils/api-response";
 
@@ -68,6 +69,7 @@ app.route("/api/notifications", notificationRoutes);
 app.route("/api/avatars", avatarRoutes);
 app.route("/api/admin/notifications", adminRoutes);
 app.route("/api/admin/users", adminUserRoutes);
+app.route("/api/admin/dashboard", adminDashboardRoutes);
 app.route("/api", themeRoutes);
 app.route("/api/admin/themes", adminThemeRoutes);
 app.route("/app", appReleaseRoutes);
