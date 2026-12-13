@@ -16,6 +16,7 @@ export const MUTE_FOREVER = Number.MAX_SAFE_INTEGER;
 
 export type ChatPref = {
   pinned?: boolean;
+  favorite?: boolean;
   nickname?: string | null;
   /** Absolute timestamp; `MUTE_FOREVER` means muted until turned off. */
   mutedUntil?: number | null;
@@ -46,6 +47,7 @@ function isChatPref(value: unknown): value is ChatPref {
   const pref = value as ChatPref;
   return (
     (pref.pinned === undefined || typeof pref.pinned === "boolean") &&
+    (pref.favorite === undefined || typeof pref.favorite === "boolean") &&
     (pref.nickname === undefined ||
       pref.nickname === null ||
       typeof pref.nickname === "string") &&
@@ -70,6 +72,7 @@ export function isChatMuted(
 function normalizePref(merged: ChatPref): ChatPref | null {
   const pref: ChatPref = {};
   if (merged.pinned) pref.pinned = true;
+  if (merged.favorite) pref.favorite = true;
   const nickname = merged.nickname?.trim();
   if (nickname) pref.nickname = nickname;
   if (typeof merged.mutedUntil === "number" && merged.mutedUntil > Date.now()) {

@@ -4,6 +4,7 @@ import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import PinIcon from "@hugeicons/core-free-icons/PinIcon";
+import StarIcon from "@hugeicons/core-free-icons/StarIcon";
 import BellOffIcon from "@hugeicons/core-free-icons/BellOffIcon";
 import { useTheme } from "@/context/ThemeContext";
 import { toAbsoluteAvatarUrl } from "@/lib/avatars";
@@ -20,6 +21,7 @@ type Chat = {
   lastMessageIsMine?: boolean;
   online?: boolean;
   pinned?: boolean;
+  favorite?: boolean;
   muted?: boolean;
 };
 
@@ -71,7 +73,7 @@ export function ChatItem({
       delayLongPress={350}
       activeOpacity={0.7}
       accessibilityRole="button"
-      accessibilityLabel={`${chat.name}${unread ? `, ${chat.unreadCount} unread` : ""}${chat.muted ? ", muted" : ""}${chat.pinned ? ", pinned" : ""}. ${preview}`}
+      accessibilityLabel={`${chat.name}${unread ? `, ${chat.unreadCount} unread` : ""}${chat.muted ? ", muted" : ""}${chat.pinned ? ", pinned" : ""}${chat.favorite ? ", favorite" : ""}. ${preview}`}
       accessibilityHint={
         onLongPress
           ? "Opens this chat. Long press for pin, mute, nickname and delete options"
@@ -120,11 +122,19 @@ export function ChatItem({
           >
             {chat.name}
           </Text>
-          {chat.pinned || chat.muted ? (
+          {chat.pinned || chat.favorite || chat.muted ? (
             <View style={styles.badges}>
               {chat.pinned ? (
                 <HugeiconsIcon
                   icon={PinIcon}
+                  size={13}
+                  color={theme.accent}
+                  strokeWidth={2.2}
+                />
+              ) : null}
+              {chat.favorite ? (
+                <HugeiconsIcon
+                  icon={StarIcon}
                   size={13}
                   color={theme.accent}
                   strokeWidth={2.2}

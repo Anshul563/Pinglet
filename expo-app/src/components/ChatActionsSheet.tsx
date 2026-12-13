@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import PinIcon from "@hugeicons/core-free-icons/PinIcon";
 import PinOffIcon from "@hugeicons/core-free-icons/PinOffIcon";
+import StarIcon from "@hugeicons/core-free-icons/StarIcon";
 import BellOffIcon from "@hugeicons/core-free-icons/BellOffIcon";
 import UserPenIcon from "@hugeicons/core-free-icons/UserPenIcon";
 import Delete02Icon from "@hugeicons/core-free-icons/Delete02Icon";
@@ -33,6 +34,7 @@ export type ChatActionTarget = {
   name: string;
   nickname: string | null;
   pinned: boolean;
+  favorite: boolean;
   muted: boolean;
 };
 
@@ -43,6 +45,7 @@ export function ChatActionsSheet({
   target,
   onClose,
   onTogglePin,
+  onToggleFavorite,
   onMute,
   onRename,
   onDelete,
@@ -51,6 +54,7 @@ export function ChatActionsSheet({
   target: ChatActionTarget | null;
   onClose: () => void;
   onTogglePin: () => void;
+  onToggleFavorite: () => void;
   onMute: (mutedUntil: number | null) => void;
   onRename: (nickname: string | null) => void;
   onDelete: () => void;
@@ -194,6 +198,15 @@ export function ChatActionsSheet({
                 icon={target?.pinned ? PinOffIcon : PinIcon}
                 label={target?.pinned ? "Unpin chat" : "Pin chat"}
                 onPress={() => run(onTogglePin)}
+              />
+              <ActionRow
+                icon={StarIcon}
+                label={
+                  target?.favorite
+                    ? "Remove from favorites"
+                    : "Add to favorites"
+                }
+                onPress={() => run(onToggleFavorite)}
               />
               <ActionRow
                 icon={BellOffIcon}

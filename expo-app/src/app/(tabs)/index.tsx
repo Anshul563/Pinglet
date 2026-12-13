@@ -524,6 +524,7 @@ export default function Chats() {
           ...chat,
           name: pref?.nickname?.trim() || chat.name,
           pinned: pref?.pinned === true,
+          favorite: pref?.favorite === true || chat.favorite === true,
           muted: isChatMuted(pref, now) || chat.serverMuted === true,
         };
       });
@@ -553,6 +554,8 @@ export default function Chats() {
         name: actionPref?.nickname?.trim() || actionChat.name,
         nickname: actionPref?.nickname?.trim() || null,
         pinned: actionPref?.pinned === true,
+        favorite:
+          actionPref?.favorite === true || actionChat.favorite === true,
         muted: isChatMuted(actionPref, now) || actionChat.serverMuted === true,
       }
     : null;
@@ -561,6 +564,13 @@ export default function Chats() {
     if (!userId || !actionChat) return;
     await updateChatPref(userId, actionChat.participantId, {
       pinned: !(actionPref?.pinned === true),
+    });
+  };
+
+  const handleToggleFavorite = async () => {
+    if (!userId || !actionChat) return;
+    await updateChatPref(userId, actionChat.participantId, {
+      favorite: !(actionPref?.favorite === true),
     });
   };
 
@@ -785,6 +795,7 @@ export default function Chats() {
         target={actionTarget}
         onClose={() => setActionChat(null)}
         onTogglePin={handleTogglePin}
+        onToggleFavorite={handleToggleFavorite}
         onMute={handleMuteChat}
         onRename={handleRenameChat}
         onDelete={handleDeleteChat}
