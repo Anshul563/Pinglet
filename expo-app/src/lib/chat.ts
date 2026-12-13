@@ -36,6 +36,20 @@ export interface ChatReaction {
   userIds: string[];
 }
 
+export interface ChatAttachment {
+  id: string;
+  mimeType: string;
+  width?: number | null;
+  height?: number | null;
+  sizeBytes?: number;
+  /** Server has dropped the file after the recipient viewed it. */
+  deleted?: boolean;
+  /** Device-local copy used to render without hitting the network. */
+  localUri?: string | null;
+  /** Whether this device already copied the image into Pinglet Images. */
+  savedToGallery?: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   senderId: string;
@@ -50,6 +64,8 @@ export interface ChatMessage {
   replyTo?: ChatReplyPreview | null;
   /** Reaction groups for this message, one entry per emoji. */
   reactions?: ChatReaction[];
+  /** Image attached to this message, if any. */
+  attachment?: ChatAttachment | null;
 }
 
 export async function getConversations(): Promise<ChatConversation[] | null> {
@@ -91,11 +107,42 @@ export async function openDirectChat(username: string): Promise<ChatConversation
 export function mergeMessages(...groups: ChatMessage[][]): ChatMessage[] {
   const byId = new Map<string, ChatMessage>();
   for (const group of groups) {
-    for (const message of group) byId.set(message.id, message);
+    for (const message of group) {
+      const previous = byId.get(message.id);
+      byId.set(message.id, mergeLocalAttachment(previous, message));
+    }
   }
   return [...byId.values()].sort(
     (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)
   );
+}
+
+/**
+ * The server never knows about device-local copies of an image. When a fresh
+ * server page replaces a cached message, keep the local URI and gallery flag
+ * so the picture keeps rendering after R2 has dropped it.
+ */
+export function mergeLocalAttachment(
+  previous: ChatMessage | undefined,
+  incoming: ChatMessage
+): ChatMessage {
+  if (!incoming.attachment || !previous?.attachment) return incoming;
+  if (incoming.attachment.localUri) return incoming;
+  if (
+    !previous.attachment.localUri &&
+    previous.attachment.savedToGallery === undefined
+  ) {
+    return incoming;
+  }
+  return {
+    ...incoming,
+    attachment: {
+      ...incoming.attachment,
+      localUri: previous.attachment.localUri ?? null,
+      savedToGallery: previous.attachment.savedToGallery,
+      deleted: previous.attachment.deleted
+    }
+  };
 }
 
 export async function getMessages(
@@ -116,7 +163,12 @@ export async function getMessages(
 
 export async function sendChatMessage(
   conversationId: string,
-  message: { clientMessageId: string; text: string; replyToMessageId?: string }
+  message: {
+    clientMessageId: string;
+    text?: string;
+    attachmentId?: string;
+    replyToMessageId?: string;
+  }
 ): Promise<ChatMessage | null> {
   const result = await apiRequest<ChatMessage>(
     "POST",

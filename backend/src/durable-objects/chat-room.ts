@@ -31,6 +31,15 @@ type ChatReaction = {
   userIds: string[];
 };
 
+/** Snapshot of an uploaded image attached to a message. */
+export type ChatMessageAttachment = {
+  id: string;
+  mimeType: string;
+  width: number | null;
+  height: number | null;
+  sizeBytes: number;
+};
+
 type ChatRoomMessage = {
   id: string;
   senderId: string;
@@ -41,6 +50,7 @@ type ChatRoomMessage = {
   deletedAt: number | null;
   replyTo: ChatReplyPreview | null;
   reactions: ChatReaction[];
+  attachment: ChatMessageAttachment | null;
 };
 
 export const DELETED_MESSAGE_TEXT = "This message was deleted";
@@ -50,6 +60,7 @@ type SendMessageInput = {
   clientMessageId: string;
   text: string;
   replyToMessageId?: string;
+  attachment?: ChatMessageAttachment;
 };
 
 type SendMessageResult = {
@@ -74,6 +85,7 @@ type StoredMessage = {
   reply_to_id: string | null;
   reply_to_sender_id: string | null;
   reply_to_body: string | null;
+  attachment_json: string | null;
 };
 
 type EditMessageInput = {
@@ -142,6 +154,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
           reply_to_id TEXT,
           reply_to_sender_id TEXT,
           reply_to_body TEXT,
+          attachment_json TEXT,
           UNIQUE (sender_id, client_message_id)
         )
       `);
@@ -173,6 +186,11 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       }
       if (!messageColumns.has("reply_to_body")) {
         ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN reply_to_body TEXT");
+      }
+      if (!messageColumns.has("attachment_json")) {
+        ctx.storage.sql.exec(
+          "ALTER TABLE messages ADD COLUMN attachment_json TEXT"
+        );
       }
 
       // One row per (message, user, emoji). A user can add several emoji to a
@@ -254,7 +272,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       ? this.ctx.storage.sql
           .exec<StoredMessage>(
             `SELECT id, sender_id, client_message_id, body, created_at,
-                    edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body
+                    edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body,
+                    attachment_json
              FROM messages
              WHERE created_at < ? OR (created_at = ? AND id < ?)
              ORDER BY created_at DESC, id DESC
@@ -268,7 +287,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       : this.ctx.storage.sql
           .exec<StoredMessage>(
             `SELECT id, sender_id, client_message_id, body, created_at,
-                    edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body
+                    edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body,
+                    attachment_json
              FROM messages
              ORDER BY created_at DESC, id DESC
              LIMIT ?`,
@@ -365,7 +385,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     userId,
     clientMessageId,
     text,
-    replyToMessageId
+    replyToMessageId,
+    attachment
   }: SendMessageInput): Promise<SendMessageResult> {
     const duplicate = this.ctx.storage.sql
       .exec<StoredMessage>(
@@ -394,7 +415,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       ? this.ctx.storage.sql
           .exec<StoredMessage>(
             `SELECT id, sender_id, client_message_id, body, created_at,
-                    edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body
+                    edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body,
+                    attachment_json
              FROM messages WHERE id = ? LIMIT 1`,
             replyToMessageId
           )
@@ -405,7 +427,9 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       id: crypto.randomUUID(),
       sender_id: userId,
       client_message_id: clientMessageId,
-      body: text,
+      // The room schema requires a non-empty body. An image-only message is
+      // stored as a single space and rendered from the attachment instead.
+      body: text.trim().length > 0 ? text : attachment ? " " : text,
       created_at: Date.now(),
       edited_at: null,
       deleted_at: null,
@@ -414,14 +438,15 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       reply_to_body: replyTarget
         ? replyTarget.deleted_at != null
           ? DELETED_MESSAGE_TEXT
-          : replyTarget.body
-        : null
+          : messagePreviewText(replyTarget)
+        : null,
+      attachment_json: attachment ? JSON.stringify(attachment) : null
     };
     this.ctx.storage.sql.exec(
       `INSERT INTO messages
          (id, sender_id, client_message_id, body, created_at,
-          reply_to_id, reply_to_sender_id, reply_to_body)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          reply_to_id, reply_to_sender_id, reply_to_body, attachment_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       stored.id,
       stored.sender_id,
       stored.client_message_id,
@@ -429,7 +454,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       stored.created_at,
       stored.reply_to_id,
       stored.reply_to_sender_id,
-      stored.reply_to_body
+      stored.reply_to_body,
+      stored.attachment_json
     );
 
     const conversationId = this.ctx.id.name as string;
@@ -438,6 +464,9 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     this.ctx.waitUntil(invalidateHistoryCache(this.env, conversationId));
 
     const message = toPublicMessage(stored);
+    // The home list and push notification need a readable preview; an
+    // image-only message has an empty text body.
+    const previewText = messagePreviewText(stored);
     for (const connectedSocket of this.ctx.getWebSockets()) {
       sendMessageEvent(connectedSocket, message);
     }
@@ -461,7 +490,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
           .update(chatConversationsTable)
           .set({
             last_message_id: stored.id,
-            last_message_text: stored.body,
+            last_message_text: previewText,
             last_message_sender_id: userId,
             last_message_at: stored.created_at,
             summary_synced_at: stored.created_at
@@ -512,7 +541,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
             userId,
             payload: {
               conversationId,
-              lastMessage: stored.body,
+              lastMessage: previewText,
               lastMessageAt: stored.created_at,
               lastMessageSenderId: userId,
               unreadCount: 0
@@ -522,7 +551,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
             userId: recipient.userId,
             payload: {
               conversationId,
-              lastMessage: stored.body,
+              lastMessage: previewText,
               lastMessageAt: stored.created_at,
               lastMessageSenderId: userId,
               unreadCount: recipient.unreadCount
@@ -564,7 +593,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
               body:
                 recipient.unreadCount > 1
                   ? `${recipient.unreadCount}+ new messages`
-                  : stored.body,
+                  : previewText,
               data: {
                 conversationId,
                 seq: stored.created_at
@@ -593,7 +622,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     const row = this.ctx.storage.sql
       .exec<StoredMessage>(
         `SELECT id, sender_id, client_message_id, body, created_at,
-                edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body
+                edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body,
+                attachment_json
          FROM messages WHERE id = ? LIMIT 1`,
         messageId
       )
@@ -635,7 +665,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     const row = this.ctx.storage.sql
       .exec<StoredMessage>(
         `SELECT id, sender_id, client_message_id, body, created_at,
-                edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body
+                edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body,
+                attachment_json
          FROM messages WHERE id = ? LIMIT 1`,
         messageId
       )
@@ -681,7 +712,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     const row = this.ctx.storage.sql
       .exec<StoredMessage>(
         `SELECT id, sender_id, client_message_id, body, created_at,
-                edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body
+                edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body,
+                attachment_json
          FROM messages WHERE id = ? LIMIT 1`,
         messageId
       )
@@ -999,13 +1031,19 @@ function toPublicMessage(
   reactions: ChatReaction[] = []
 ): ChatRoomMessage {
   const deleted = row.deleted_at != null;
+  const attachment = parseAttachment(row.attachment_json);
   return {
     id: row.id,
     senderId: row.sender_id,
     clientMessageId: row.client_message_id,
     // Older clients do not know about deletedAt, so give them the tombstone
-    // text instead of an empty bubble.
-    text: deleted ? DELETED_MESSAGE_TEXT : row.body,
+    // text instead of an empty bubble. Image-only messages carry their content
+    // in the attachment and have an empty (space-padded) body.
+    text: deleted
+      ? DELETED_MESSAGE_TEXT
+      : attachment && row.body.trim().length === 0
+        ? ""
+        : row.body,
     createdAt: row.created_at,
     editedAt: row.edited_at ?? null,
     deletedAt: row.deleted_at ?? null,
@@ -1017,8 +1055,40 @@ function toPublicMessage(
             text: row.reply_to_body ?? ""
           }
         : null,
-    reactions
+    reactions,
+    attachment
   };
+}
+
+/** Parse the attachment JSON, tolerating rows written before images existed. */
+function parseAttachment(json: string | null): ChatMessageAttachment | null {
+  if (!json) return null;
+  try {
+    const parsed = JSON.parse(json);
+    if (
+      !parsed ||
+      typeof parsed.id !== "string" ||
+      typeof parsed.mimeType !== "string"
+    ) {
+      return null;
+    }
+    return {
+      id: parsed.id,
+      mimeType: parsed.mimeType,
+      width: typeof parsed.width === "number" ? parsed.width : null,
+      height: typeof parsed.height === "number" ? parsed.height : null,
+      sizeBytes: typeof parsed.sizeBytes === "number" ? parsed.sizeBytes : 0
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Human-readable preview for the chat list and notifications. */
+function messagePreviewText(row: StoredMessage): string {
+  const attachment = parseAttachment(row.attachment_json);
+  if (attachment) return row.body.trim().length > 0 ? row.body : "📷 Photo";
+  return row.body;
 }
 
 function sendMessageEvent(

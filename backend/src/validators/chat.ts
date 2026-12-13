@@ -13,11 +13,21 @@ const MessageTextSchema = z
     message: "Message text cannot be empty"
   });
 
-export const SendMessageSchema = z.object({
-  clientMessageId: z.string().trim().min(1).max(64),
-  text: MessageTextSchema,
-  replyToMessageId: z.string().trim().min(1).max(64).optional()
-});
+export const SendMessageSchema = z
+  .object({
+    clientMessageId: z.string().trim().min(1).max(64),
+    // A message can be an image with no caption, so text is optional when an
+    // attachment is present.
+    text: z.string().max(4000).optional(),
+    attachmentId: z.string().trim().min(1).max(64).optional(),
+    replyToMessageId: z.string().trim().min(1).max(64).optional()
+  })
+  .refine(
+    (value) =>
+      (value.text?.trim().length ?? 0) > 0 ||
+      (value.attachmentId?.length ?? 0) > 0,
+    { message: "A message needs text or an attachment" }
+  );
 
 export const EditMessageSchema = z.object({
   text: MessageTextSchema

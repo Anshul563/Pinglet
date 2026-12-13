@@ -19,6 +19,10 @@
 		{
 			"binding": "APP_RELEASES",
 			"bucket_name": "pinglet-app-releases"
+		},
+		{
+			"binding": "CHAT_IMAGES",
+			"bucket_name": "pinglet-chat-images"
 		}
 	],
 	"d1_databases": [

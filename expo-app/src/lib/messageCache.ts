@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 import * as SQLite from "expo-sqlite";
-import type { ChatMessage, ChatReaction } from "@/lib/chat";
+import type { ChatAttachment, ChatMessage, ChatReaction } from "@/lib/chat";
 
 /**
  * On-device cache for chat history.
@@ -33,7 +33,20 @@ type CachedMessageRow = {
   reply_to_sender_id: string | null;
   reply_to_text: string | null;
   reactions_json: string | null;
+  attachment_json: string | null;
 };
+
+/** Parse a cached attachment, tolerating rows written by older builds. */
+function parseAttachment(json: string | null): ChatAttachment | null {
+  if (!json) return null;
+  try {
+    const parsed = JSON.parse(json);
+    if (!parsed || typeof parsed.id !== "string") return null;
+    return parsed as ChatAttachment;
+  } catch {
+    return null;
+  }
+}
 
 /** Parse the cached reaction summary, tolerating rows written by older builds. */
 function parseReactions(json: string | null): ChatReaction[] {
@@ -79,6 +92,7 @@ async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
             reply_to_sender_id TEXT,
             reply_to_text TEXT,
             reactions_json TEXT,
+            attachment_json TEXT,
             PRIMARY KEY (conversation_id, id)
           );
           CREATE INDEX IF NOT EXISTS idx_cached_messages_conversation
@@ -129,6 +143,11 @@ async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
             "ALTER TABLE cached_messages ADD COLUMN reactions_json TEXT"
           );
         }
+        if (!columnNames.has("attachment_json")) {
+          await db.execAsync(
+            "ALTER TABLE cached_messages ADD COLUMN attachment_json TEXT"
+          );
+        }
         return db;
       })
       .catch((error) => {
@@ -162,7 +181,8 @@ export async function loadCachedMessages(
     const rows = await db.getAllAsync<CachedMessageRow>(
       `SELECT id, sender_id, client_message_id, text, created_at,
               edited_at, deleted_at,
-              reply_to_id, reply_to_sender_id, reply_to_text, reactions_json
+              reply_to_id, reply_to_sender_id, reply_to_text, reactions_json,
+              attachment_json
        FROM cached_messages
        WHERE conversation_id = ? AND created_at >= ?
          AND id NOT IN (
@@ -191,6 +211,7 @@ export async function loadCachedMessages(
             }
           : null,
       reactions: parseReactions(row.reactions_json),
+      attachment: parseAttachment(row.attachment_json),
     }));
   } catch (error) {
     console.warn("Could not read cached chat history", error);
@@ -215,8 +236,9 @@ export async function cacheMessages(
         `INSERT INTO cached_messages
            (conversation_id, id, sender_id, client_message_id, text, created_at,
             edited_at, deleted_at,
-            reply_to_id, reply_to_sender_id, reply_to_text, reactions_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            reply_to_id, reply_to_sender_id, reply_to_text, reactions_json,
+            attachment_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(conversation_id, id) DO UPDATE SET
            sender_id = excluded.sender_id,
            client_message_id = excluded.client_message_id,
@@ -227,7 +249,8 @@ export async function cacheMessages(
            reply_to_id = excluded.reply_to_id,
            reply_to_sender_id = excluded.reply_to_sender_id,
            reply_to_text = excluded.reply_to_text,
-           reactions_json = excluded.reactions_json`
+           reactions_json = excluded.reactions_json,
+           attachment_json = excluded.attachment_json`
       );
       try {
         for (const message of messages) {
@@ -246,6 +269,7 @@ export async function cacheMessages(
             message.reactions?.length
               ? JSON.stringify(message.reactions)
               : null,
+            message.attachment ? JSON.stringify(message.attachment) : null,
           ]);
         }
       } finally {

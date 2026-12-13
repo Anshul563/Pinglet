@@ -109,6 +109,28 @@ export const chatMessageHidesTable = sqliteTable("chat_message_hides", {
   index("idx_chat_message_hides_user").on(table.user_id, table.conversation_id)
 ]);
 
+// Chat images live in R2. The row tracks ownership, the conversation that may
+// read the object, and when the recipient saw it so the object can be dropped
+// from R2 as soon as it has been delivered.
+export const chatImagesTable = sqliteTable("chat_images", {
+  id: text().primaryKey().$defaultFn(() => crypto.randomUUID()),
+  conversation_id: text().notNull().references(() => chatConversationsTable.id, { onDelete: "cascade" }),
+  uploader_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  message_id: text(),
+  client_message_id: text(),
+  r2_key: text().notNull().unique(),
+  mime_type: text().notNull(),
+  size_bytes: int().notNull(),
+  width: int(),
+  height: int(),
+  created_at: int().notNull(),
+  seen_at: int(),
+  deleted_at: int()
+}, (table) => [
+  index("idx_chat_images_conversation").on(table.conversation_id, table.created_at),
+  index("idx_chat_images_message").on(table.message_id)
+]);
+
 export const blocksTable = sqliteTable("blocks", {
   blocker_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
   blocked_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),

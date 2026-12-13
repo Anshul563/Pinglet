@@ -64,6 +64,16 @@
       "expo-secure-store",
       "expo-sqlite",
       [
+        "expo-media-library",
+        {
+          "photosPermission": "Allow Pinglet to access your photos.",
+          "savePhotosPermission": "Allow Pinglet to save received photos.",
+          "granularPermissions": [
+            "photo"
+          ]
+        }
+      ],
+      [
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",

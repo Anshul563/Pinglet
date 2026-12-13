@@ -4,6 +4,7 @@ import { alias } from "drizzle-orm/sqlite-core";
 import {
   blocksTable,
   chatConversationsTable,
+  chatImagesTable,
   chatMessageHidesTable,
   chatParticipantsTable,
   friendshipsTable,
@@ -12,6 +13,7 @@ import {
   usernamesTable
 } from "../db/schema";
 import { requireAuth } from "../middleware/auth";
+import type { AppDb } from "../db";
 import { isChatParticipant } from "../lib/chat-access";
 import {
   cacheHistory,
@@ -45,6 +47,35 @@ function withoutHiddenMessages<T extends { id: string }>(
     ...page,
     messages: page.messages.filter((message) => !hiddenIds.has(message.id))
   };
+}
+
+// Images are compressed client-side before upload; this is a hard ceiling for
+// anything that slips through.
+const MAX_CHAT_IMAGE_BYTES = 10 * 1024 * 1024;
+
+function imageExtension(mimeType: string): string {
+  const map: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/jpg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/heic": "heic",
+    "image/heif": "heif"
+  };
+  return map[mimeType] ?? "jpg";
+}
+
+/** Remove a chat image from R2 and mark its row deleted. */
+async function deleteChatImage(
+  env: AppEnv["Bindings"],
+  db: AppDb,
+  image: { id: string; r2_key: string }
+): Promise<void> {
+  await env.CHAT_IMAGES.delete(image.r2_key);
+  await db
+    .update(chatImagesTable)
+    .set({ deleted_at: Date.now(), seen_at: Date.now() })
+    .where(eq(chatImagesTable.id, image.id));
 }
 
 // Older conversations predate the D1 last-message projection. Backfill a small
@@ -492,6 +523,175 @@ chatRoutes.post("/direct", async (c) => {
     : ApiResponse.ok(c, "Direct chat ready", data);
 });
 
+chatRoutes.post("/:conversationId/images", async (c) => {
+  const conversationId = c.req.param("conversationId");
+  const userId = c.get("userId");
+  if (!(await isChatParticipant(c.get("db"), conversationId, userId))) {
+    return ApiResponse.notFound(c, "Chat not found");
+  }
+
+  const body = await c.req.parseBody().catch(() => null);
+  if (!body) {
+    return ApiResponse.unprocessable(c, "Invalid multipart body");
+  }
+
+  const file = (body.image ?? body.file) as File | undefined;
+  if (!file || typeof file === "string") {
+    return ApiResponse.unprocessable(c, "Missing image file (field 'image')");
+  }
+
+  let contentType = (file.type || "").toLowerCase();
+  if (!contentType.startsWith("image/")) {
+    const name = (file as File & { name?: string }).name || "";
+    const ext = name.split(".").pop()?.toLowerCase();
+    const byExt: Record<string, string> = {
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      png: "image/png",
+      webp: "image/webp",
+      heic: "image/heic",
+      heif: "image/heif"
+    };
+    if (ext && byExt[ext]) contentType = byExt[ext];
+  }
+  if (!contentType.startsWith("image/")) {
+    return ApiResponse.unprocessable(c, "Unsupported image type");
+  }
+  if (file.size === 0) {
+    return ApiResponse.unprocessable(c, "Empty image file");
+  }
+  if (file.size > MAX_CHAT_IMAGE_BYTES) {
+    return ApiResponse.unprocessable(c, "Image too large (max 10MB)");
+  }
+
+  const parseDimension = (value: unknown): number | null => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed > 0 && parsed <= 20_000
+      ? Math.round(parsed)
+      : null;
+  };
+  const width = parseDimension(body.width);
+  const height = parseDimension(body.height);
+
+  const id = crypto.randomUUID();
+  const key = `chat-images/${conversationId}/${id}.${imageExtension(contentType)}`;
+  try {
+    await c.env.CHAT_IMAGES.put(key, await file.arrayBuffer(), {
+      httpMetadata: { contentType }
+    });
+    await c.get("db").insert(chatImagesTable).values({
+      id,
+      conversation_id: conversationId,
+      uploader_id: userId,
+      r2_key: key,
+      mime_type: contentType,
+      size_bytes: file.size,
+      width,
+      height,
+      created_at: Date.now()
+    });
+  } catch (error) {
+    console.error("Could not store chat image", error);
+    try {
+      await c.env.CHAT_IMAGES.delete(key);
+    } catch {
+      // Best effort; an orphan is harmless and expires with the bucket policy.
+    }
+    return ApiResponse.Error(c, "Could not store chat image");
+  }
+
+  return ApiResponse.created(c, "Image uploaded", {
+    id,
+    mimeType: contentType,
+    sizeBytes: file.size,
+    width,
+    height
+  });
+});
+
+chatRoutes.post("/:conversationId/images/:imageId/seen", async (c) => {
+  const conversationId = c.req.param("conversationId");
+  const imageId = c.req.param("imageId");
+  const userId = c.get("userId");
+  if (!(await isChatParticipant(c.get("db"), conversationId, userId))) {
+    return ApiResponse.notFound(c, "Chat not found");
+  }
+
+  const [image] = await c
+    .get("db")
+    .select({
+      id: chatImagesTable.id,
+      uploader_id: chatImagesTable.uploader_id,
+      r2_key: chatImagesTable.r2_key,
+      deleted_at: chatImagesTable.deleted_at
+    })
+    .from(chatImagesTable)
+    .where(
+      and(
+        eq(chatImagesTable.id, imageId),
+        eq(chatImagesTable.conversation_id, conversationId)
+      )
+    )
+    .limit(1);
+
+  if (!image) return ApiResponse.notFound(c, "Image not found");
+  if (image.uploader_id === userId) {
+    return ApiResponse.forbidden(c, "You cannot mark your own image as seen");
+  }
+  if (image.deleted_at !== null) {
+    return ApiResponse.ok(c, "Image already seen", { deleted: true });
+  }
+
+  try {
+    await deleteChatImage(c.env, c.get("db"), image);
+    return ApiResponse.ok(c, "Image seen", { deleted: true });
+  } catch (error) {
+    console.error("Could not delete a seen chat image", error);
+    return ApiResponse.Error(c, "Could not mark image as seen");
+  }
+});
+
+chatRoutes.get("/:conversationId/images/:imageId", async (c) => {
+  const conversationId = c.req.param("conversationId");
+  const imageId = c.req.param("imageId");
+  const userId = c.get("userId");
+  if (!(await isChatParticipant(c.get("db"), conversationId, userId))) {
+    return ApiResponse.notFound(c, "Chat not found");
+  }
+
+  const [image] = await c
+    .get("db")
+    .select({
+      r2_key: chatImagesTable.r2_key,
+      mime_type: chatImagesTable.mime_type,
+      deleted_at: chatImagesTable.deleted_at
+    })
+    .from(chatImagesTable)
+    .where(
+      and(
+        eq(chatImagesTable.id, imageId),
+        eq(chatImagesTable.conversation_id, conversationId)
+      )
+    )
+    .limit(1);
+
+  if (!image || image.deleted_at !== null) {
+    return ApiResponse.notFound(c, "Image not found");
+  }
+
+  const object = await c.env.CHAT_IMAGES.get(image.r2_key);
+  if (!object) return ApiResponse.notFound(c, "Image not found");
+
+  const headers = new Headers();
+  object.writeHttpMetadata(headers);
+  headers.set("content-type", image.mime_type);
+  headers.set("etag", object.httpEtag);
+  headers.set("cache-control", "private, max-age=31536000, immutable");
+  headers.set("content-disposition", "inline");
+
+  return new Response(object.body, { headers });
+});
+
 chatRoutes.get("/:conversationId/messages", async (c) => {
   const conversationId = c.req.param("conversationId");
   const userId = c.get("userId");
@@ -577,15 +777,84 @@ chatRoutes.post("/:conversationId/messages", async (c) => {
   }
 
   const room = c.env.CHAT_ROOMS.getByName(conversationId);
+  const db = c.get("db");
+  let attachment:
+    | { id: string; mimeType: string; width: number | null; height: number | null; sizeBytes: number }
+    | undefined;
+
+  if (parsed.data.attachmentId) {
+    const [image] = await db
+      .select({
+        id: chatImagesTable.id,
+        uploader_id: chatImagesTable.uploader_id,
+        message_id: chatImagesTable.message_id,
+        client_message_id: chatImagesTable.client_message_id,
+        mime_type: chatImagesTable.mime_type,
+        width: chatImagesTable.width,
+        height: chatImagesTable.height,
+        size_bytes: chatImagesTable.size_bytes,
+        deleted_at: chatImagesTable.deleted_at
+      })
+      .from(chatImagesTable)
+      .where(
+        and(
+          eq(chatImagesTable.id, parsed.data.attachmentId),
+          eq(chatImagesTable.conversation_id, conversationId)
+        )
+      )
+      .limit(1);
+
+    if (!image || image.uploader_id !== userId) {
+      return ApiResponse.notFound(c, "Image not found");
+    }
+    if (image.deleted_at !== null) {
+      return ApiResponse.conflict(c, "This image is no longer available");
+    }
+    // Allow the same attachment to be re-sent with the same client id so a
+    // retried request stays idempotent, but never attach it to a new message.
+    if (
+      image.message_id &&
+      image.client_message_id !== parsed.data.clientMessageId
+    ) {
+      return ApiResponse.conflict(c, "This image was already sent");
+    }
+    attachment = {
+      id: image.id,
+      mimeType: image.mime_type,
+      width: image.width,
+      height: image.height,
+      sizeBytes: image.size_bytes
+    };
+  }
+
   try {
     const result = await room.sendMessage({
       userId,
       clientMessageId: parsed.data.clientMessageId,
-      text: parsed.data.text,
+      text: parsed.data.text ?? "",
+      ...(attachment && { attachment }),
       ...(parsed.data.replyToMessageId && {
         replyToMessageId: parsed.data.replyToMessageId
       })
     });
+
+    if (attachment) {
+      // Tie the R2 object to the message so the seen endpoint and cleanup can
+      // find it. A failure here is non-fatal: the message already points at the
+      // attachment and the row remains downloadable.
+      try {
+        await db
+          .update(chatImagesTable)
+          .set({
+            message_id: result.message.id,
+            client_message_id: parsed.data.clientMessageId
+          })
+          .where(eq(chatImagesTable.id, attachment.id));
+      } catch (error) {
+        console.error("Could not link chat image to message", error);
+      }
+    }
+
     return result.duplicate
       ? ApiResponse.ok(c, "Message already sent", result.message)
       : ApiResponse.created(c, "Message sent", result.message);
@@ -678,6 +947,23 @@ chatRoutes.delete("/:conversationId/messages/:messageId", async (c) => {
         c,
         "You can only delete your own messages for everyone"
       );
+    }
+    if (result.message.attachment) {
+      // Deleting for everyone also drops the image from R2 so it cannot be
+      // fetched afterwards.
+      const [image] = await c
+        .get("db")
+        .select({ id: chatImagesTable.id, r2_key: chatImagesTable.r2_key })
+        .from(chatImagesTable)
+        .where(eq(chatImagesTable.id, result.message.attachment.id))
+        .limit(1);
+      if (image) {
+        try {
+          await deleteChatImage(c.env, c.get("db"), image);
+        } catch (error) {
+          console.error("Could not delete image for a deleted message", error);
+        }
+      }
     }
     return ApiResponse.ok(c, "Message deleted for everyone", result.message);
   } catch (error) {

@@ -10,6 +10,7 @@ export type AppBindings = CloudflareBindings & {
   THEME_BROADCASTER: DurableObjectNamespace<ThemeBroadcaster>;
   AVATARS: R2Bucket;
   APP_RELEASES: R2Bucket;
+  CHAT_IMAGES: R2Bucket;
   UPSTASH_REDIS_REST_URL: string;
   UPSTASH_REDIS_REST_TOKEN: string;
   QSTASH_URL: string;

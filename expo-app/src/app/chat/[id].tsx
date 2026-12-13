@@ -16,6 +16,8 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 import { useLocalSearchParams, router } from "expo-router";
+import { Image } from "expo-image";
+import * as ImagePicker from "expo-image-picker";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
@@ -45,15 +47,24 @@ import {
   getConversation,
   getMessages,
   markConversationRead,
+  mergeLocalAttachment,
   mergeMessages,
   setConversationMuted,
   sendChatMessage,
   toggleMessageReaction,
   type ChatMessage,
+  type ChatAttachment,
   type ChatReaction,
   type ChatUser,
   createWebSocket,
 } from "@/lib/chat";
+import {
+  compressChatImage,
+  downloadChatImage,
+  markChatImageSeen,
+  saveChatImageToGallery,
+  uploadChatImage,
+} from "@/lib/chatImages";
 import {
   chatChannelName,
   consumeAblyToken,
@@ -119,6 +130,26 @@ type ChatListRow =
   | { type: "date"; key: string; label: string }
   | { type: "message"; key: string; message: ChatMessage };
 
+const CHAT_IMAGE_VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 40 };
+type ChatViewToken = { item: unknown; isViewable: boolean };
+
+function getChatImageSize(attachment: ChatAttachment): {
+  width: number;
+  height: number;
+} {
+  const sourceWidth = attachment.width && attachment.width > 0
+    ? attachment.width
+    : 4;
+  const sourceHeight = attachment.height && attachment.height > 0
+    ? attachment.height
+    : 3;
+  const scale = Math.min(1, 240 / sourceWidth, 320 / sourceHeight);
+  return {
+    width: Math.max(1, Math.round(sourceWidth * scale)),
+    height: Math.max(1, Math.round(sourceHeight * scale)),
+  };
+}
+
 /** Calendar-day number in UTC so DST changes cannot shift the day boundary. */
 function dayNumber(date: Date): number {
   return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
@@ -152,7 +183,12 @@ function upsertMessage(
       message.id !== incoming.id &&
       message.clientMessageId !== incoming.clientMessageId
   );
-  next.push(incoming);
+  const previous = messages.find(
+    (message) =>
+      message.id === incoming.id ||
+      message.clientMessageId === incoming.clientMessageId
+  );
+  next.push(mergeLocalAttachment(previous, incoming));
   next.sort(
     (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)
   );
@@ -204,6 +240,7 @@ export default function ChatScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [uploadingImages, setUploadingImages] = useState(false);
   const [connectionState, setConnectionState] = useState<
     "connecting" | "open" | "reconnecting"
   >("connecting");
@@ -249,6 +286,17 @@ export default function ChatScreen() {
   // Per-message request sequence so a slow reaction response cannot overwrite a
   // newer optimistic toggle made right after it.
   const reactionSeqRef = useRef<Map<string, number>>(new Map());
+  const imageTasksRef = useRef(new Set<string>());
+  const imagePickerOpenRef = useRef(false);
+  const visibleMessagesHandlerRef = useRef<(items: ChatViewToken[]) => void>(
+    () => {}
+  );
+  const onViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: ChatViewToken[] }) => {
+      visibleMessagesHandlerRef.current(viewableItems);
+    },
+    []
+  );
 
   const peerUserId = peerInfo?.id ?? peerUserIdFromRoute;
   const peerFirstName = peerInfo?.firstName ?? paramFirstName;
@@ -529,6 +577,158 @@ export default function ChatScreen() {
   const showToast = useCallback((text: string) => {
     setToast({ id: Date.now(), text });
   }, []);
+
+  useEffect(() => {
+    visibleMessagesHandlerRef.current = (items) => {
+      if (!conversationId || !user?.id) return;
+      for (const token of items) {
+        if (!token.isViewable) continue;
+        const row = token.item as ChatListRow;
+        if (
+          row.type !== "message" ||
+          row.message.senderId === user.id ||
+          !row.message.attachment ||
+          row.message.deletedAt != null
+        ) {
+          continue;
+        }
+
+        const message = row.message;
+        const attachment = message.attachment;
+        if (!attachment || attachment.deleted === true) continue;
+        if (imageTasksRef.current.has(attachment.id)) continue;
+        imageTasksRef.current.add(attachment.id);
+
+        void (async () => {
+          try {
+            const localUri =
+              attachment.localUri ??
+              (await downloadChatImage(conversationId, attachment.id));
+            let savedAttachment: ChatAttachment = { ...attachment, localUri };
+            let savedMessage: ChatMessage = {
+              ...message,
+              attachment: savedAttachment,
+            };
+            setMessages((current) => upsertMessage(current, savedMessage));
+            void cacheMessages(conversationId, [savedMessage]);
+
+            if (!attachment.savedToGallery) {
+              const savedToGallery = await saveChatImageToGallery(localUri);
+              if (!savedToGallery) {
+                showToast("Allow photo access to save this image to Pinglet Images");
+                return;
+              }
+              savedAttachment = { ...savedAttachment, savedToGallery: true };
+              savedMessage = { ...message, attachment: savedAttachment };
+              setMessages((current) => upsertMessage(current, savedMessage));
+              void cacheMessages(conversationId, [savedMessage]);
+            }
+
+            const seen = await markChatImageSeen(conversationId, attachment.id);
+            if (!seen) {
+              showToast("Image saved, but could not update its seen status");
+              return;
+            }
+
+            savedAttachment = { ...savedAttachment, deleted: true };
+            savedMessage = { ...message, attachment: savedAttachment };
+            setMessages((current) => upsertMessage(current, savedMessage));
+            void cacheMessages(conversationId, [savedMessage]);
+          } catch (error) {
+            console.warn("Could not save received chat image", error);
+            showToast("Could not download this image. Scroll away and try again");
+          } finally {
+            imageTasksRef.current.delete(attachment.id);
+          }
+        })();
+      }
+    };
+  }, [conversationId, showToast, user?.id]);
+
+  const currentUserId = user?.id;
+  const pickAndSendImages = useCallback(async () => {
+    if (!conversationId || uploadingImages || imagePickerOpenRef.current) return;
+    imagePickerOpenRef.current = true;
+    setUploadingImages(true);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsMultipleSelection: true,
+        selectionLimit: 10,
+        quality: 1,
+      });
+      if (result.canceled || result.assets.length === 0) return;
+
+      const selected = result.assets.slice(0, 10);
+      let sentCount = 0;
+      let failedCount = 0;
+
+      for (const [index, asset] of selected.entries()) {
+        showToast(`Sending photo ${index + 1} of ${selected.length}`);
+        let clientMessageId: string | null = null;
+        try {
+          const compressed = await compressChatImage(
+            asset.uri,
+            asset.width,
+            asset.height
+          );
+          const attachment = await uploadChatImage(conversationId, compressed);
+          if (!attachment) throw new Error("Chat image upload failed");
+
+          clientMessageId = `cm-${Date.now()}-${Math.random()
+            .toString(36)
+            .slice(2, 8)}`;
+          const optimistic: ChatMessage = {
+            id: `optimistic-${clientMessageId}`,
+            senderId: currentUserId ?? currentUserIdRef.current ?? "",
+            clientMessageId,
+            text: "",
+            createdAt: Date.now(),
+            attachment: { ...attachment, localUri: compressed.uri },
+          };
+          setMessages((current) => upsertMessage(current, optimistic));
+
+          const saved = await sendChatMessage(conversationId, {
+            clientMessageId,
+            attachmentId: attachment.id,
+          });
+          if (!saved) {
+            setMessages((current) =>
+              current.filter((message) => message.clientMessageId !== clientMessageId)
+            );
+            clientMessageId = null;
+            failedCount += 1;
+            continue;
+          }
+
+          const messageWithLocalImage = mergeLocalAttachment(optimistic, saved);
+          setMessages((current) => upsertMessage(current, messageWithLocalImage));
+          void cacheMessages(conversationId, [messageWithLocalImage]);
+          sentCount += 1;
+        } catch (error) {
+          if (clientMessageId) {
+            setMessages((current) =>
+              current.filter((message) => message.clientMessageId !== clientMessageId)
+            );
+          }
+          console.warn("Could not send selected chat image", error);
+          failedCount += 1;
+        }
+      }
+
+      showToast(
+        failedCount === 0
+          ? `Sent ${sentCount} photo${sentCount === 1 ? "" : "s"}`
+          : `Sent ${sentCount}; ${failedCount} photo${failedCount === 1 ? "" : "s"} failed`
+      );
+    } catch (error) {
+      console.warn("Could not open photo library", error);
+      Alert.alert("Could not select photos", "Please try again.");
+    } finally {
+      imagePickerOpenRef.current = false;
+      setUploadingImages(false);
+    }
+  }, [conversationId, currentUserId, showToast, uploadingImages]);
 
   /**
    * Jump to the message a reply quotes, then blink it twice so the user can
@@ -1588,23 +1788,48 @@ export default function ChatScreen() {
                     </Text>
                   </View>
                 ) : null}
-                <Text
-                  style={[
-                    styles.bubbleText,
-                    {
-                      color: isDeleted
-                        ? withAlpha(bubbleText, 0.72)
-                        : bubbleText,
-                    },
-                    isDeleted && styles.bubbleTextDeleted,
-                    emojiOnly && {
-                      fontSize: emojiOnlyFontSize(message.text),
-                      lineHeight: emojiOnlyFontSize(message.text) * 1.2,
-                    },
-                  ]}
-                >
-                  {isDeleted ? "This message was deleted" : message.text}
-                </Text>
+                {!isDeleted && message.attachment ? (
+                  <View
+                    style={[
+                      styles.imageMessage,
+                      message.attachment.localUri
+                        ? null
+                        : { backgroundColor: withAlpha(bubbleText, 0.12) },
+                    ]}
+                  >
+                    {message.attachment.localUri ? (
+                      <Image
+                        source={{ uri: message.attachment.localUri }}
+                        style={getChatImageSize(message.attachment)}
+                        contentFit="cover"
+                        accessibilityLabel="Chat image"
+                      />
+                    ) : (
+                      <Text style={[styles.imagePlaceholder, { color: bubbleText }]}>
+                        Loading photo…
+                      </Text>
+                    )}
+                  </View>
+                ) : null}
+                {isDeleted || !message.attachment || message.text.length > 0 ? (
+                  <Text
+                    style={[
+                      styles.bubbleText,
+                      {
+                        color: isDeleted
+                          ? withAlpha(bubbleText, 0.72)
+                          : bubbleText,
+                      },
+                      isDeleted && styles.bubbleTextDeleted,
+                      emojiOnly && {
+                        fontSize: emojiOnlyFontSize(message.text),
+                        lineHeight: emojiOnlyFontSize(message.text) * 1.2,
+                      },
+                    ]}
+                  >
+                    {isDeleted ? "This message was deleted" : message.text}
+                  </Text>
+                ) : null}
                 {isHighlighted ? (
                   <View
                     pointerEvents="none"
@@ -1838,6 +2063,8 @@ export default function ChatScreen() {
               // flips to "seen" even though the message list is unchanged.
               // The highlight id is included so a jump can flash its target.
               extraData={`${peerLastReadAt ?? ""}:${highlightedMessageId ?? ""}`}
+              onViewableItemsChanged={onViewableItemsChanged}
+              viewabilityConfig={CHAT_IMAGE_VIEWABILITY_CONFIG}
               contentContainerStyle={[
                 styles.listContent,
                 // Inverted content: bottom padding is the visual top, which
@@ -2052,6 +2279,9 @@ export default function ChatScreen() {
               value={draft}
               onChangeText={handleDraftChange}
               onSend={send}
+              onPlusPress={pickAndSendImages}
+              sending={uploadingImages}
+              disabled={uploadingImages}
               focusSignal={focusSignal}
               placeholder={
                 editingMessage
@@ -2244,6 +2474,20 @@ const styles = StyleSheet.create({
   bubbleColumn: { maxWidth: "78%", alignSelf: "flex-start" },
   bubbleColumnMine: { alignSelf: "flex-end" },
   bubble: { maxWidth: "100%", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16 },
+  imageMessage: {
+    overflow: "hidden",
+    alignSelf: "flex-start",
+    borderRadius: 10,
+    marginVertical: 2,
+  },
+  imagePlaceholder: {
+    width: 220,
+    height: 150,
+    textAlign: "center",
+    textAlignVertical: "center",
+    fontSize: 13,
+    fontFamily: "Outfit",
+  },
   // Emoji-only messages drop the bubble chrome so only the glyphs show.
   bubbleEmoji: {
     backgroundColor: "transparent",
