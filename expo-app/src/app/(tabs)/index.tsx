@@ -783,7 +783,13 @@ export default function Chats() {
 
       <FilterSheet
         visible={filterSheetOpen}
-        chats={decoratedChats.map((chat) => ({ id: chat.id, name: chat.name }))}
+        chats={decoratedChats.map((chat) => ({
+          id: chat.id,
+          name: chat.name,
+          firstName: chat.firstName,
+          lastName: chat.lastName,
+          avatarUrl: chat.avatarUrl,
+        }))}
         initialFilter={editingFilter}
         onSave={handleSaveFilter}
         onDelete={editingFilter ? handleDeleteFilter : undefined}

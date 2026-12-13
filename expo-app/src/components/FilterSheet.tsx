@@ -16,12 +16,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon";
 import * as Haptics from "expo-haptics";
+import { Avatar } from "@/components/Avatar";
 import { useTheme } from "@/context/ThemeContext";
 import type { FilterDraft } from "@/stores/filterStore";
 
 const MAX_NAME_LENGTH = 24;
 
-type SheetChat = { id: string; name: string };
+type SheetChat = {
+  id: string;
+  name: string;
+  firstName?: string;
+  lastName?: string;
+  avatarUrl?: string | null;
+};
 
 type ExistingFilter = { id: string; name: string; chatIds: string[] };
 
@@ -202,9 +209,9 @@ export function FilterSheet({
             ) : (
               chats.map((chat, index) => {
                 const selected = selectedIds.includes(chat.id);
-                const parts = chat.name.trim().split(/\s+/);
                 const initials =
-                  `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`.toUpperCase() ||
+                  `${chat.firstName?.[0] ?? ""}${chat.lastName?.[0] ?? ""}`.toUpperCase() ||
+                  chat.name[0]?.toUpperCase() ||
                   "?";
 
                 return (
@@ -224,19 +231,14 @@ export function FilterSheet({
                     accessibilityState={{ checked: selected }}
                     accessibilityLabel={chat.name}
                   >
-                    <View
-                      style={[
-                        styles.chatAvatar,
-                        { backgroundColor: theme.accentSoft },
-                      ]}
-                    >
-                      <Text
-                        style={[styles.chatInitials, { color: theme.accent }]}
-                        maxFontSizeMultiplier={1.2}
-                      >
-                        {initials}
-                      </Text>
-                    </View>
+                    <Avatar
+                      uri={chat.avatarUrl}
+                      initials={initials}
+                      size={34}
+                      backgroundColor={theme.accentSoft}
+                      textColor={theme.accent}
+                      recyclingKey={chat.id}
+                    />
                     <Text
                       style={[styles.chatName, { color: theme.text }]}
                       numberOfLines={1}
@@ -398,14 +400,6 @@ const styles = StyleSheet.create({
     minHeight: 52,
     paddingHorizontal: 12,
   },
-  chatAvatar: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  chatInitials: { fontSize: 13, fontFamily: "OutfitBold" },
   chatName: { flex: 1, fontSize: 15, fontFamily: "OutfitMedium" },
   checkbox: {
     width: 22,

@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -7,13 +6,13 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import QrCodeScanIcon from "@hugeicons/core-free-icons/QrCodeScanIcon";
 import * as Haptics from "expo-haptics";
 import QRCode from "react-native-qrcode-svg";
+import { Avatar } from "@/components/Avatar";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { BackButton } from "@/components/BackButton";
@@ -36,8 +35,6 @@ export default function QrScreen() {
   ).toUpperCase() || (username?.[0] ?? "?").toUpperCase();
 
   const avatarUrl = user?.avatarUrl ?? null;
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const showAvatar = !!avatarUrl && avatarUrl !== failedUrl;
 
   // Keep the code large on phones but inside the card on small screens.
   const qrSize = Math.max(180, Math.min(220, width - 150));
@@ -118,24 +115,14 @@ export default function QrScreen() {
         >
           <View style={styles.identity}>
             <View style={[styles.avatarRing, { borderColor: theme.accent }]}>
-              <View style={[styles.avatar, { backgroundColor: theme.accent }]}>
-                {showAvatar ? (
-                  <Image
-                    source={{ uri: avatarUrl }}
-                    style={styles.avatarImage}
-                    contentFit="cover"
-                    transition={150}
-                    onError={() => setFailedUrl(avatarUrl)}
-                  />
-                ) : (
-                  <Text
-                    style={[styles.initials, { color: palette.onBrand }]}
-                    maxFontSizeMultiplier={1.2}
-                  >
-                    {initials}
-                  </Text>
-                )}
-              </View>
+              <Avatar
+                uri={avatarUrl}
+                initials={initials}
+                size={40}
+                backgroundColor={theme.accent}
+                textColor={palette.onBrand}
+                textStyle={styles.initials}
+              />
             </View>
             <View style={styles.identityText}>
               <Text
@@ -288,18 +275,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  avatarImage: {
-    width: "100%",
-    height: "100%",
   },
   initials: {
     fontSize: 15,

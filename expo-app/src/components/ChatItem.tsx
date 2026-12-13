@@ -1,13 +1,11 @@
-import { useState } from "react";
 import { View, StyleSheet, Text, TouchableOpacity } from "react-native";
-import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import PinIcon from "@hugeicons/core-free-icons/PinIcon";
 import StarIcon from "@hugeicons/core-free-icons/StarIcon";
 import BellOffIcon from "@hugeicons/core-free-icons/BellOffIcon";
+import { Avatar } from "@/components/Avatar";
 import { useTheme } from "@/context/ThemeContext";
-import { toAbsoluteAvatarUrl } from "@/lib/avatars";
 
 type Chat = {
   id: string;
@@ -35,10 +33,6 @@ export function ChatItem({
   onLongPress?: () => void;
 }) {
   const { theme } = useTheme();
-  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
-
-  const avatarUrl = toAbsoluteAvatarUrl(chat.avatarUrl);
-  const showAvatar = Boolean(avatarUrl) && avatarUrl !== failedAvatar;
 
   const initials = (
     (chat.firstName?.[0] ?? chat.name?.[0] ?? "") +
@@ -81,25 +75,15 @@ export function ChatItem({
       }
     >
       <View style={styles.avatarWrap}>
-        <View style={[styles.avatar, { backgroundColor: theme.accentSoft }]}>
-          {showAvatar && avatarUrl ? (
-            <Image
-              source={{ uri: avatarUrl }}
-              style={styles.avatarImage}
-              contentFit="cover"
-              recyclingKey={chat.id}
-              transition={120}
-              onError={() => setFailedAvatar(avatarUrl)}
-            />
-          ) : (
-            <Text
-              style={[styles.avatarInitials, { color: theme.accent }]}
-              maxFontSizeMultiplier={1.2}
-            >
-              {initials || "?"}
-            </Text>
-          )}
-        </View>
+        <Avatar
+          uri={chat.avatarUrl}
+          initials={initials}
+          size={AVATAR_SIZE}
+          backgroundColor={theme.accentSoft}
+          textColor={theme.accent}
+          recyclingKey={chat.id}
+          textStyle={styles.avatarInitials}
+        />
         {chat.online ? (
           <View
             style={[styles.onlineDot, { borderColor: theme.background }]}
@@ -219,20 +203,7 @@ const styles = StyleSheet.create({
     height: AVATAR_SIZE,
     marginRight: 12,
   },
-  avatar: {
-    width: AVATAR_SIZE,
-    height: AVATAR_SIZE,
-    borderRadius: AVATAR_SIZE / 2,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  avatarImage: {
-    width: "100%",
-    height: "100%",
-  },
   avatarInitials: {
-    fontSize: 16,
     fontFamily: "OutfitSemiBold",
   },
   onlineDot: {

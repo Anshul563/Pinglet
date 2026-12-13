@@ -1,16 +1,15 @@
 import {
-  Image,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
-import { useState } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import ArrowLeft01Icon from "@hugeicons/core-free-icons/ArrowLeft01Icon";
 import Call02Icon from "@hugeicons/core-free-icons/Call02Icon";
 import MoreVerticalIcon from "@hugeicons/core-free-icons/MoreVerticalIcon";
+import { Avatar } from "@/components/Avatar";
 import { useTheme } from "@/context/ThemeContext";
 
 interface ChatAppBarProps {
@@ -46,9 +45,6 @@ export function ChatAppBar({
 }: ChatAppBarProps) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
-  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
-
-  const showAvatar = Boolean(avatarUri) && avatarUri !== failedAvatar;
 
   const surface = colors?.surface ?? theme.surface;
   const border = colors?.border ?? theme.pillBorder;
@@ -90,20 +86,13 @@ export function ChatAppBar({
           accessibilityRole="button"
           accessibilityLabel={`Open ${title} profile`}
         >
-          <View style={[styles.avatar, { backgroundColor: accentColor }]}>
-            {showAvatar && avatarUri ? (
-              <Image
-                source={{ uri: avatarUri }}
-                style={styles.avatarImage}
-                resizeMode="cover"
-                onError={() => setFailedAvatar(avatarUri)}
-              />
-            ) : (
-              <Text style={[styles.avatarInitials, { color: theme.white }]}>
-                {initials || "?"}
-              </Text>
-            )}
-          </View>
+          <Avatar
+            uri={avatarUri}
+            initials={initials}
+            size={40}
+            backgroundColor={accentColor}
+            textColor={theme.white}
+          />
 
           <View style={styles.textCol}>
             <Text
@@ -188,22 +177,6 @@ const styles = StyleSheet.create({
     paddingLeft: 3,
     paddingRight: 14,
     gap: 10,
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  avatarImage: {
-    width: 40,
-    height: 40,
-  },
-  avatarInitials: {
-    fontSize: 14,
-    fontFamily: "OutfitBold",
   },
   textCol: {
     flex: 1,

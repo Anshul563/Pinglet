@@ -4,10 +4,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import BellIcon from "@hugeicons/core-free-icons/BellIcon";
 import * as Haptics from "expo-haptics";
+import { Avatar } from "@/components/Avatar";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { useNotificationStore } from "@/stores/notificationStore";
-import { useState } from "react";
 
 export function TopAppBar({
   onProfilePress,
@@ -20,8 +20,6 @@ export function TopAppBar({
   const { user } = useAuth();
   const unseenCount = useNotificationStore((s) => s.unseenCount);
   const avatarUrl = user?.avatarUrl ?? null;
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const showAvatar = !!avatarUrl && avatarUrl !== failedUrl;
 
   const initials = user
     ? `${user.firstName?.[0] ?? ""}${user.lastName?.[0] ?? ""}`.toUpperCase() ||
@@ -108,20 +106,13 @@ export function TopAppBar({
           accessibilityLabel="Open profile"
           hitSlop={4}
         >
-          <View style={[styles.avatarInner, { backgroundColor: theme.accent }]}>
-            {showAvatar ? (
-              <Image
-                source={{ uri: avatarUrl }}
-                style={styles.avatarImage}
-                contentFit="cover"
-                onError={() => setFailedUrl(avatarUrl)}
-              />
-            ) : (
-              <Text style={[styles.avatarInitials, { color: theme.white }]}>
-                {initials}
-              </Text>
-            )}
-          </View>
+          <Avatar
+            uri={avatarUrl}
+            initials={initials}
+            size={38}
+            backgroundColor={theme.accent}
+            textColor={theme.white}
+          />
         </TouchableOpacity>
       </View>
     </SafeAreaView>
@@ -200,18 +191,5 @@ const styles = StyleSheet.create({
     borderRadius: 21,
     borderWidth: 2,
     overflow: "hidden",
-  },
-  avatarInner: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarImage: {
-    width: "100%",
-    height: "100%",
-  },
-  avatarInitials: {
-    fontSize: 14,
-    fontFamily: "OutfitBold",
   },
 });

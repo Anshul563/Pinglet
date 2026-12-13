@@ -9,7 +9,6 @@ import {
   Keyboard,
   type TextInputInstance,
 } from "react-native";
-import { Image } from "expo-image";
 import { useRef, useState, useCallback, useEffect } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
@@ -19,45 +18,10 @@ import UserSearch01Icon from "@hugeicons/core-free-icons/UserSearch01Icon";
 import Message01Icon from "@hugeicons/core-free-icons/Message01Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import * as Haptics from "expo-haptics";
+import { Avatar } from "@/components/Avatar";
 import { useTheme } from "@/context/ThemeContext";
 import { router } from "expo-router";
 import { searchUsers, openDirectChat, type ChatUser } from "@/lib/chat";
-import { toAbsoluteAvatarUrl } from "@/lib/avatars";
-
-function SearchResultAvatar({
-  user,
-  initials,
-}: {
-  user: ChatUser;
-  initials: string;
-}) {
-  const { theme } = useTheme();
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const avatarUrl = toAbsoluteAvatarUrl(user.avatarUrl);
-  const showAvatar = Boolean(avatarUrl) && avatarUrl !== failedUrl;
-
-  return (
-    <View style={[styles.avatar, { backgroundColor: theme.accentSoft }]}>
-      {showAvatar && avatarUrl ? (
-        <Image
-          source={{ uri: avatarUrl }}
-          style={styles.avatarImage}
-          contentFit="cover"
-          recyclingKey={user.id}
-          transition={120}
-          onError={() => setFailedUrl(avatarUrl)}
-        />
-      ) : (
-        <Text
-          style={[styles.avatarInitials, { color: theme.accent }]}
-          maxFontSizeMultiplier={1.2}
-        >
-          {initials || "?"}
-        </Text>
-      )}
-    </View>
-  );
-}
 
 export default function SearchScreen() {
   const { theme } = useTheme();
@@ -294,7 +258,14 @@ export default function SearchScreen() {
                 accessibilityHint="Opens a direct chat"
                 accessibilityState={{ busy: isOpening }}
               >
-                <SearchResultAvatar user={item} initials={initials} />
+                <Avatar
+                  uri={item.avatarUrl}
+                  initials={initials}
+                  size={AVATAR_SIZE}
+                  backgroundColor={theme.accentSoft}
+                  textColor={theme.accent}
+                  recyclingKey={item.id}
+                />
                 <View style={styles.rowBody}>
                   <Text
                     style={[styles.rowName, { color: theme.text }]}
@@ -458,22 +429,6 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 18,
     borderWidth: 1,
-  },
-  avatar: {
-    width: AVATAR_SIZE,
-    height: AVATAR_SIZE,
-    borderRadius: AVATAR_SIZE / 2,
-    overflow: "hidden",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarImage: {
-    width: "100%",
-    height: "100%",
-  },
-  avatarInitials: {
-    fontSize: 16,
-    fontFamily: "OutfitBold",
   },
   rowBody: { flex: 1, minWidth: 0 },
   rowName: {

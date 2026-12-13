@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { Image } from "expo-image";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import ArrowLeft01Icon from "@hugeicons/core-free-icons/ArrowLeft01Icon";
 import Camera01Icon from "@hugeicons/core-free-icons/Camera01Icon";
@@ -14,6 +13,7 @@ import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon";
 import * as Haptics from "expo-haptics";
 import * as Clipboard from "expo-clipboard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Avatar } from "@/components/Avatar";
 import { useTheme } from "@/context/ThemeContext";
 
 export function ProfileHeader({
@@ -103,20 +103,14 @@ export function ProfileHeader({
               { borderColor: palette.accent, backgroundColor: palette.header },
             ]}
           >
-            {avatarUrl ? (
-              <Image
-                source={{ uri: avatarUrl }}
-                style={styles.avatar}
-                contentFit="cover"
-                transition={150}
-              />
-            ) : (
-              <View style={[styles.avatar, { backgroundColor: palette.accent }]}>
-                <Text style={[styles.initials, { color: palette.onBrand }]}>
-                  {initials}
-                </Text>
-              </View>
-            )}
+            <Avatar
+              uri={avatarUrl}
+              initials={initials}
+              size={AVATAR_SIZE}
+              backgroundColor={palette.accent}
+              textColor={palette.onBrand}
+              textStyle={styles.initials}
+            />
           </View>
           <TouchableOpacity
             onPress={onCameraPress}
@@ -258,13 +252,6 @@ const styles = StyleSheet.create({
     borderRadius: RING_SIZE / 2,
     borderWidth: 3,
     padding: 3,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatar: {
-    width: AVATAR_SIZE,
-    height: AVATAR_SIZE,
-    borderRadius: AVATAR_SIZE / 2,
     alignItems: "center",
     justifyContent: "center",
   },
