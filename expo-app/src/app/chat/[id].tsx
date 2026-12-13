@@ -5,6 +5,7 @@ import {
   FlatList,
   TouchableOpacity,
   ActivityIndicator,
+  Animated,
   KeyboardAvoidingView,
   Platform,
   Keyboard,
@@ -210,6 +211,11 @@ export default function ChatScreen() {
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(
     null
   );
+  // Bumped on every jump so tapping the same reply twice restarts the blink
+  // even though `highlightedMessageId` did not change.
+  const [highlightNonce, setHighlightNonce] = useState(0);
+  // Opacity shared by the highlighted bubble only; it flashes on and off twice.
+  const [highlightOpacity] = useState(() => new Animated.Value(1));
   const socketRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ablyClientRef = useRef<ChatAblyClient | null>(null);
@@ -234,7 +240,6 @@ export default function ChatScreen() {
   const typingStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const peerTypingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const markReadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const jumpRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Per-message request sequence so a slow reaction response cannot overwrite a
   // newer optimistic toggle made right after it.
@@ -407,10 +412,6 @@ export default function ChatScreen() {
         clearTimeout(markReadTimerRef.current);
         markReadTimerRef.current = null;
       }
-      if (highlightTimerRef.current) {
-        clearTimeout(highlightTimerRef.current);
-        highlightTimerRef.current = null;
-      }
       if (jumpRetryTimerRef.current) {
         clearTimeout(jumpRetryTimerRef.current);
         jumpRetryTimerRef.current = null;
@@ -511,9 +512,9 @@ export default function ChatScreen() {
   }, []);
 
   /**
-   * Jump to the message a reply quotes, then flash it so the user can see the
-   * context. The list is inverted, so the row index comes straight from the
-   * rendered data array.
+   * Jump to the message a reply quotes, then blink it twice so the user can
+   * see the context. The list is inverted, so the row index comes straight
+   * from the rendered data array.
    */
   const jumpToMessage = useCallback(
     (messageId: string) => {
@@ -526,11 +527,8 @@ export default function ChatScreen() {
       }
 
       setHighlightedMessageId(messageId);
-      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
-      highlightTimerRef.current = setTimeout(() => {
-        highlightTimerRef.current = null;
-        setHighlightedMessageId(null);
-      }, 2200);
+      // Restart the blink when the same reply is tapped again.
+      setHighlightNonce((nonce) => nonce + 1);
 
       // Leaving the newest message means the jump-to-latest pill should be
       // available; index 0 is already the bottom of the inverted list.
@@ -549,6 +547,41 @@ export default function ChatScreen() {
     },
     [listRows, showToast]
   );
+
+  // Blink the highlighted bubble twice by fading its opacity, then drop the
+  // highlight. Running in an effect means the bubble is already mounted.
+  useEffect(() => {
+    if (!highlightedMessageId) return;
+    highlightOpacity.setValue(1);
+    const blink = Animated.sequence([
+      Animated.timing(highlightOpacity, {
+        toValue: 0.3,
+        duration: 150,
+        useNativeDriver: true,
+      }),
+      Animated.timing(highlightOpacity, {
+        toValue: 1,
+        duration: 150,
+        useNativeDriver: true,
+      }),
+      Animated.timing(highlightOpacity, {
+        toValue: 0.3,
+        duration: 150,
+        useNativeDriver: true,
+      }),
+      Animated.timing(highlightOpacity, {
+        toValue: 1,
+        duration: 150,
+        useNativeDriver: true,
+      }),
+    ]);
+    blink.start();
+    const timer = setTimeout(() => setHighlightedMessageId(null), 1500);
+    return () => {
+      blink.stop();
+      clearTimeout(timer);
+    };
+  }, [highlightedMessageId, highlightNonce, highlightOpacity]);
 
   const handleScrollToIndexFailed = useCallback(
     (info: { index: number; averageItemLength: number }) => {
@@ -1491,11 +1524,12 @@ export default function ChatScreen() {
                 reply ? "Message actions, tap to view replied message" : "Message actions"
               }
             >
-              <View
+              <Animated.View
                 style={[
                   styles.bubble,
                   bubbleRadii,
                   { backgroundColor: bubbleColor },
+                  isHighlighted ? { opacity: highlightOpacity } : null,
                 ]}
               >
                 {reply ? (
@@ -1555,7 +1589,7 @@ export default function ChatScreen() {
                     ]}
                   />
                 ) : null}
-              </View>
+              </Animated.View>
             </TouchableOpacity>
           </SwipeToReply>
           {!isDeleted && message.reactions && message.reactions.length > 0 ? (
