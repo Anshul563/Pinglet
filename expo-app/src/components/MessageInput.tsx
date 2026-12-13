@@ -4,7 +4,9 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import PlusIcon from "@hugeicons/core-free-icons/PlusIcon";
 import SendIcon from "@hugeicons/core-free-icons/SendIcon";
 import SmileIcon from "@hugeicons/core-free-icons/SmileIcon";
+import KeyboardIcon from "@hugeicons/core-free-icons/KeyboardIcon";
 import { useTheme } from "@/context/ThemeContext";
+import { EmojiPicker } from "@/components/EmojiPicker";
 import React, { useEffect, useRef, useState } from "react";
 
 interface MessageInputProps {
@@ -53,10 +55,14 @@ export function MessageInput({
   const onAccent = colors?.onAccent ?? theme.white;
   const insets = useSafeAreaInsets();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  // When the emoji keyboard is open the system keyboard is dismissed and this
+  // panel takes its place, like a standard messenger.
+  const [emojiOpen, setEmojiOpen] = useState(false);
 
   // Focus the composer when the parent starts a reply.
   useEffect(() => {
     if (!focusSignal) return;
+    setEmojiOpen(false);
     localInputRef.current?.focus();
   }, [focusSignal]);
 
@@ -65,7 +71,11 @@ export function MessageInput({
     // sync with KeyboardAvoidingView's animation. Android only has did*.
     const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
     const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-    const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+    const showSub = Keyboard.addListener(showEvent, () => {
+      setKeyboardVisible(true);
+      // The real keyboard and the emoji panel are mutually exclusive.
+      setEmojiOpen(false);
+    });
     const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
     return () => {
       showSub.remove();
@@ -77,74 +87,128 @@ export function MessageInput({
   const canSend = value.trim().length > 0 && !sending && !disabled;
   const showInlineActions = value.length === 0;
 
+  /** Airplane-mode emoji: show the emoji keyboard, or bring the system one back. */
+  const toggleEmoji = () => {
+    if (onEmojiPress) {
+      onEmojiPress();
+      return;
+    }
+    if (emojiOpen) {
+      setEmojiOpen(false);
+      requestAnimationFrame(() => localInputRef.current?.focus());
+      return;
+    }
+    Keyboard.dismiss();
+    setEmojiOpen(true);
+  };
+
+  const insertEmoji = (emoji: string) => {
+    onChangeText(value + emoji);
+  };
+
+  const deleteLastCharacter = () => {
+    if (!value) return;
+    onChangeText(Array.from(value).slice(0, -1).join(""));
+  };
+
   return (
-    <View
-      pointerEvents="box-none"
-      style={[styles.container, { paddingBottom: bottomPadding }]}
-    >
+    <View pointerEvents="box-none">
       <View
         style={[
-          styles.inputWrap,
-          {
-            backgroundColor: surface,
-            borderColor: borderColor,
-            paddingLeft: showInlineActions ? 6 : 14,
-            paddingRight: showInlineActions ? 6 : 14,
-          },
+          styles.container,
+          { paddingBottom: emojiOpen ? 8 : bottomPadding },
         ]}
       >
-        {showInlineActions ? (
-          <TouchableOpacity
-            style={[styles.inlineButton, styles.plusButton, { backgroundColor: background }]}
-            onPress={onPlusPress}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel="Add attachment"
-            hitSlop={6}
-          >
-            <HugeiconsIcon icon={PlusIcon} size={20} color={textColor} strokeWidth={2} />
-          </TouchableOpacity>
-        ) : null}
+        <View
+          style={[
+            styles.inputWrap,
+            {
+              backgroundColor: surface,
+              borderColor: borderColor,
+              paddingLeft: showInlineActions ? 6 : 14,
+              paddingRight: 4,
+            },
+          ]}
+        >
+          {showInlineActions ? (
+            <TouchableOpacity
+              style={[styles.inlineButton, styles.plusButton, { backgroundColor: background }]}
+              onPress={onPlusPress}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Add attachment"
+              hitSlop={6}
+            >
+              <HugeiconsIcon icon={PlusIcon} size={20} color={textColor} strokeWidth={2} />
+            </TouchableOpacity>
+          ) : null}
 
-        <TextInput
-          ref={localInputRef}
-          style={[styles.input, { color: textColor }]}
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          placeholderTextColor={mutedColor}
-          multiline
-          editable={!disabled}
-        />
+          <TextInput
+            ref={localInputRef}
+            style={[styles.input, { color: textColor }]}
+            value={value}
+            onChangeText={onChangeText}
+            placeholder={placeholder}
+            placeholderTextColor={mutedColor}
+            multiline
+            editable={!disabled}
+            onFocus={() => setEmojiOpen(false)}
+          />
 
-        {showInlineActions ? (
           <TouchableOpacity
             style={[styles.inlineButton, styles.emojiButton, { backgroundColor: background }]}
-            onPress={onEmojiPress}
+            onPress={toggleEmoji}
             activeOpacity={0.7}
             accessibilityRole="button"
-            accessibilityLabel="Open emoji picker"
+            accessibilityLabel={emojiOpen ? "Show keyboard" : "Open emoji keyboard"}
             hitSlop={6}
           >
-            <HugeiconsIcon icon={SmileIcon} size={18} color={textColor} strokeWidth={2} />
+            <HugeiconsIcon
+              icon={emojiOpen ? KeyboardIcon : SmileIcon}
+              size={18}
+              color={textColor}
+              strokeWidth={2}
+            />
           </TouchableOpacity>
-        ) : null}
+        </View>
+
+        <TouchableOpacity
+          style={[styles.sendButton, { backgroundColor: canSend ? accentColor : surface, borderColor: borderColor }]}
+          onPress={() => {
+            setEmojiOpen(false);
+            onSend();
+          }}
+          disabled={!canSend}
+          activeOpacity={0.85}
+          accessibilityLabel="Send message"
+        >
+          <HugeiconsIcon
+            icon={SendIcon}
+            size={18}
+            color={canSend ? onAccent : mutedColor}
+            strokeWidth={2}
+          />
+        </TouchableOpacity>
       </View>
 
-      <TouchableOpacity
-        style={[styles.sendButton, { backgroundColor: canSend ? accentColor : surface, borderColor: borderColor }]}
-        onPress={onSend}
-        disabled={!canSend}
-        activeOpacity={0.85}
-        accessibilityLabel="Send message"
-      >
-        <HugeiconsIcon
-          icon={SendIcon}
-          size={18}
-          color={canSend ? onAccent : mutedColor}
-          strokeWidth={2}
-        />
-      </TouchableOpacity>
+      {emojiOpen ? (
+        <View
+          style={{ backgroundColor: background, paddingBottom: insets.bottom }}
+        >
+          <EmojiPicker
+            onSelect={insertEmoji}
+            onBackspace={deleteLastCharacter}
+            colors={{
+              background,
+              surface,
+              border: borderColor,
+              text: textColor,
+              muted: mutedColor,
+              accent: accentColor,
+            }}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
