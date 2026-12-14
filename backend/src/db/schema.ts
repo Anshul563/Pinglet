@@ -67,6 +67,38 @@ export const friendshipsTable = sqliteTable("friendships", {
   index("idx_friendships_friend").on(table.friend_id)
 ]);
 
+// Pending/accepted friend requests. `pair_key` is the two user ids sorted so a
+// single pending request can exist per pair regardless of who asked first.
+export const friendRequestsTable = sqliteTable("friend_requests", {
+  id: text().primaryKey().$defaultFn(() => crypto.randomUUID()),
+  sender_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  recipient_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  pair_key: text().notNull(),
+  status: text().notNull().default("pending"),
+  created_at: int().notNull(),
+  responded_at: int(),
+  notification_id: text()
+}, (table) => [
+  check("friend_requests_no_self", sql`${table.sender_id} <> ${table.recipient_id}`),
+  check(
+    "friend_requests_status_check",
+    sql`${table.status} IN ('pending', 'accepted', 'declined', 'cancelled')`
+  ),
+  uniqueIndex("idx_friend_requests_pending_pair")
+    .on(table.pair_key)
+    .where(sql`${table.status} = 'pending'`),
+  index("idx_friend_requests_recipient").on(
+    table.recipient_id,
+    table.status,
+    table.created_at
+  ),
+  index("idx_friend_requests_sender").on(
+    table.sender_id,
+    table.status,
+    table.created_at
+  )
+]);
+
 export const chatConversationsTable = sqliteTable("chat_conversations", {
   id: text().primaryKey(),
   direct_key: text().notNull().unique(),

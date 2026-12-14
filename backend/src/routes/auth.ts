@@ -20,7 +20,10 @@ type ProfileRow = {
 };
 
 const STATUS_VALUES = ["free", "busy", "sleeping"] as const;
-const PRIVACY_VALUES = ["everyone", "friends_of_friends", "nobody"] as const;
+// Privacy is a binary choice now: everyone or nobody. Older rows may still
+// hold `friends_of_friends`; they are normalised by the friend-requests
+// migration and keep working through the read helpers.
+const PRIVACY_VALUES = ["everyone", "nobody"] as const;
 
 // The client expects one profile shape from every auth response, so keep the
 // avatar URL and the editable profile fields together.

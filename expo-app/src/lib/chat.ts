@@ -1,5 +1,11 @@
 import { apiRequest } from "@/lib/api";
 
+export type FriendshipStatus =
+  | "none"
+  | "friends"
+  | "request_sent"
+  | "request_received";
+
 export interface ChatUser {
   id: string;
   username: string;
@@ -8,6 +14,10 @@ export interface ChatUser {
   avatarUrl?: string | null;
   online?: boolean;
   lastSeenAt?: number | null;
+  /** Relationship state returned by user search. */
+  friendshipStatus?: FriendshipStatus;
+  /** Pending incoming request id, so search can accept it in place. */
+  friendRequestId?: string | null;
 }
 
 export interface ChatConversation {

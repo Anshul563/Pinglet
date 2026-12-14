@@ -18,8 +18,13 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
   parseAppUpdateNotification,
+  parseFriendRequestNotification,
   type NotificationItem,
 } from "@/lib/notifications";
+import {
+  acceptFriendRequest,
+  declineFriendRequest,
+} from "@/lib/friends";
 import { useNotificationStore } from "@/stores/notificationStore";
 
 const ICONS: Record<string, any> = {
@@ -66,6 +71,10 @@ export default function NotificationsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [checkingUpdateId, setCheckingUpdateId] = useState<string | null>(null);
+  const [friendAction, setFriendAction] = useState<{
+    notificationId: string;
+    action: "accept" | "decline";
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async (isRefresh = false) => {
@@ -173,6 +182,67 @@ export default function NotificationsScreen() {
     }
   };
 
+  const handleFriendRequestAction = async (
+    item: NotificationItem,
+    action: "accept" | "decline"
+  ) => {
+    const request = parseFriendRequestNotification(item.data);
+    if (!request) return;
+
+    setFriendAction({ notificationId: item.id, action });
+    try {
+      const result =
+        action === "accept"
+          ? await acceptFriendRequest(request.requestId)
+          : await declineFriendRequest(request.requestId);
+
+      if (!result.ok) {
+        Alert.alert(
+          action === "accept"
+            ? "Couldn't accept request"
+            : "Couldn't decline request",
+          result.message ?? "Please try again."
+        );
+        return;
+      }
+
+      const resolvedKind =
+        action === "accept"
+          ? "friend_request_accepted"
+          : "friend_request_declined";
+      setItems((prev) =>
+        prev.map((notification) =>
+          notification.id === item.id
+            ? {
+                ...notification,
+                title:
+                  action === "accept"
+                    ? "Friend request accepted"
+                    : "Friend request declined",
+                body:
+                  action === "accept"
+                    ? "You are now friends."
+                    : "You declined this friend request.",
+                data: JSON.stringify({ ...request, kind: resolvedKind }),
+              }
+            : notification
+        )
+      );
+
+      if (action === "accept") {
+        const friendName = request.senderName ?? "They";
+        Alert.alert("Friend added", `${friendName} is now your friend.`);
+      }
+    } catch (e) {
+      Alert.alert(
+        "Something went wrong",
+        (e as Error).message || "Please try again."
+      );
+    } finally {
+      setFriendAction(null);
+    }
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.header}>
@@ -214,7 +284,12 @@ export default function NotificationsScreen() {
             const Icon = ICONS[item.type] ?? BellIcon;
             const unread = !item.readAt;
             const appUpdate = parseAppUpdateNotification(item.data);
+            const friendRequest = parseFriendRequestNotification(item.data);
             const checkingUpdate = checkingUpdateId === item.id;
+            const resolvingFriend =
+              friendAction?.notificationId === item.id
+                ? friendAction.action
+                : null;
             return (
               <TouchableOpacity
                 style={[
@@ -249,7 +324,50 @@ export default function NotificationsScreen() {
                     {relativeTime(item.createdAt)}
                   </Text>
                 </View>
-                {appUpdate ? (
+                {friendRequest ? (
+                  <View style={styles.friendActions}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Accept friend request from ${friendRequest.senderName ?? "this user"}`}
+                      style={[
+                        styles.friendAcceptButton,
+                        {
+                          backgroundColor: theme.accent,
+                          opacity: resolvingFriend ? 0.6 : 1,
+                        },
+                      ]}
+                      onPress={() => {
+                        void handleFriendRequestAction(item, "accept");
+                      }}
+                      disabled={resolvingFriend !== null}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.friendActionText, { color: theme.white }]}>
+                        {resolvingFriend === "accept" ? "Adding…" : "Accept"}
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Decline friend request from ${friendRequest.senderName ?? "this user"}`}
+                      style={[
+                        styles.friendDeclineButton,
+                        {
+                          borderColor: theme.border,
+                          opacity: resolvingFriend ? 0.6 : 1,
+                        },
+                      ]}
+                      onPress={() => {
+                        void handleFriendRequestAction(item, "decline");
+                      }}
+                      disabled={resolvingFriend !== null}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={[styles.friendActionText, { color: theme.muted }]}>
+                        {resolvingFriend === "decline" ? "Declining…" : "Decline"}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : appUpdate ? (
                   <TouchableOpacity
                     accessibilityRole="button"
                     style={[
@@ -320,6 +438,21 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   updateButtonText: { fontSize: 13, fontWeight: "600", fontFamily: "OutfitSemiBold" },
+  friendActions: { gap: 6, alignItems: "stretch" },
+  friendAcceptButton: {
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    alignItems: "center",
+  },
+  friendDeclineButton: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    alignItems: "center",
+  },
+  friendActionText: { fontSize: 12, fontWeight: "600", fontFamily: "OutfitSemiBold" },
   dot: { width: 8, height: 8, borderRadius: 4 },
   separator: { height: StyleSheet.hairlineWidth, marginLeft: 68 },
 });

@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   FlatList,
   ActivityIndicator,
+  Alert,
   Keyboard,
   type TextInputInstance,
 } from "react-native";
@@ -15,13 +16,16 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
 import QrCode01Icon from "@hugeicons/core-free-icons/QrCode01Icon";
 import UserSearch01Icon from "@hugeicons/core-free-icons/UserSearch01Icon";
+import UserAdd01Icon from "@hugeicons/core-free-icons/UserAdd01Icon";
 import Message01Icon from "@hugeicons/core-free-icons/Message01Icon";
+import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon";
 import Cancel01Icon from "@hugeicons/core-free-icons/Cancel01Icon";
 import * as Haptics from "expo-haptics";
 import { Avatar } from "@/components/Avatar";
 import { useTheme } from "@/context/ThemeContext";
 import { router } from "expo-router";
 import { searchUsers, openDirectChat, type ChatUser } from "@/lib/chat";
+import { acceptFriendRequest, sendFriendRequest } from "@/lib/friends";
 
 export default function SearchScreen() {
   const { theme } = useTheme();
@@ -32,6 +36,7 @@ export default function SearchScreen() {
   const [results, setResults] = useState<ChatUser[]>([]);
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
+  const [friendActionId, setFriendActionId] = useState<string | null>(null);
 
   const runSearch = useCallback(async (q: string) => {
     const trimmed = q.trim();
@@ -71,6 +76,71 @@ export default function SearchScreen() {
       }
     } finally {
       setOpening(null);
+    }
+  };
+
+  const handleFriendAction = async (u: ChatUser) => {
+    const status = u.friendshipStatus ?? "none";
+    if (status === "friends") {
+      await handleSelect(u);
+      return;
+    }
+    if (status === "request_sent") return;
+
+    Keyboard.dismiss();
+    Haptics.selectionAsync();
+    setFriendActionId(u.id);
+    try {
+      if (status === "request_received" && u.friendRequestId) {
+        const result = await acceptFriendRequest(u.friendRequestId);
+        if (!result.ok) {
+          Alert.alert(
+            "Couldn't accept request",
+            result.message ?? "Please try again."
+          );
+          return;
+        }
+        setResults((prev) =>
+          prev.map((user) =>
+            user.id === u.id
+              ? { ...user, friendshipStatus: "friends", friendRequestId: null }
+              : user
+          )
+        );
+        const fullName =
+          `${u.firstName} ${u.lastName}`.trim() || u.username;
+        Alert.alert("Friend added", `${fullName} is now your friend.`);
+        return;
+      }
+
+      const result = await sendFriendRequest({ userId: u.id });
+      if (!result.ok) {
+        Alert.alert(
+          "Couldn't send request",
+          result.message ?? "Please try again."
+        );
+        return;
+      }
+
+      const incoming = !!result.request?.incoming;
+      setResults((prev) =>
+        prev.map((user) =>
+          user.id === u.id
+            ? {
+                ...user,
+                friendshipStatus: incoming ? "request_received" : "request_sent",
+                friendRequestId: incoming ? result.request?.id ?? null : null,
+              }
+            : user
+        )
+      );
+    } catch (e) {
+      Alert.alert(
+        "Something went wrong",
+        (e as Error).message || "Please try again."
+      );
+    } finally {
+      setFriendActionId(null);
     }
   };
 
@@ -243,6 +313,8 @@ export default function SearchScreen() {
             const fullName =
               `${item.firstName} ${item.lastName}`.trim() || item.username;
             const isOpening = opening === item.username;
+            const friendshipStatus = item.friendshipStatus ?? "none";
+            const isFriendActionBusy = friendActionId === item.id;
 
             return (
               <TouchableOpacity
@@ -282,22 +354,68 @@ export default function SearchScreen() {
                     @{item.username}
                   </Text>
                 </View>
-                {isOpening ? (
+                {isOpening || isFriendActionBusy ? (
                   <ActivityIndicator size="small" color={theme.accent} />
-                ) : (
+                ) : friendshipStatus === "request_sent" ? (
                   <View
                     style={[
-                      styles.messageBadge,
+                      styles.friendStateBadge,
                       { backgroundColor: theme.accentSoft },
                     ]}
                   >
                     <HugeiconsIcon
-                      icon={Message01Icon}
-                      size={18}
+                      icon={Tick02Icon}
+                      size={16}
                       color={theme.accent}
-                      strokeWidth={2.2}
+                      strokeWidth={2.4}
                     />
                   </View>
+                ) : (
+                  <TouchableOpacity
+                    style={[
+                      styles.friendActionBadge,
+                      {
+                        backgroundColor:
+                          friendshipStatus === "request_received"
+                            ? theme.accent
+                            : theme.accentSoft,
+                      },
+                    ]}
+                    onPress={() => {
+                      void handleFriendAction(item);
+                    }}
+                    activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      friendshipStatus === "friends"
+                        ? `Message ${fullName}`
+                        : friendshipStatus === "request_received"
+                          ? `Accept friend request from ${fullName}`
+                          : `Add ${fullName} as a friend`
+                    }
+                  >
+                    {friendshipStatus === "request_received" ? (
+                      <Text
+                        style={[
+                          styles.friendActionLabel,
+                          { color: theme.white },
+                        ]}
+                      >
+                        Accept
+                      </Text>
+                    ) : (
+                      <HugeiconsIcon
+                        icon={
+                          friendshipStatus === "friends"
+                            ? Message01Icon
+                            : UserAdd01Icon
+                        }
+                        size={18}
+                        color={theme.accent}
+                        strokeWidth={2.2}
+                      />
+                    )}
+                  </TouchableOpacity>
                 )}
               </TouchableOpacity>
             );
@@ -442,12 +560,24 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     fontFamily: "Outfit",
   },
-  messageBadge: {
+  friendStateBadge: {
     width: 34,
     height: 34,
     borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",
+  },
+  friendActionBadge: {
+    minWidth: 34,
+    height: 34,
+    borderRadius: 17,
+    paddingHorizontal: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  friendActionLabel: {
+    fontSize: 12,
+    fontFamily: "OutfitSemiBold",
   },
   itemGap: { height: 8 },
 });

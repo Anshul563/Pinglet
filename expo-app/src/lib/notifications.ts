@@ -53,6 +53,48 @@ export function parseAppUpdateNotification(
   };
 }
 
+/**
+ * Recognises an actionable friend-request notification. The backend rewrites
+ * `kind` to `friend_request_accepted`/`_declined`/`_cancelled` once the
+ * request is resolved, so only pending requests expose Accept/Decline.
+ */
+export interface FriendRequestNotificationData {
+  kind: "friend_request";
+  requestId: string;
+  senderId?: string;
+  senderName?: string;
+  senderUsername?: string | null;
+}
+
+export function parseFriendRequestNotification(
+  data: unknown
+): FriendRequestNotificationData | null {
+  let value = data;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!value || typeof value !== "object") return null;
+  const payload = value as Record<string, unknown>;
+  if (payload.kind !== "friend_request") return null;
+  if (typeof payload.requestId !== "string" || !payload.requestId) return null;
+  return {
+    kind: "friend_request",
+    requestId: payload.requestId,
+    senderId:
+      typeof payload.senderId === "string" ? payload.senderId : undefined,
+    senderName:
+      typeof payload.senderName === "string" ? payload.senderName : undefined,
+    senderUsername:
+      typeof payload.senderUsername === "string"
+        ? payload.senderUsername
+        : null,
+  };
+}
+
 export async function getNotifications(
   limit = 50,
   cursor?: string

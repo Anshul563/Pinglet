@@ -175,15 +175,32 @@ export class NotificationService {
       );
     }
 
-    // Update fast Redis state per recipient.
+    // Update fast Redis state per recipient. A Redis outage must not fail the
+    // durable notification write or hide the generated id from the caller.
     await Promise.all(
-      recipients.map((userId) =>
-        this.recordInRedis(userId, notification.id, now, channels, input.type)
-      )
+      recipients.map(async (userId) => {
+        try {
+          await this.recordInRedis(
+            userId,
+            notification.id,
+            now,
+            channels,
+            input.type
+          );
+        } catch (error) {
+          console.error("Could not update notification Redis state", error);
+        }
+      })
     );
 
-    // Keep the worker alive until QStash has accepted delivery jobs.
-    await this.publishDeliveries(notification.id, recipients, channels);
+    // Keep the worker alive until QStash has accepted delivery jobs, but do
+    // not fail the request: the D1 row and in-app feed are already durable and
+    // callers (e.g. friend requests) need the notification id.
+    try {
+      await this.publishDeliveries(notification.id, recipients, channels);
+    } catch (error) {
+      console.error("Could not publish notification deliveries", error);
+    }
 
     return notification.id;
   }

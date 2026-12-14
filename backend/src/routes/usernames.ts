@@ -1,8 +1,9 @@
 import { Hono } from "hono";
-import { and, eq, exists, ne, notExists, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import {
   blocksTable,
+  friendRequestsTable,
   friendshipsTable,
   usersTable,
   usernamesTable,
@@ -27,8 +28,6 @@ usernameRoutes.get("/search", requireAuth, async (c) => {
   const userId = c.get("userId");
   const db = c.get("db");
   const searchBlock = alias(blocksTable, "search_block");
-  const outgoingFriendship = alias(friendshipsTable, "search_outgoing_friendship");
-  const incomingFriendship = alias(friendshipsTable, "search_incoming_friendship");
   const users = await db
     .select({
       id: usersTable.id,
@@ -39,7 +38,7 @@ usernameRoutes.get("/search", requireAuth, async (c) => {
     })
     .from(usernamesTable)
     .innerJoin(usersTable, eq(usersTable.id, usernamesTable.user_id))
-    .innerJoin(profilesTable, eq(profilesTable.user_id, usersTable.id))
+    .leftJoin(profilesTable, eq(profilesTable.user_id, usersTable.id))
     .where(
       and(
         ne(usersTable.id, userId),
@@ -62,31 +61,19 @@ usernameRoutes.get("/search", requireAuth, async (c) => {
             )
         ),
         or(
+          // A user without a profile row still has the default setting.
+          isNull(profilesTable.find_me),
           eq(profilesTable.find_me, "everyone"),
           and(
             eq(profilesTable.find_me, "friends_of_friends"),
-            exists(
-              db
-                .select({ found: sql`1` })
-                .from(outgoingFriendship)
-                .where(
-                  and(
-                    eq(outgoingFriendship.user_id, userId),
-                    eq(outgoingFriendship.friend_id, usersTable.id)
-                  )
-                )
-            ),
-            exists(
-              db
-                .select({ found: sql`1` })
-                .from(incomingFriendship)
-                .where(
-                  and(
-                    eq(incomingFriendship.user_id, usersTable.id),
-                    eq(incomingFriendship.friend_id, userId)
-                  )
-                )
-            )
+            sql`EXISTS (
+              SELECT 1
+              FROM friendships viewer_friends
+              INNER JOIN friendships target_friends
+                ON target_friends.friend_id = viewer_friends.friend_id
+              WHERE viewer_friends.user_id = ${userId}
+                AND target_friends.user_id = ${usersTable.id}
+            )`
           )
         )
       )
@@ -94,7 +81,70 @@ usernameRoutes.get("/search", requireAuth, async (c) => {
     .orderBy(usernamesTable.username)
     .limit(20);
 
-  return ApiResponse.ok(c, "Users retrieved", users);
+  const ids = users.map((user) => user.id);
+  const states = new Map<
+    string,
+    { friendshipStatus: "none" | "friends" | "request_sent" | "request_received"; friendRequestId: string | null }
+  >();
+  if (ids.length > 0) {
+    const friendRows = await db
+      .select({ friend_id: friendshipsTable.friend_id })
+      .from(friendshipsTable)
+      .where(
+        and(
+          eq(friendshipsTable.user_id, userId),
+          inArray(friendshipsTable.friend_id, ids)
+        )
+      );
+    for (const row of friendRows) {
+      states.set(row.friend_id, {
+        friendshipStatus: "friends",
+        friendRequestId: null
+      });
+    }
+
+    const pendingRows = await db
+      .select({
+        id: friendRequestsTable.id,
+        sender_id: friendRequestsTable.sender_id,
+        recipient_id: friendRequestsTable.recipient_id
+      })
+      .from(friendRequestsTable)
+      .where(
+        and(
+          eq(friendRequestsTable.status, "pending"),
+          or(
+            and(
+              eq(friendRequestsTable.sender_id, userId),
+              inArray(friendRequestsTable.recipient_id, ids)
+            ),
+            and(
+              eq(friendRequestsTable.recipient_id, userId),
+              inArray(friendRequestsTable.sender_id, ids)
+            )
+          )
+        )
+      );
+    for (const row of pendingRows) {
+      const otherId = row.sender_id === userId ? row.recipient_id : row.sender_id;
+      if (states.get(otherId)?.friendshipStatus === "friends") continue;
+      states.set(otherId, {
+        friendshipStatus:
+          row.sender_id === userId ? "request_sent" : "request_received",
+        friendRequestId: row.sender_id === userId ? null : row.id
+      });
+    }
+  }
+
+  return ApiResponse.ok(
+    c,
+    "Users retrieved",
+    users.map((user) => ({
+      ...user,
+      friendshipStatus: states.get(user.id)?.friendshipStatus ?? "none",
+      friendRequestId: states.get(user.id)?.friendRequestId ?? null
+    }))
+  );
 });
 
 /**
