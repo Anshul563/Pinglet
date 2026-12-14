@@ -2,7 +2,7 @@ import { Tabs, router } from "expo-router";
 import { Platform, Pressable, Text, StyleSheet, View } from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import Message01Icon from "@hugeicons/core-free-icons/Message01Icon";
-import NoteEditIcon from "@hugeicons/core-free-icons/NoteEditIcon";
+import CameraAdd01Icon from "@hugeicons/core-free-icons/CameraAdd01Icon";
 import AiSearchIcon from "@hugeicons/core-free-icons/AiSearchIcon";
 import { BlurView } from "expo-blur";
 import { GlassView } from "expo-glass-effect";
@@ -18,7 +18,7 @@ type PingletTab = {
 
 const TABS: PingletTab[] = [
   { name: "index", label: "Chats", href: "/", icon: Message01Icon },
-  { name: "notes", label: "Notes", href: "/(tabs)/notes", icon: NoteEditIcon },
+  { name: "pings", label: "Pings", href: "/(tabs)/pings", icon: CameraAdd01Icon },
   {
     name: "search",
     label: "Search",
@@ -153,7 +153,7 @@ function PingletTabBar({ state, descriptors, insets }: any) {
           <GlassBackground theme={theme} />
           <View style={styles.tabsRow}>
             {renderTab("index")}
-            {renderTab("notes")}
+            {renderTab("pings")}
           </View>
         </View>
         <View style={[

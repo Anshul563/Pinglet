@@ -64,6 +64,8 @@ function TabsStack() {
       <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
       <Stack.Screen name="chat/new" options={{ headerShown: false }} />
       <Stack.Screen name="chat-theme" options={{ headerShown: false }} />
+      <Stack.Screen name="ping/create" options={{ headerShown: false, presentation: "modal" }} />
+      <Stack.Screen name="ping/viewer" options={{ headerShown: false, presentation: "fullScreenModal", animation: "fade" }} />
       <Stack.Screen name="notifications" options={{ headerShown: false }} />
       <Stack.Screen name="qr" options={{ headerShown: false }} />
       <Stack.Screen name="qr-scan" options={{ headerShown: false }} />

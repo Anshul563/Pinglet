@@ -25,6 +25,8 @@ type CachedMessageRow = {
   id: string;
   sender_id: string;
   client_message_id: string;
+  type: string | null;
+  ping_id: string | null;
   text: string;
   created_at: number;
   edited_at: number | null;
@@ -84,6 +86,8 @@ async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
             id TEXT NOT NULL,
             sender_id TEXT NOT NULL,
             client_message_id TEXT NOT NULL,
+            type TEXT,
+            ping_id TEXT,
             text TEXT NOT NULL,
             created_at INTEGER NOT NULL,
             edited_at INTEGER,
@@ -148,6 +152,16 @@ async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
             "ALTER TABLE cached_messages ADD COLUMN attachment_json TEXT"
           );
         }
+        if (!columnNames.has("type")) {
+          await db.execAsync(
+            "ALTER TABLE cached_messages ADD COLUMN type TEXT"
+          );
+        }
+        if (!columnNames.has("ping_id")) {
+          await db.execAsync(
+            "ALTER TABLE cached_messages ADD COLUMN ping_id TEXT"
+          );
+        }
         return db;
       })
       .catch((error) => {
@@ -179,7 +193,7 @@ export async function loadCachedMessages(
       cutoff
     );
     const rows = await db.getAllAsync<CachedMessageRow>(
-      `SELECT id, sender_id, client_message_id, text, created_at,
+      `SELECT id, sender_id, client_message_id, type, ping_id, text, created_at,
               edited_at, deleted_at,
               reply_to_id, reply_to_sender_id, reply_to_text, reactions_json,
               attachment_json
@@ -198,6 +212,8 @@ export async function loadCachedMessages(
       id: row.id,
       senderId: row.sender_id,
       clientMessageId: row.client_message_id,
+      type: row.type === "ping_reply" ? "ping_reply" : "message",
+      pingId: row.ping_id,
       text: row.text,
       createdAt: row.created_at,
       editedAt: row.edited_at,
@@ -234,14 +250,16 @@ export async function cacheMessages(
     await db.withExclusiveTransactionAsync(async (txn) => {
       const statement = await txn.prepareAsync(
         `INSERT INTO cached_messages
-           (conversation_id, id, sender_id, client_message_id, text, created_at,
-            edited_at, deleted_at,
+           (conversation_id, id, sender_id, client_message_id, type, ping_id,
+            text, created_at, edited_at, deleted_at,
             reply_to_id, reply_to_sender_id, reply_to_text, reactions_json,
             attachment_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(conversation_id, id) DO UPDATE SET
            sender_id = excluded.sender_id,
            client_message_id = excluded.client_message_id,
+           type = excluded.type,
+           ping_id = excluded.ping_id,
            text = excluded.text,
            created_at = excluded.created_at,
            edited_at = excluded.edited_at,
@@ -259,6 +277,8 @@ export async function cacheMessages(
             message.id,
             message.senderId,
             message.clientMessageId,
+            message.type ?? "message",
+            message.pingId ?? null,
             message.text,
             message.createdAt,
             message.editedAt ?? null,

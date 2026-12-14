@@ -59,9 +59,11 @@ import {
   createWebSocket,
 } from "@/lib/chat";
 import {
+  chatImageLocalFileExists,
   compressChatImage,
   downloadChatImage,
   markChatImageSeen,
+  persistSentChatImage,
   saveChatImageToGallery,
   uploadChatImage,
 } from "@/lib/chatImages";
@@ -89,7 +91,8 @@ import {
   restoreCachedMessage,
 } from "@/lib/messageCache";
 import { markCachedConversationRead } from "@/lib/conversationCache";
-import { getAccessToken } from "@/lib/api";
+import { API_BASE_URL, apiRequest, getAccessToken } from "@/lib/api";
+import type { Ping } from "@/lib/pings";
 import {
   dismissPresentedNotificationsForConversation,
   refreshChatBadgeCount,
@@ -132,6 +135,115 @@ type ChatListRow =
 
 const CHAT_IMAGE_VIEWABILITY_CONFIG = { itemVisiblePercentThreshold: 40 };
 type ChatViewToken = { item: unknown; isViewable: boolean };
+
+function PingReplyPreview({
+  pingId,
+  text,
+  textColor,
+}: {
+  pingId: string;
+  text: string;
+  textColor: string;
+}) {
+  const [preview, setPreview] = useState<{
+    state: "loading" | "active" | "expired" | "unavailable";
+    type: string | null;
+    thumbnailUrl: string | null;
+    token: string | null;
+  }>({
+    state: "loading",
+    type: null,
+    thumbnailUrl: null,
+    token: null,
+  });
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const result = await apiRequest<Ping>(
+        "GET",
+        `/api/pings/${encodeURIComponent(pingId)}`,
+        undefined,
+        { authenticated: true }
+      );
+      if (!active) return;
+      if (!result.success || !result.data) {
+        setPreview({
+          state: result.statusCode === 404 ? "expired" : "unavailable",
+          type: null,
+          thumbnailUrl: null,
+          token: null,
+        });
+        return;
+      }
+      setPreview({
+        state: "active",
+        type: result.data.type,
+        thumbnailUrl: result.data.thumbnailUrl
+          ? `${API_BASE_URL}${result.data.thumbnailUrl}`
+          : null,
+        token: await getAccessToken(),
+      });
+    })().catch((error: unknown) => {
+      console.warn("Could not load ping reply preview", error);
+      if (active) {
+        setPreview({
+          state: "unavailable",
+          type: null,
+          thumbnailUrl: null,
+          token: null,
+        });
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [pingId]);
+
+  return (
+    <View style={styles.pingReplyPreview}>
+      <View
+        style={[
+          styles.pingReplyThumbnail,
+          { backgroundColor: withAlpha(textColor, 0.12) },
+        ]}
+      >
+        {preview.state === "active" && preview.thumbnailUrl && preview.token ? (
+          <Image
+            source={{
+              uri: preview.thumbnailUrl,
+              headers: { Authorization: `Bearer ${preview.token}` },
+            }}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            accessibilityLabel="Ping thumbnail"
+            onError={() =>
+              setPreview((current) => ({ ...current, state: "unavailable" }))
+            }
+          />
+        ) : (
+          <Text style={[styles.pingReplyIcon, { color: textColor }]}>
+            {preview.state === "expired"
+              ? "Ping expired"
+              : preview.type === "video"
+                ? "▶"
+                : preview.type === "voice"
+                  ? "♪"
+                  : preview.type === "text"
+                    ? "Aa"
+                    : "●"}
+          </Text>
+        )}
+      </View>
+      <View style={styles.pingReplyCopy}>
+        <Text style={[styles.pingReplyTitle, { color: textColor }]}>
+          {preview.state === "expired" ? "Ping expired" : "Ping reply"}
+        </Text>
+        <Text style={[styles.pingReplyText, { color: textColor }]}>{text}</Text>
+      </View>
+    </View>
+  );
+}
 
 function getChatImageSize(attachment: ChatAttachment): {
   width: number;
@@ -288,6 +400,7 @@ export default function ChatScreen() {
   const reactionSeqRef = useRef<Map<string, number>>(new Map());
   const imageTasksRef = useRef(new Set<string>());
   const imagePickerOpenRef = useRef(false);
+  const [failedImageIds, setFailedImageIds] = useState<Set<string>>(new Set());
   const visibleMessagesHandlerRef = useRef<(items: ChatViewToken[]) => void>(
     () => {}
   );
@@ -598,13 +711,25 @@ export default function ChatScreen() {
         if (!attachment || attachment.deleted === true) continue;
         if (imageTasksRef.current.has(attachment.id)) continue;
         imageTasksRef.current.add(attachment.id);
+        setFailedImageIds((current) => {
+          if (!current.has(attachment.id)) return current;
+          const next = new Set(current);
+          next.delete(attachment.id);
+          return next;
+        });
 
         void (async () => {
           try {
             const localUri =
-              attachment.localUri ??
-              (await downloadChatImage(conversationId, attachment.id));
-            let savedAttachment: ChatAttachment = { ...attachment, localUri };
+              attachment.localUri &&
+              chatImageLocalFileExists(attachment.localUri)
+                ? attachment.localUri
+                : await downloadChatImage(conversationId, attachment.id);
+            let savedAttachment: ChatAttachment = {
+              ...attachment,
+              localUri,
+              unavailable: false,
+            };
             let savedMessage: ChatMessage = {
               ...message,
               attachment: savedAttachment,
@@ -612,31 +737,41 @@ export default function ChatScreen() {
             setMessages((current) => upsertMessage(current, savedMessage));
             void cacheMessages(conversationId, [savedMessage]);
 
-            if (!attachment.savedToGallery) {
+            if (!savedAttachment.savedToGallery) {
               const savedToGallery = await saveChatImageToGallery(localUri);
-              if (!savedToGallery) {
-                showToast("Allow photo access to save this image to Pinglet Images");
-                return;
+              if (savedToGallery) {
+                savedAttachment = { ...savedAttachment, savedToGallery: true };
+                savedMessage = { ...message, attachment: savedAttachment };
+                setMessages((current) => upsertMessage(current, savedMessage));
+                void cacheMessages(conversationId, [savedMessage]);
+              } else {
+                showToast("Could not save this image to Pinglet Images");
               }
-              savedAttachment = { ...savedAttachment, savedToGallery: true };
-              savedMessage = { ...message, attachment: savedAttachment };
-              setMessages((current) => upsertMessage(current, savedMessage));
-              void cacheMessages(conversationId, [savedMessage]);
             }
 
+            // The local copy is what keeps the photo visible, so the R2 object
+            // can be dropped even when the gallery permission was denied.
             const seen = await markChatImageSeen(conversationId, attachment.id);
             if (!seen) {
               showToast("Image saved, but could not update its seen status");
               return;
             }
 
-            savedAttachment = { ...savedAttachment, deleted: true };
+            savedAttachment = {
+              ...savedAttachment,
+              deleted: true,
+              unavailable: false,
+            };
             savedMessage = { ...message, attachment: savedAttachment };
             setMessages((current) => upsertMessage(current, savedMessage));
             void cacheMessages(conversationId, [savedMessage]);
           } catch (error) {
             console.warn("Could not save received chat image", error);
-            showToast("Could not download this image. Scroll away and try again");
+            setFailedImageIds((current) => {
+              const next = new Set(current);
+              next.add(attachment.id);
+              return next;
+            });
           } finally {
             imageTasksRef.current.delete(attachment.id);
           }
@@ -660,45 +795,90 @@ export default function ChatScreen() {
       if (result.canceled || result.assets.length === 0) return;
 
       const selected = result.assets.slice(0, 10);
+      const replyTarget = replyingTo;
       let sentCount = 0;
       let failedCount = 0;
 
       for (const [index, asset] of selected.entries()) {
         showToast(`Sending photo ${index + 1} of ${selected.length}`);
-        let clientMessageId: string | null = null;
+        const clientMessageId = `cm-${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2, 8)}`;
+        // Show the picked photo straight away; compression and upload can take
+        // a moment on a slow connection.
+        let optimistic: ChatMessage = {
+          id: `optimistic-${clientMessageId}`,
+          senderId: currentUserId ?? currentUserIdRef.current ?? "",
+          clientMessageId,
+          text: "",
+          createdAt: Date.now(),
+          attachment: {
+            id: `local-${clientMessageId}`,
+            mimeType: "image/jpeg",
+            width: asset.width,
+            height: asset.height,
+            sizeBytes: asset.fileSize ?? 0,
+            localUri: asset.uri,
+          },
+        };
+        setMessages((current) => upsertMessage(current, optimistic));
+        isNearBottomRef.current = true;
+        setIsNearBottom(true);
+        setNewMessageCount(0);
+
         try {
           const compressed = await compressChatImage(
             asset.uri,
             asset.width,
             asset.height
           );
+          optimistic = {
+            ...optimistic,
+            attachment: {
+              ...optimistic.attachment!,
+              width: compressed.width,
+              height: compressed.height,
+              localUri: compressed.uri,
+            },
+          };
+          setMessages((current) => upsertMessage(current, optimistic));
+
           const attachment = await uploadChatImage(conversationId, compressed);
           if (!attachment) throw new Error("Chat image upload failed");
 
-          clientMessageId = `cm-${Date.now()}-${Math.random()
-            .toString(36)
-            .slice(2, 8)}`;
-          const optimistic: ChatMessage = {
-            id: `optimistic-${clientMessageId}`,
-            senderId: currentUserId ?? currentUserIdRef.current ?? "",
-            clientMessageId,
-            text: "",
-            createdAt: Date.now(),
-            attachment: { ...attachment, localUri: compressed.uri },
+          // Keep a durable copy on this device. The R2 object is deleted once
+          // the recipient sees the photo, so this is the only copy left here.
+          let localUri = compressed.uri;
+          try {
+            localUri = await persistSentChatImage(compressed.uri, attachment.id);
+          } catch (copyError) {
+            console.warn("Could not keep a local copy of the sent image", copyError);
+          }
+          optimistic = {
+            ...optimistic,
+            attachment: { ...attachment, localUri },
           };
           setMessages((current) => upsertMessage(current, optimistic));
 
           const saved = await sendChatMessage(conversationId, {
             clientMessageId,
             attachmentId: attachment.id,
+            ...(index === 0 && replyTarget
+              ? { replyToMessageId: replyTarget.id }
+              : {}),
           });
           if (!saved) {
             setMessages((current) =>
               current.filter((message) => message.clientMessageId !== clientMessageId)
             );
-            clientMessageId = null;
             failedCount += 1;
             continue;
+          }
+
+          if (index === 0 && replyTarget) {
+            setReplyingTo((current) =>
+              current?.id === replyTarget.id ? null : current
+            );
           }
 
           const messageWithLocalImage = mergeLocalAttachment(optimistic, saved);
@@ -706,11 +886,9 @@ export default function ChatScreen() {
           void cacheMessages(conversationId, [messageWithLocalImage]);
           sentCount += 1;
         } catch (error) {
-          if (clientMessageId) {
-            setMessages((current) =>
-              current.filter((message) => message.clientMessageId !== clientMessageId)
-            );
-          }
+          setMessages((current) =>
+            current.filter((message) => message.clientMessageId !== clientMessageId)
+          );
           console.warn("Could not send selected chat image", error);
           failedCount += 1;
         }
@@ -728,7 +906,7 @@ export default function ChatScreen() {
       imagePickerOpenRef.current = false;
       setUploadingImages(false);
     }
-  }, [conversationId, currentUserId, showToast, uploadingImages]);
+  }, [conversationId, currentUserId, replyingTo, showToast, uploadingImages]);
 
   /**
    * Jump to the message a reply quotes, then blink it twice so the user can
@@ -1688,6 +1866,7 @@ export default function ChatScreen() {
     const message = item.message;
     const isMine = message.senderId === user?.id;
     const isDeleted = message.deletedAt != null;
+    const isPingReply = !isDeleted && message.type === "ping_reply" && Boolean(message.pingId);
     const isOptimistic = message.id.startsWith("optimistic-");
     const bubbleColor = isMine ? palette.myBubble : palette.otherBubble;
     const bubbleText = isMine ? palette.myBubbleText : palette.otherBubbleText;
@@ -1699,11 +1878,17 @@ export default function ChatScreen() {
     const replyText = liveReply
       ? liveReply.deletedAt != null
         ? "This message was deleted"
-        : liveReply.text
+        : liveReply.text.trim().length > 0
+          ? liveReply.text
+          : liveReply.attachment
+            ? "📷 Photo"
+            : liveReply.type === "ping_reply"
+              ? "Ping reply"
+              : liveReply.text
       : reply?.text ?? "";
     const replyIsDeleted =
       liveReply?.deletedAt != null ||
-      liveReply === undefined && reply?.text === "This message was deleted";
+      (liveReply === undefined && reply?.text === "This message was deleted");
     const deliveryStatus = isMine && !isDeleted
       ? isOptimistic
         ? "Sending"
@@ -1712,6 +1897,9 @@ export default function ChatScreen() {
           : "Sent"
       : null;
     const isHighlighted = message.id === highlightedMessageId;
+    const imageFailed = message.attachment
+      ? failedImageIds.has(message.attachment.id)
+      : false;
     // A message made up entirely of emoji is shown big and without a bubble,
     // unless it quotes another message (the quote needs the bubble chrome).
     const emojiOnly = !isDeleted && !reply && isEmojiOnly(message.text);
@@ -1797,21 +1985,36 @@ export default function ChatScreen() {
                         : { backgroundColor: withAlpha(bubbleText, 0.12) },
                     ]}
                   >
-                    {message.attachment.localUri ? (
+                    {message.attachment.localUri && !imageFailed ? (
                       <Image
                         source={{ uri: message.attachment.localUri }}
                         style={getChatImageSize(message.attachment)}
                         contentFit="cover"
                         accessibilityLabel="Chat image"
+                        onError={() =>
+                          setFailedImageIds((current) => {
+                            const next = new Set(current);
+                            next.add(message.attachment!.id);
+                            return next;
+                          })
+                        }
                       />
                     ) : (
                       <Text style={[styles.imagePlaceholder, { color: bubbleText }]}>
-                        Loading photo…
+                        {imageFailed ? "Photo unavailable" : "Loading photo…"}
                       </Text>
                     )}
                   </View>
                 ) : null}
-                {isDeleted || !message.attachment || message.text.length > 0 ? (
+                {isPingReply && message.pingId ? (
+                  <PingReplyPreview
+                    pingId={message.pingId}
+                    text={message.text}
+                    textColor={bubbleText}
+                  />
+                ) : null}
+                {isDeleted ||
+                (!isPingReply && (!message.attachment || message.text.length > 0)) ? (
                   <Text
                     style={[
                       styles.bubbleText,
@@ -2062,7 +2265,7 @@ export default function ChatScreen() {
               // Re-render rows when the peer's read cursor moves so "sent"
               // flips to "seen" even though the message list is unchanged.
               // The highlight id is included so a jump can flash its target.
-              extraData={`${peerLastReadAt ?? ""}:${highlightedMessageId ?? ""}`}
+              extraData={`${peerLastReadAt ?? ""}:${highlightedMessageId ?? ""}:${failedImageIds.size}`}
               onViewableItemsChanged={onViewableItemsChanged}
               viewabilityConfig={CHAT_IMAGE_VIEWABILITY_CONFIG}
               contentContainerStyle={[
@@ -2257,7 +2460,13 @@ export default function ChatScreen() {
                   >
                     {replyingTo.deletedAt != null
                       ? "This message was deleted"
-                      : replyingTo.text}
+                      : replyingTo.text.trim().length > 0
+                        ? replyingTo.text
+                        : replyingTo.attachment
+                          ? "📷 Photo"
+                          : replyingTo.type === "ping_reply"
+                            ? "Ping reply"
+                            : replyingTo.text}
                   </Text>
                 </View>
                 <TouchableOpacity
@@ -2479,6 +2688,37 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
     borderRadius: 10,
     marginVertical: 2,
+  },
+  pingReplyPreview: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    minWidth: 190,
+    maxWidth: 260,
+    paddingVertical: 3,
+  },
+  pingReplyThumbnail: {
+    width: 48,
+    height: 48,
+    borderRadius: 9,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pingReplyIcon: {
+    fontSize: 11,
+    fontFamily: "OutfitSemiBold",
+    textAlign: "center",
+  },
+  pingReplyCopy: { flex: 1, minWidth: 0 },
+  pingReplyTitle: {
+    fontSize: 11,
+    fontFamily: "OutfitSemiBold",
+    marginBottom: 2,
+  },
+  pingReplyText: {
+    fontSize: 14,
+    fontFamily: "Outfit",
   },
   imagePlaceholder: {
     width: 220,

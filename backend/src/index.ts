@@ -15,8 +15,11 @@ import { appReleaseRoutes } from "./routes/app-releases";
 import { adminAppReleaseRoutes } from "./routes/admin/app-releases";
 import { adminUserRoutes } from "./routes/admin/users";
 import { adminDashboardRoutes } from "./routes/admin/dashboard";
+import { pingRoutes } from "./routes/pings";
 import type { AppEnv } from "./types";
 import { ApiResponse } from "./utils/api-response";
+import { cleanupExpiredPings } from "./services/ping-cleanup";
+import { cleanupChatImages } from "./services/chat-image-cleanup";
 
 const app = new Hono<AppEnv>();
 
@@ -64,6 +67,7 @@ app.route("/api/usernames", usernameRoutes);
 app.route("/api/auth", authRoutes);
 app.route("/api/ably", ablyRoutes);
 app.route("/api/chats", chatRoutes);
+app.route("/api/pings", pingRoutes);
 app.route("/api/presence", presenceRoutes);
 app.route("/api/notifications", notificationRoutes);
 app.route("/api/avatars", avatarRoutes);
@@ -82,6 +86,33 @@ app.onError((error, c) => {
   return ApiResponse.Error(c, "Internal server error");
 });
 
-export default app;
+const worker = {
+  fetch: (
+    request: Request,
+    env: AppEnv["Bindings"],
+    executionCtx: ExecutionContext
+  ) => app.fetch(request, env, executionCtx),
+  scheduled(
+    _controller: ScheduledController,
+    env: AppEnv["Bindings"],
+    executionCtx: ExecutionContext
+  ) {
+    executionCtx.waitUntil(
+      Promise.all([
+        cleanupExpiredPings(env),
+        cleanupChatImages(env),
+      ])
+        .then(([pings, images]) => {
+          console.log("Scheduled cleanup completed", { pings, images });
+        })
+        .catch((error: unknown) => {
+          console.error("Scheduled cleanup failed", error);
+          throw error;
+        })
+    );
+  }
+};
+
+export default worker;
 export { ChatRoom } from "./durable-objects/chat-room";
 export { ThemeBroadcaster } from "./durable-objects/theme-broadcaster";

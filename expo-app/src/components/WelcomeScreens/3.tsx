@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
-import AiFileIcon from "@hugeicons/core-free-icons/AiFileIcon";
+import CameraAdd01Icon from "@hugeicons/core-free-icons/CameraAdd01Icon";
 import { useTheme } from "@/context/ThemeContext";
 
 export default function WelcomeScreen3() {
@@ -9,17 +9,17 @@ export default function WelcomeScreen3() {
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.iconWrapper}>
         <HugeiconsIcon
-          icon={AiFileIcon}
+          icon={CameraAdd01Icon}
           size={80}
           color={theme.accent}
           strokeWidth={2.5}
         />
       </View>
       <Text style={[styles.title, { color: theme.text }]}>
-        Organize your notes
+        Share quick moments
       </Text>
       <Text style={[styles.description, { color: theme.muted }]}>
-        Capture ideas and keep them synced across your devices.
+        Post photos, videos, text, or voice pings for friends to view.
       </Text>
     </View>
   );

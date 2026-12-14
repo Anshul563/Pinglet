@@ -5,7 +5,8 @@ import {
   int,
   primaryKey,
   sqliteTable,
-  text
+  text,
+  uniqueIndex
 } from "drizzle-orm/sqlite-core";
 
 export const usersTable = sqliteTable("users", {
@@ -152,6 +153,114 @@ export const attachmentsTable = sqliteTable("attachments", {
   created_at: int().notNull()
 }, (table) => [
   index("idx_attachments_owner").on(table.owner_id)
+]);
+
+export const pingsTable = sqliteTable("pings", {
+  id: text().primaryKey().$defaultFn(() => crypto.randomUUID()),
+  owner_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  type: text().notNull(),
+  body: text(),
+  bg: text(),
+  attachment_id: text(),
+  thumb_key: text(),
+  audience_type: text().notNull(),
+  circle_id: text(),
+  created_at: int().notNull(),
+  expires_at: int().notNull(),
+  deleted_at: int()
+}, (table) => [
+  index("idx_pings_owner_expires").on(table.owner_id, table.expires_at),
+  index("idx_pings_expires").on(table.expires_at),
+  uniqueIndex("idx_pings_attachment")
+    .on(table.attachment_id)
+    .where(sql`${table.attachment_id} IS NOT NULL`),
+  check("pings_type_check", sql`${table.type} IN ('image', 'video', 'text', 'voice')`),
+  check(
+    "pings_audience_type_check",
+    sql`${table.audience_type} IN ('friends', 'circle', 'selected')`
+  )
+]);
+
+export const pingAudienceTable = sqliteTable("ping_audience", {
+  ping_id: text().notNull().references(() => pingsTable.id, { onDelete: "cascade" }),
+  user_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" })
+}, (table) => [
+  primaryKey({ columns: [table.ping_id, table.user_id] }),
+  index("idx_ping_audience_user_ping").on(table.user_id, table.ping_id)
+]);
+
+export const pingViewsTable = sqliteTable("ping_views", {
+  ping_id: text().notNull().references(() => pingsTable.id, { onDelete: "cascade" }),
+  viewer_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  viewed_at: int().notNull()
+}, (table) => [
+  primaryKey({ columns: [table.ping_id, table.viewer_id] })
+]);
+
+export const pingReactionsTable = sqliteTable("ping_reactions", {
+  ping_id: text().notNull().references(() => pingsTable.id, { onDelete: "cascade" }),
+  user_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  emoji: text().notNull(),
+  created_at: int().notNull()
+}, (table) => [
+  primaryKey({ columns: [table.ping_id, table.user_id] })
+]);
+
+export const pingCreationEventsTable = sqliteTable("ping_creation_events", {
+  ping_id: text().primaryKey(),
+  owner_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  created_at: int().notNull()
+}, (table) => [
+  index("idx_ping_creation_events_owner_created").on(table.owner_id, table.created_at)
+]);
+
+export const pingUploadsTable = sqliteTable("ping_uploads", {
+  id: text().primaryKey().$defaultFn(() => crypto.randomUUID()),
+  owner_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  type: text().notNull(),
+  mime_type: text().notNull(),
+  r2_key: text().notNull().unique(),
+  thumb_r2_key: text(),
+  expected_size_bytes: int().notNull(),
+  size_bytes: int(),
+  width: int(),
+  height: int(),
+  duration_ms: int(),
+  status: text().notNull().default("pending"),
+  uploaded_at: int(),
+  thumb_uploaded_at: int(),
+  expires_at: int().notNull(),
+  ping_id: text().unique().references(() => pingsTable.id, { onDelete: "cascade" })
+}, (table) => [
+  index("idx_ping_uploads_owner_expiry").on(table.owner_id, table.expires_at),
+  index("idx_ping_uploads_ping").on(table.ping_id),
+  check("ping_uploads_type_check", sql`${table.type} IN ('image', 'video', 'voice')`),
+  check("ping_uploads_status_check", sql`${table.status} IN ('pending', 'uploaded')`),
+  check("ping_uploads_size_check", sql`${table.expected_size_bytes} > 0`)
+]);
+
+export const pingMutesTable = sqliteTable("ping_mutes", {
+  user_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  owner_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  created_at: int().notNull()
+}, (table) => [
+  primaryKey({ columns: [table.user_id, table.owner_id] }),
+  check("ping_mutes_no_self_mute", sql`${table.user_id} <> ${table.owner_id}`)
+]);
+
+// This project had no reports table to rebuild; keep the first report target
+// constrained to pings until other reportable targets are implemented.
+export const reportsTable = sqliteTable("reports", {
+  id: text().primaryKey().$defaultFn(() => crypto.randomUUID()),
+  reporter_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  target_type: text().notNull(),
+  target_id: text().notNull(),
+  reason: text().notNull(),
+  created_at: int().notNull()
+}, (table) => [
+  index("idx_reports_target").on(table.target_type, table.target_id),
+  index("idx_reports_reporter_created").on(table.reporter_id, table.created_at),
+  check("reports_target_type_check", sql`${table.target_type} IN ('ping')`)
 ]);
 
 // Notes use note-level optimistic concurrency: version is the token the client

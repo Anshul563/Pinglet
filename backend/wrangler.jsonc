@@ -7,6 +7,9 @@
 	"name": "backend",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-11-18",
+	"triggers": {
+		"crons": ["0 * * * *"]
+	},
 	"assets": {
 		"binding": "ASSETS",
 		"directory": "./public"
@@ -23,6 +26,10 @@
 		{
 			"binding": "CHAT_IMAGES",
 			"bucket_name": "pinglet-chat-images"
+		},
+		{
+			"binding": "PINGS",
+			"bucket_name": "pinglet-pings"
 		}
 	],
 	"d1_databases": [

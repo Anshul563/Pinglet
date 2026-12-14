@@ -64,6 +64,14 @@
       "expo-secure-store",
       "expo-sqlite",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Pinglet to access your photos for pings.",
+          "cameraPermission": "Allow Pinglet to use your camera to capture pings.",
+          "microphonePermission": "Allow Pinglet to record audio for voice and video pings."
+        }
+      ],
+      [
         "expo-media-library",
         {
           "photosPermission": "Allow Pinglet to access your photos.",

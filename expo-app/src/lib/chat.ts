@@ -48,12 +48,17 @@ export interface ChatAttachment {
   localUri?: string | null;
   /** Whether this device already copied the image into Pinglet Images. */
   savedToGallery?: boolean;
+  /** The download failed and this device no longer has a usable copy. */
+  unavailable?: boolean;
 }
 
 export interface ChatMessage {
   id: string;
   senderId: string;
   clientMessageId: string;
+  type?: "message" | "ping_reply";
+  pingId?: string | null;
+  pingThumbnailUrl?: string | null;
   text: string;
   createdAt: number;
   /** Set when the sender edited the message. */

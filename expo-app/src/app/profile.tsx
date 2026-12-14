@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
   Modal,
@@ -30,6 +30,7 @@ import * as Haptics from "expo-haptics";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { useThemeStore } from "@/stores/themeStore";
+import { useAppSettingsStore } from "@/stores/appSettingsStore";
 import { uploadAvatar } from "@/lib/avatars";
 import { ProfileHeader } from "@/components/profile/ProfileHeader";
 import { StatusChip } from "@/components/profile/StatusChip";
@@ -57,6 +58,9 @@ export default function ProfileScreen() {
   const { theme, setTheme } = useTheme();
   const userTheme = useThemeStore((state) => state.userTheme);
   const { user, setAvatarUrl, logout, updateProfile } = useAuth();
+  const lowDataMode = useAppSettingsStore((state) => state.lowDataMode);
+  const hydrateAppSettings = useAppSettingsStore((state) => state.hydrate);
+  const setLowDataMode = useAppSettingsStore((state) => state.setLowDataMode);
   const insets = useSafeAreaInsets();
   const palette = theme.profile;
 
@@ -73,6 +77,10 @@ export default function ProfileScreen() {
   const shareUrl = username ? `https://pinglet.live/@${username}` : "";
   const inviteValue = username ? `pinglet.live/@${username}` : undefined;
   const appVersion = Constants.expoConfig?.version ?? "1.0.0";
+
+  useEffect(() => {
+    if (user?.id) void hydrateAppSettings(user.id);
+  }, [hydrateAppSettings, user?.id]);
 
   const handleAvatarChange = async () => {
     const ImagePicker = await import("expo-image-picker");
@@ -249,8 +257,11 @@ export default function ProfileScreen() {
             <SettingsRow
               icon={Leaf01Icon}
               label="Low-data mode"
-              value="Off"
-              onPress={openComingSoon}
+              value={lowDataMode ? "On" : "Off"}
+              onPress={() => {
+                if (user?.id) void setLowDataMode(user.id, !lowDataMode);
+              }}
+              accessibilityHint="Reduce automatic media downloads in Pings"
             />
             <SettingsRow
               icon={Database01Icon}

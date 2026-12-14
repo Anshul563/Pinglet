@@ -7,6 +7,21 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
   return {
     ...config,
+    plugins: [
+      ...(config.plugins ?? []),
+      [
+        "expo-audio",
+        {
+          microphonePermission:
+            "Pinglet uses your microphone to record voice pings.",
+          enableBackgroundRecording: false,
+          enableBackgroundPlayback: false,
+        },
+      ],
+      "expo-video",
+      "expo-asset",
+      "react-native-compressor",
+    ],
     android: {
       ...android,
       permissions: sideloadBuild

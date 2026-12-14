@@ -117,6 +117,16 @@ export async function uploadChatImage(
   }
 }
 
+/** True when a cached local image path still points at a real file. */
+export function chatImageLocalFileExists(uri: string | null | undefined): boolean {
+  if (!uri) return false;
+  try {
+    return new File(uri).exists;
+  } catch {
+    return false;
+  }
+}
+
 function chatImageUrl(conversationId: string, imageId: string): string {
   return `${API_BASE_URL}/api/chats/${encodeURIComponent(
     conversationId
@@ -173,6 +183,23 @@ export async function downloadChatImage(
     }
     throw error;
   }
+}
+
+/**
+ * Keep a sent photo in the app's documents folder. The picker hands us a
+ * temporary file and the compressed copy lives in the cache directory, both of
+ * which the OS may purge. Persisting it keeps sent photos visible even after
+ * the recipient has caused the R2 copy to be deleted.
+ */
+export async function persistSentChatImage(
+  uri: string,
+  imageId: string
+): Promise<string> {
+  const directory = getImageDirectory();
+  const destination = new File(directory, `${imageId}.jpg`);
+  if (destination.exists && destination.size > 0) return destination.uri;
+  await new File(uri).copy(destination, { overwrite: true });
+  return destination.uri;
 }
 
 /** Copy a downloaded image into the "Pinglet Images" album on the device. */

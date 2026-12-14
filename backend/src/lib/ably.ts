@@ -24,6 +24,9 @@ export type ChatMessagePayload = {
   id: string;
   senderId: string;
   clientMessageId: string;
+  type?: "message" | "ping_reply";
+  pingId?: string | null;
+  pingThumbnailUrl?: string | null;
   text: string;
   createdAt: number;
   editedAt?: number | null;
@@ -342,6 +345,52 @@ export async function publishChatListUpdate(
         update.payload
       )
     )
+  );
+}
+
+/** Publishes a new ping to each recipient's private user channel in bounded batches. */
+export async function publishPingNew(
+  env: AppEnv["Bindings"],
+  recipients: { userId: string; ownerId: string; pingId: string }[]
+): Promise<void> {
+  const apiKey = env.ABLY_API_KEY;
+  if (!apiKey || recipients.length === 0) return;
+  const failures: unknown[] = [];
+  for (let offset = 0; offset < recipients.length; offset += 20) {
+    const batch = recipients.slice(offset, offset + 20);
+    const results = await Promise.allSettled(
+      batch.map((recipient) =>
+        publish(
+          apiKey,
+          userChannelName(recipient.userId),
+          "ping.new",
+          { ownerId: recipient.ownerId, pingId: recipient.pingId },
+          `ping.new:${recipient.pingId}`
+        )
+      )
+    );
+    for (const result of results) {
+      if (result.status === "rejected") failures.push(result.reason);
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(`Could not publish ping.new to ${failures.length} recipients`);
+  }
+}
+
+/** Reactions are realtime-only; ping creation and reactions never send push by default. */
+export async function publishPingReaction(
+  env: AppEnv["Bindings"],
+  ownerId: string,
+  payload: { pingId: string; userId: string; emoji: string }
+): Promise<void> {
+  if (!env.ABLY_API_KEY) return;
+  await publish(
+    env.ABLY_API_KEY,
+    userChannelName(ownerId),
+    "ping.reaction",
+    payload,
+    `ping.reaction:${payload.pingId}:${payload.userId}:${payload.emoji}`
   );
 }
 

@@ -42,7 +42,7 @@ if (isNative) {
 
 /** Android needs a channel before it will show the notification permission prompt. */
 export async function ensureNotificationChannel(): Promise<void> {
-  if (Platform.OS !== "android") return;
+  if (Platform.OS !== "android" || isExpoGo) return;
   try {
     await Notifications.setNotificationChannelAsync(DEFAULT_CHANNEL_ID, {
       name: "Chats & activity",

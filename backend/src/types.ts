@@ -11,6 +11,7 @@ export type AppBindings = CloudflareBindings & {
   AVATARS: R2Bucket;
   APP_RELEASES: R2Bucket;
   CHAT_IMAGES: R2Bucket;
+  PINGS: R2Bucket;
   UPSTASH_REDIS_REST_URL: string;
   UPSTASH_REDIS_REST_TOKEN: string;
   QSTASH_URL: string;

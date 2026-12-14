@@ -44,6 +44,9 @@ type ChatRoomMessage = {
   id: string;
   senderId: string;
   clientMessageId: string;
+  type: "message" | "ping_reply";
+  pingId: string | null;
+  pingThumbnailUrl: string | null;
   text: string;
   createdAt: number;
   editedAt: number | null;
@@ -59,6 +62,8 @@ type SendMessageInput = {
   userId: string;
   clientMessageId: string;
   text: string;
+  type?: "message" | "ping_reply";
+  pingId?: string;
   replyToMessageId?: string;
   attachment?: ChatMessageAttachment;
 };
@@ -78,6 +83,8 @@ type StoredMessage = {
   id: string;
   sender_id: string;
   client_message_id: string;
+  type?: "message" | "ping_reply";
+  ping_id?: string | null;
   body: string;
   created_at: number;
   edited_at: number | null;
@@ -147,6 +154,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
           id TEXT PRIMARY KEY NOT NULL,
           sender_id TEXT NOT NULL,
           client_message_id TEXT NOT NULL,
+          type TEXT NOT NULL DEFAULT 'message' CHECK (type IN ('message', 'ping_reply')),
+          ping_id TEXT,
           body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 4000),
           created_at INTEGER NOT NULL,
           edited_at INTEGER,
@@ -170,6 +179,14 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
           .toArray()
           .map((column) => column.name)
       );
+      if (!messageColumns.has("type")) {
+        ctx.storage.sql.exec(
+          "ALTER TABLE messages ADD COLUMN type TEXT NOT NULL DEFAULT 'message' CHECK (type IN ('message', 'ping_reply'))"
+        );
+      }
+      if (!messageColumns.has("ping_id")) {
+        ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN ping_id TEXT");
+      }
       if (!messageColumns.has("edited_at")) {
         ctx.storage.sql.exec("ALTER TABLE messages ADD COLUMN edited_at INTEGER");
       }
@@ -271,7 +288,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     const rows = cursorParts
       ? this.ctx.storage.sql
           .exec<StoredMessage>(
-            `SELECT id, sender_id, client_message_id, body, created_at,
+            `SELECT id, sender_id, client_message_id, type, ping_id, body, created_at,
                     edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body,
                     attachment_json
              FROM messages
@@ -286,7 +303,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
           .toArray()
       : this.ctx.storage.sql
           .exec<StoredMessage>(
-            `SELECT id, sender_id, client_message_id, body, created_at,
+            `SELECT id, sender_id, client_message_id, type, ping_id, body, created_at,
                     edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body,
                     attachment_json
              FROM messages
@@ -385,13 +402,20 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     userId,
     clientMessageId,
     text,
+    type = "message",
+    pingId,
     replyToMessageId,
     attachment
   }: SendMessageInput): Promise<SendMessageResult> {
+    if ((type === "ping_reply") !== Boolean(pingId)) {
+      throw new Error("Ping replies require a ping id");
+    }
+
     const duplicate = this.ctx.storage.sql
       .exec<StoredMessage>(
-        `SELECT id, sender_id, client_message_id, body, created_at,
-                edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body
+        `SELECT id, sender_id, client_message_id, type, ping_id, body, created_at,
+                edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body,
+                attachment_json
          FROM messages WHERE sender_id = ? AND client_message_id = ? LIMIT 1`,
         userId,
         clientMessageId
@@ -414,7 +438,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     const replyTarget = replyToMessageId
       ? this.ctx.storage.sql
           .exec<StoredMessage>(
-            `SELECT id, sender_id, client_message_id, body, created_at,
+            `SELECT id, sender_id, client_message_id, type, ping_id, body, created_at,
                     edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body,
                     attachment_json
              FROM messages WHERE id = ? LIMIT 1`,
@@ -427,6 +451,8 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
       id: crypto.randomUUID(),
       sender_id: userId,
       client_message_id: clientMessageId,
+      type,
+      ping_id: pingId ?? null,
       // The room schema requires a non-empty body. An image-only message is
       // stored as a single space and rendered from the attachment instead.
       body: text.trim().length > 0 ? text : attachment ? " " : text,
@@ -444,12 +470,14 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
     };
     this.ctx.storage.sql.exec(
       `INSERT INTO messages
-         (id, sender_id, client_message_id, body, created_at,
+         (id, sender_id, client_message_id, type, ping_id, body, created_at,
           reply_to_id, reply_to_sender_id, reply_to_body, attachment_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       stored.id,
       stored.sender_id,
       stored.client_message_id,
+      stored.type,
+      stored.ping_id,
       stored.body,
       stored.created_at,
       stored.reply_to_id,
@@ -621,7 +649,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
   }: EditMessageInput): Promise<EditMessageResult> {
     const row = this.ctx.storage.sql
       .exec<StoredMessage>(
-        `SELECT id, sender_id, client_message_id, body, created_at,
+        `SELECT id, sender_id, client_message_id, type, ping_id, body, created_at,
                 edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body,
                 attachment_json
          FROM messages WHERE id = ? LIMIT 1`,
@@ -664,7 +692,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
   }: DeleteMessageInput): Promise<DeleteMessageResult> {
     const row = this.ctx.storage.sql
       .exec<StoredMessage>(
-        `SELECT id, sender_id, client_message_id, body, created_at,
+        `SELECT id, sender_id, client_message_id, type, ping_id, body, created_at,
                 edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body,
                 attachment_json
          FROM messages WHERE id = ? LIMIT 1`,
@@ -711,7 +739,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
   }: ToggleReactionInput): Promise<ToggleReactionResult> {
     const row = this.ctx.storage.sql
       .exec<StoredMessage>(
-        `SELECT id, sender_id, client_message_id, body, created_at,
+        `SELECT id, sender_id, client_message_id, type, ping_id, body, created_at,
                 edited_at, deleted_at, reply_to_id, reply_to_sender_id, reply_to_body,
                 attachment_json
          FROM messages WHERE id = ? LIMIT 1`,
@@ -1032,10 +1060,16 @@ function toPublicMessage(
 ): ChatRoomMessage {
   const deleted = row.deleted_at != null;
   const attachment = parseAttachment(row.attachment_json);
+  const pingId = row.ping_id ?? null;
   return {
     id: row.id,
     senderId: row.sender_id,
     clientMessageId: row.client_message_id,
+    type: row.type ?? "message",
+    pingId,
+    pingThumbnailUrl: pingId
+      ? `/api/pings/${encodeURIComponent(pingId)}/thumbnail`
+      : null,
     // Older clients do not know about deletedAt, so give them the tombstone
     // text instead of an empty bubble. Image-only messages carry their content
     // in the attachment and have an empty (space-padded) body.
