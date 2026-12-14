@@ -1900,6 +1900,7 @@ export default function ChatScreen() {
     const imageFailed = message.attachment
       ? failedImageIds.has(message.attachment.id)
       : false;
+    const imageUri = message.attachment?.localUri ?? null;
     // A message made up entirely of emoji is shown big and without a bubble,
     // unless it quotes another message (the quote needs the bubble chrome).
     const emojiOnly = !isDeleted && !reply && isEmojiOnly(message.text);
@@ -1985,20 +1986,36 @@ export default function ChatScreen() {
                         : { backgroundColor: withAlpha(bubbleText, 0.12) },
                     ]}
                   >
-                    {message.attachment.localUri && !imageFailed ? (
-                      <Image
-                        source={{ uri: message.attachment.localUri }}
-                        style={getChatImageSize(message.attachment)}
-                        contentFit="cover"
-                        accessibilityLabel="Chat image"
-                        onError={() =>
-                          setFailedImageIds((current) => {
-                            const next = new Set(current);
-                            next.add(message.attachment!.id);
-                            return next;
+                    {imageUri && !imageFailed ? (
+                      <TouchableOpacity
+                        activeOpacity={0.9}
+                        onPress={() =>
+                          router.push({
+                            pathname: "/image-viewer",
+                            params: { uri: imageUri },
                           })
                         }
-                      />
+                        onLongPress={() => {
+                          if (!isOptimistic) openMessageActions(message);
+                        }}
+                        delayLongPress={250}
+                        accessibilityRole="button"
+                        accessibilityLabel="Open image full screen"
+                      >
+                        <Image
+                          source={{ uri: imageUri }}
+                          style={getChatImageSize(message.attachment!)}
+                          contentFit="cover"
+                          accessibilityLabel="Chat image"
+                          onError={() =>
+                            setFailedImageIds((current) => {
+                              const next = new Set(current);
+                              next.add(message.attachment!.id);
+                              return next;
+                            })
+                          }
+                        />
+                      </TouchableOpacity>
                     ) : (
                       <Text style={[styles.imagePlaceholder, { color: bubbleText }]}>
                         {imageFailed ? "Photo unavailable" : "Loading photo…"}
