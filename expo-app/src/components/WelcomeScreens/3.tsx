@@ -1,51 +1,24 @@
-import { StyleSheet, Text, View } from "react-native";
-import { HugeiconsIcon } from "@hugeicons/react-native";
 import CameraAdd01Icon from "@hugeicons/core-free-icons/CameraAdd01Icon";
-import { useTheme } from "@/context/ThemeContext";
+import Mic01Icon from "@hugeicons/core-free-icons/Mic01Icon";
+import SparklesIcon from "@hugeicons/core-free-icons/SparklesIcon";
+import WelcomeSlide from "@/components/WelcomeScreens/WelcomeSlide";
 
 export default function WelcomeScreen3() {
-  const { theme } = useTheme();
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <View style={styles.iconWrapper}>
-        <HugeiconsIcon
-          icon={CameraAdd01Icon}
-          size={80}
-          color={theme.accent}
-          strokeWidth={2.5}
-        />
-      </View>
-      <Text style={[styles.title, { color: theme.text }]}>
-        Share quick moments
-      </Text>
-      <Text style={[styles.description, { color: theme.muted }]}>
-        Post photos, videos, text, or voice pings for friends to view.
-      </Text>
-    </View>
+    <WelcomeSlide
+      icon={CameraAdd01Icon}
+      accent="#F05D9B"
+      accentLight="#FF9AC4"
+      eyebrow="Pings"
+      title="Share quick moments"
+      description="Post photos, videos, text, or voice pings for friends to view."
+      chips={[
+        { icon: CameraAdd01Icon, label: "Photos & video" },
+        { icon: Mic01Icon, label: "Voice pings" },
+      ]}
+      bubbleTop="new ping"
+      bubbleBottom="1 view"
+      bubbleIcon={SparklesIcon}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 40,
-  },
-  iconWrapper: {
-    marginBottom: 32,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: "bold",
-    fontFamily: "OutfitBold",
-    textAlign: "center",
-    marginBottom: 12,
-  },
-  description: {
-    fontSize: 16,
-    fontFamily: "Outfit",
-    textAlign: "center",
-    lineHeight: 24,
-  },
-});

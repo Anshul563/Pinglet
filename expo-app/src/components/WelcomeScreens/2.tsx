@@ -1,51 +1,24 @@
-import { StyleSheet, Text, View } from "react-native";
-import { HugeiconsIcon } from "@hugeicons/react-native";
 import AiSearchIcon from "@hugeicons/core-free-icons/AiSearchIcon";
-import { useTheme } from "@/context/ThemeContext";
+import SparklesIcon from "@hugeicons/core-free-icons/SparklesIcon";
+import UserGroupIcon from "@hugeicons/core-free-icons/UserGroupIcon";
+import WelcomeSlide from "@/components/WelcomeScreens/WelcomeSlide";
 
 export default function WelcomeScreen2() {
-  const { theme } = useTheme();
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
-      <View style={styles.iconWrapper}>
-        <HugeiconsIcon
-          icon={AiSearchIcon}
-          size={80}
-          color={theme.accent}
-          strokeWidth={2.5}
-        />
-      </View>
-      <Text style={[styles.title, { color: theme.text }]}>
-        Send messages instantly
-      </Text>
-      <Text style={[styles.description, { color: theme.muted }]}>
-        Chat in real time with individuals or groups.
-      </Text>
-    </View>
+    <WelcomeSlide
+      icon={AiSearchIcon}
+      accent="#4F7CFF"
+      accentLight="#8FB4FF"
+      eyebrow="Messaging"
+      title="Send messages instantly"
+      description="Chat in real time with individuals or groups."
+      chips={[
+        { icon: SparklesIcon, label: "Real-time" },
+        { icon: UserGroupIcon, label: "Group chats" },
+      ]}
+      bubbleTop="typing…"
+      bubbleBottom="Online now"
+      bubbleIcon={SparklesIcon}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 40,
-  },
-  iconWrapper: {
-    marginBottom: 32,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: "bold",
-    fontFamily: "OutfitBold",
-    textAlign: "center",
-    marginBottom: 12,
-  },
-  description: {
-    fontSize: 16,
-    fontFamily: "Outfit",
-    textAlign: "center",
-    lineHeight: 24,
-  },
-});
