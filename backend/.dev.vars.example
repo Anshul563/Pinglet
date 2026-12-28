@@ -11,7 +11,7 @@ QSTASH_NEXT_SIGNING_KEY=sig_...
 # Brevo transactional email for notification deliveries triggered by QStash
 # Create an API key in Brevo (SMTP & API -> API keys) and verify the sender.
 BREVO_API_KEY=xkeysib-<your-brevo-api-key>
-BREVO_SENDER_EMAIL=notifications@your-verified-domain.com
+BREVO_SENDER_EMAIL=mail@pinglet.xyz
 BREVO_SENDER_NAME=Pinglet
 # FCM Push Notifications
 FCM_SERVICE_ACCOUNT_KEY=<your-firebase-service-account-json>

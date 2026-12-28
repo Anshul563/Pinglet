@@ -241,7 +241,7 @@ transactional email API (`POST https://api.brevo.com/v3/smtp/email`).
    | Variable | Description |
    | --- | --- |
    | `BREVO_API_KEY` | Brevo API key (secret) |
-   | `BREVO_SENDER_EMAIL` | Verified sender address; falls back to `EMAIL_FROM` |
+   | `BREVO_SENDER_EMAIL` | Verified sender address (for example `mail@pinglet.xyz`); falls back to `EMAIL_FROM` |
    | `BREVO_SENDER_NAME` | Sender display name (defaults to `Pinglet`) |
 
 For production use `pnpm exec wrangler secret put BREVO_API_KEY` and set the

@@ -59,7 +59,7 @@ Android push is delivered through Firebase Cloud Messaging.
 Transactional notification email is delivered through Brevo.
 
 - Configure the backend Worker with `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`
-  (must be a verified sender in Brevo, falls back to `EMAIL_FROM`), and
+  (`mail@pinglet.xyz`, verified in Brevo, falls back to `EMAIL_FROM`), and
   `BREVO_SENDER_NAME` (defaults to `Pinglet`). Add the same values to
   `backend/.dev.vars` for local development.
 - Email is opt-in. Users enable it in **Settings → Notifications → Email
