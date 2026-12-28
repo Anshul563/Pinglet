@@ -66,7 +66,11 @@
 	"observability": {
 		"enabled": true
 	},
-	"upload_source_maps": true
+	"upload_source_maps": true,
+	"vars": {
+		"BREVO_SENDER_EMAIL": "mail@pinglet.xyz",
+		"BREVO_SENDER_NAME": "Pinglet"
+	}
 	/**
 	 * Smart Placement
 	 * https://developers.cloudflare.com/workers/configuration/smart-placement/#smart-placement
