@@ -54,6 +54,22 @@ Android push is delivered through Firebase Cloud Messaging.
   notifications**. Once granted, the FCM token is registered with the backend
   automatically on every launch and whenever FCM rotates it.
 
+## Email notifications (Brevo)
+
+Transactional notification email is delivered through Brevo.
+
+- Configure the backend Worker with `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`
+  (must be a verified sender in Brevo, falls back to `EMAIL_FROM`), and
+  `BREVO_SENDER_NAME` (defaults to `Pinglet`). Add the same values to
+  `backend/.dev.vars` for local development.
+- Email is opt-in. Users enable it in **Settings → Notifications → Email
+  Notifications** and can send a one-off verification email from **Send test
+  email** (`POST /api/notifications/email/test`).
+- When enabled, chat messages and friend requests can be delivered by email in
+  addition to in-app and push notifications. Existing category and channel
+  preference switches still apply, and skipped channels are not marked as
+  delivered.
+
 ## Android APK releases
 
 The `.github/workflows/android-apk-release.yml` workflow builds a release APK

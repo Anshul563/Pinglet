@@ -13,8 +13,21 @@ import {
 import { requireAuth } from "../middleware/auth";
 import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
-import { NotificationService } from "../services/notifications";
-import { getQStashReceiver } from "../lib/upstash";
+import { STATUS_CODES } from "../constants/status-codes";
+import {
+  NotificationService,
+  resolveNotificationPreferences
+} from "../services/notifications";
+import { sendNotificationEmail } from "../services/notification-email";
+import {
+  BrevoApiError,
+  getBrevoEmailConfig
+} from "../lib/brevo";
+import { getQStashReceiver, getRedis } from "../lib/upstash";
+
+type ChannelDeliveryResult =
+  | { delivered: true; providerMessageId?: string }
+  | { delivered: false; reason: string };
 
 export const notificationRoutes = new Hono<AppEnv>();
 
@@ -168,7 +181,16 @@ notificationRoutes.post("/qstash/deliver", async (c) => {
     });
   }
 
-  await deliverChannel(c, userId, channel, notificationId);
+  const delivery = await deliverChannel(c, userId, channel, notificationId);
+  if (!delivery.delivered) {
+    return ApiResponse.ok(c, "Notification delivery skipped", {
+      notificationId,
+      userId,
+      channel,
+      delivered: false,
+      reason: delivery.reason
+    });
+  }
 
   const nextDelivered = Array.from(new Set([...deliveredChannels, channel]));
   await db
@@ -184,7 +206,11 @@ notificationRoutes.post("/qstash/deliver", async (c) => {
   return ApiResponse.ok(c, "Notification delivered", {
     notificationId,
     userId,
-    channel
+    channel,
+    delivered: true,
+    ...(delivery.providerMessageId
+      ? { providerMessageId: delivery.providerMessageId }
+      : {})
   });
 });
 
@@ -422,23 +448,111 @@ notificationRoutes.put("/preferences", async (c) => {
   return ApiResponse.ok(c, "Preferences updated", prefs);
 });
 
+/**
+ * POST /api/notifications/email/test
+ * Send a one-off test email through Brevo to the signed-in user. This lets a
+ * user verify their address and lets operators verify the sender/API key.
+ */
+notificationRoutes.post("/email/test", async (c) => {
+  const userId = c.get("userId");
+  const db = c.get("db");
+  const [user] = await db
+    .select({
+      email: usersTable.email,
+      firstName: usersTable.first_name
+    })
+    .from(usersTable)
+    .where(eq(usersTable.id, userId))
+    .limit(1);
+
+  if (!user?.email) {
+    return ApiResponse.notFound(c, "No email address found for your account");
+  }
+
+  const redis = getRedis({
+    url: c.env.UPSTASH_REDIS_REST_URL,
+    token: c.env.UPSTASH_REDIS_REST_TOKEN
+  });
+  const cooldownKey = `notif:email-test:${userId}`;
+  if (redis) {
+    try {
+      const recent = await redis.get(cooldownKey);
+      if (recent) {
+        return ApiResponse.Error(
+          c,
+          "Please wait a minute before sending another test email",
+          STATUS_CODES.TOO_MANY_REQUESTS
+        );
+      }
+    } catch (error) {
+      console.warn("Could not read email test cooldown from Redis", error);
+    }
+  }
+
+  let messageId: string | undefined;
+  try {
+    const config = getBrevoEmailConfig(c.env);
+    const result = await sendNotificationEmail({
+      notificationId: `test-${crypto.randomUUID()}`,
+      type: "system",
+      title: "You're all set for email notifications",
+      body: "This is a test email from Pinglet. When email notifications are enabled, updates like messages and friend requests will land here.",
+      recipientEmail: user.email,
+      recipientName: user.firstName,
+      config
+    });
+    messageId = result.messageId;
+  } catch (error) {
+    if (error instanceof BrevoApiError) {
+      return ApiResponse.Error(
+        c,
+        `Brevo could not send the test email: ${error.message}`,
+        STATUS_CODES.BAD_GATEWAY
+      );
+    }
+    if (error instanceof Error && /not configured/i.test(error.message)) {
+      return ApiResponse.Error(
+        c,
+        "Email delivery is not configured",
+        STATUS_CODES.SERVICE_UNAVAILABLE
+      );
+    }
+    throw error;
+  }
+
+  if (redis) {
+    try {
+      await redis.set(cooldownKey, "1", { ex: 60 });
+    } catch (error) {
+      console.warn("Could not store email test cooldown in Redis", error);
+    }
+  }
+
+  return ApiResponse.ok(c, "Test email sent", {
+    to: user.email,
+    ...(messageId ? { messageId } : {})
+  });
+});
+
 /* ============================================================================
  * Channel delivery + signature verification
  * ============================================================================ */
 
 /**
- * Perform a single channel delivery.
+ * Perform a single channel delivery. A skipped delivery returns `delivered:
+ * false` so QStash stops retrying without falsely marking the channel as
+ * delivered in analytics.
  */
 async function deliverChannel(
   c: Context<AppEnv>,
   userId: string,
   channel: string,
   notificationId: string
-): Promise<void> {
+): Promise<ChannelDeliveryResult> {
   const db = c.get("db");
 
   if (channel === "in_app") {
-    return; // already durable in D1
+    return { delivered: true }; // already durable in D1
   }
 
   const [notification] = await db
@@ -457,57 +571,67 @@ async function deliverChannel(
     throw new Error(`Notification ${notificationId} not found`);
   }
 
-  // A missing preferences row means the server defaults (all enabled).
   const [preference] = await db
     .select()
     .from(notificationPreferencesTable)
     .where(eq(notificationPreferencesTable.user_id, userId))
     .limit(1);
 
-  // Honour the per-category switches (message, mention, reaction, ...).
-  const categoryPreferences: Record<string, number | undefined> = {
-    mention: preference?.mention,
-    message: preference?.message,
-    reaction: preference?.reaction,
-    follow: preference?.follow,
-    system: preference?.system,
-    reminder: preference?.reminder
-  };
-  if (categoryPreferences[notification.type] === 0) return;
+  const preferences = resolveNotificationPreferences(
+    preference as Record<string, unknown> | null
+  );
+  const category =
+    notification.type in preferences
+      ? (notification.type as keyof typeof preferences)
+      : null;
+  if (category && preferences[category] === false) {
+    return { delivered: false, reason: "category_disabled" };
+  }
 
   if (channel === "email") {
-    if (preference?.email === 0) return;
+    if (!preferences.email) {
+      return { delivered: false, reason: "email_disabled" };
+    }
 
     const [user] = await db
-      .select({ email: usersTable.email })
+      .select({
+        email: usersTable.email,
+        firstName: usersTable.first_name
+      })
       .from(usersTable)
       .where(eq(usersTable.id, userId))
       .limit(1);
-    if (!user?.email) return;
-
-    const resendApiKey = c.env.RESEND_API_KEY;
-    if (!resendApiKey) {
-      throw new Error("RESEND_API_KEY not configured");
+    if (!user?.email) {
+      return { delivered: false, reason: "missing_email" };
     }
-    const { Resend } = await import("resend");
-    const resend = new Resend(resendApiKey);
-    await resend.emails.send({
-      from: "Pinglet <notifications@pinglet.example>",
-      to: user.email,
-      subject: notification?.title ?? "Pinglet notification",
-      html: `<p>${notification?.body ?? ""}</p>`
+
+    const config = getBrevoEmailConfig(c.env);
+    const result = await sendNotificationEmail({
+      notificationId,
+      type: notification.type,
+      title: notification.title,
+      body: notification.body,
+      targetConversationId: notification.target_conversation_id,
+      recipientEmail: user.email,
+      recipientName: user.firstName,
+      config
     });
-    return;
+    return {
+      delivered: true,
+      ...(result.messageId ? { providerMessageId: result.messageId } : {})
+    };
   }
 
   if (channel === "push") {
+    if (!preferences.push) {
+      return { delivered: false, reason: "push_disabled" };
+    }
+
     const serviceAccountKey = c.env.FCM_SERVICE_ACCOUNT_KEY;
     const projectId = c.env.FCM_PROJECT_ID;
     if (!serviceAccountKey || !projectId) {
       throw new Error("FCM_SERVICE_ACCOUNT_KEY and FCM_PROJECT_ID must be configured");
     }
-
-    if (preference?.push === 0) return;
 
     let pushBody = notification.body ?? "";
     let pushData: Record<string, unknown> = {
@@ -541,7 +665,7 @@ async function deliverChannel(
         participant.muted === 1 ||
         participant.unreadCount === 0
       ) {
-        return;
+        return { delivered: false, reason: "chat_muted_or_read" };
       }
 
       if (participant.unreadCount > 1) {
@@ -558,7 +682,9 @@ async function deliverChannel(
       .select({ token: deviceTokensTable.token })
       .from(deviceTokensTable)
       .where(eq(deviceTokensTable.user_id, userId));
-    if (!deviceTokens.length) return;
+    if (!deviceTokens.length) {
+      return { delivered: false, reason: "no_devices" };
+    }
 
     const result = await sendFcmPush(
       serviceAccountKey,
@@ -577,13 +703,21 @@ async function deliverChannel(
         .delete(deviceTokensTable)
         .where(inArray(deviceTokensTable.token, result.staleTokens));
     }
-    return;
+    if (result.delivered === 0) {
+      return { delivered: false, reason: "stale_devices" };
+    }
+    return { delivered: true };
   }
 
   if (channel === "sms") {
+    if (!preferences.sms) {
+      return { delivered: false, reason: "sms_disabled" };
+    }
     // SMS provider integration goes here.
-    return;
+    return { delivered: false, reason: "sms_not_configured" };
   }
+
+  return { delivered: false, reason: "unsupported_channel" };
 }
 
 /**
@@ -601,7 +735,7 @@ async function sendFcmPush(
   title: string,
   body: string,
   data: Record<string, unknown>
-): Promise<{ staleTokens: string[] }> {
+): Promise<{ staleTokens: string[]; delivered: number }> {
   const accessToken = await getFcmAccessToken(serviceAccountKey);
   const url = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
   // FCM rejects empty strings in some fields, so only include a body when set.
@@ -700,7 +834,7 @@ async function sendFcmPush(
     throw lastRetryableError;
   }
 
-  return { staleTokens };
+  return { staleTokens, delivered };
 }
 
 async function getFcmAccessToken(serviceAccountKey: string): Promise<string | null> {

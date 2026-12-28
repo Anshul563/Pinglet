@@ -24,12 +24,13 @@ export const envSchema = z.object({
  
   
   EMAIL_FROM: z.email(),
+  EMAIL_FROM_NAME: z.string().default("Pinglet"),
  
   CLOUDINARY_CLOUD_NAME: z.string(),
   CLOUDINARY_API_KEY: z.string(),
   CLOUDINARY_API_SECRET: z.string(),
  
-  RESEND_API_KEY: z.string().min(32),
+  BREVO_API_KEY: z.string().min(16),
 });
  
 export type Env = z.infer<typeof envSchema>;

@@ -228,3 +228,25 @@ export async function registerNotificationDevice(
   );
   return !!result.success;
 }
+
+export interface TestEmailResult {
+  ok: boolean;
+  message: string;
+  to?: string;
+}
+
+export async function sendTestEmail(): Promise<TestEmailResult> {
+  const result = await apiRequest<{ to?: string; messageId?: string }>(
+    "POST",
+    "/api/notifications/email/test",
+    {},
+    { authenticated: true }
+  );
+  return {
+    ok: !!result.success,
+    message:
+      result.message ||
+      (result.success ? "Test email sent" : "Could not send test email"),
+    ...(result.data?.to ? { to: result.data.to } : {}),
+  };
+}

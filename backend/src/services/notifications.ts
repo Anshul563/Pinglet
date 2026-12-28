@@ -34,6 +34,64 @@ export type NotificationPriority = "low" | "normal" | "high" | "urgent";
 
 export type NotificationChannel = "in_app" | "push" | "email" | "sms";
 
+export type NotificationPreferenceKey =
+  | "in_app"
+  | "push"
+  | "email"
+  | "sms"
+  | "mention"
+  | "message"
+  | "reaction"
+  | "follow"
+  | "system"
+  | "reminder"
+  | "invite";
+
+export type ResolvedNotificationPreferences = Record<
+  NotificationPreferenceKey,
+  boolean
+>;
+
+export const DEFAULT_NOTIFICATION_PREFERENCES: ResolvedNotificationPreferences =
+  {
+    in_app: true,
+    push: true,
+    email: false,
+    sms: false,
+    mention: true,
+    message: true,
+    reaction: true,
+    follow: true,
+    system: true,
+    reminder: true,
+    invite: true
+  };
+
+/**
+ * Normalise a preference row (D1 stores 0/1, Redis caches booleans) into a
+ * complete boolean map. Missing rows use the same defaults as the schema:
+ * email and SMS are opt-in, everything else is enabled.
+ */
+export function resolveNotificationPreferences(
+  raw?: Record<string, unknown> | null
+): ResolvedNotificationPreferences {
+  const resolved: ResolvedNotificationPreferences = {
+    ...DEFAULT_NOTIFICATION_PREFERENCES
+  };
+  if (!raw) return resolved;
+  for (const key of Object.keys(
+    DEFAULT_NOTIFICATION_PREFERENCES
+  ) as NotificationPreferenceKey[]) {
+    const value = raw[key];
+    if (typeof value === "boolean") {
+      resolved[key] = value;
+    } else if (typeof value === "number") {
+      resolved[key] = value === 1;
+    }
+  }
+  return resolved;
+}
+
 export type NewNotification = {
   type: NotificationType;
   title: string;
@@ -161,7 +219,9 @@ export class NotificationService {
     }
 
     const recipients = this.resolveRecipients(input);
-    const channels = input.channels ?? ["in_app"];
+    const channels: NotificationChannel[] = Array.from(
+      new Set<NotificationChannel>(input.channels ?? ["in_app"])
+    );
 
     // Fan-out: one recipient row per user, inserted in a single batch.
     if (recipients.length) {
@@ -483,7 +543,7 @@ export class NotificationService {
 
   /**
    * Publish a delivery job to QStash for each (recipient, channel). QStash
-   * retries the callback until it succeeds, so a transient Resend/push failure
+   * retries the callback until it succeeds, so a transient Brevo/push failure
    * never loses a notification. The callback verifies the QStash signature and
    * performs the actual channel send.
    */

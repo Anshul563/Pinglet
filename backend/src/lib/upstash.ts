@@ -53,7 +53,7 @@ export function resetRedisForTests(): void {
  * Lazily-initialized QStash client.
  *
  * QStash provides reliable, retried, delayable HTTP delivery. We use it for:
- *   - fan-out delivery of notifications to external channels (email via Resend,
+ *   - fan-out delivery of notifications to external channels (email via Brevo,
  *     push, SMS, client webhooks)
  *   - scheduled reminders ("notify me again in 24h if unread")
  *   - dead-letter handling for failed deliveries

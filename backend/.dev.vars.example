@@ -8,8 +8,11 @@ QSTASH_TOKEN=<your-qstash-token>
 QSTASH_CALLBACK_URL=https://backend.anshulshakya18168.workers.dev
 QSTASH_CURRENT_SIGNING_KEY=sig_...
 QSTASH_NEXT_SIGNING_KEY=sig_...
-# Optional: Resend API key for email deliveries triggered by QStash
-RESEND_API_KEY=<your-resend-key>
+# Brevo transactional email for notification deliveries triggered by QStash
+# Create an API key in Brevo (SMTP & API -> API keys) and verify the sender.
+BREVO_API_KEY=xkeysib-<your-brevo-api-key>
+BREVO_SENDER_EMAIL=notifications@your-verified-domain.com
+BREVO_SENDER_NAME=Pinglet
 # FCM Push Notifications
 FCM_SERVICE_ACCOUNT_KEY=<your-firebase-service-account-json>
 FCM_PROJECT_ID=<your-firebase-project-id>

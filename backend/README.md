@@ -229,6 +229,41 @@ The Android app registers its FCM token after sign-in and whenever Firebase
 refreshes it. Android 13 and later also require the user to grant notification
 permission before notifications can appear in the device panel.
 
+## Email notifications (Brevo)
+
+Notification email is sent with the [Brevo](https://www.brevo.com/)
+transactional email API (`POST https://api.brevo.com/v3/smtp/email`).
+
+1. Create a Brevo API key under **SMTP & API → API keys** and verify the sender
+   address or sending domain in Brevo.
+2. Configure Worker secrets/variables (and `.dev.vars` locally):
+
+   | Variable | Description |
+   | --- | --- |
+   | `BREVO_API_KEY` | Brevo API key (secret) |
+   | `BREVO_SENDER_EMAIL` | Verified sender address; falls back to `EMAIL_FROM` |
+   | `BREVO_SENDER_NAME` | Sender display name (defaults to `Pinglet`) |
+
+For production use `pnpm exec wrangler secret put BREVO_API_KEY` and set the
+sender variables with `wrangler secret put` or in `wrangler.jsonc` vars.
+
+Email is opt-in: `email` in notification preferences defaults to `false`.
+Users enable it in the app under **Settings → Notifications → Email
+Notifications**, or via `PUT /api/notifications/preferences` with
+`{ "email": true }`. Chat messages and friend requests automatically include
+the `email` channel; category switches and channel preferences are still
+honored at delivery time. When a channel is skipped (for example email is
+disabled or the user has no address), the QStash delivery callback returns
+`delivered: false` and does not mark that channel delivered, so QStash can retry
+transient Brevo failures without falsely recording delivery. Permanent failures
+such as Brevo 4xx responses are returned as errors for operator visibility.
+
+| Method | Path | Auth | Description |
+| --- | --- | --- | --- |
+| `POST` | `/api/notifications/email/test` | Bearer | Send a branded test email to the signed-in user (60s cooldown per user when Redis is configured) |
+| `GET` | `/api/notifications/preferences` | Bearer | Read notification preferences (including `email`) |
+| `PUT` | `/api/notifications/preferences` | Bearer | Update notification preferences |
+
 ## Sideload APK releases
 
 Create the separate APK bucket once with

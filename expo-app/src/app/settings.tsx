@@ -7,9 +7,12 @@ import { HugeiconsIcon } from "@hugeicons/react-native";
 import AccountSetting01Icon from "@hugeicons/core-free-icons/AccountSetting01Icon";
 import Moon02Icon from "@hugeicons/core-free-icons/Moon02Icon";
 import Notification01Icon from "@hugeicons/core-free-icons/Notification01Icon";
+import Mail01Icon from "@hugeicons/core-free-icons/Mail01Icon";
 import ColorsIcon from "@hugeicons/core-free-icons/ColorsIcon";
+import { useAuth } from "@/context/AuthContext";
 import {
   getNotificationPreferences,
+  sendTestEmail,
   updateNotificationPreferences,
 } from "@/lib/notifications";
 import {
@@ -22,6 +25,7 @@ import {
 function Row({
   icon,
   label,
+  subtitle,
   value,
   onPress,
   trailing,
@@ -29,6 +33,7 @@ function Row({
 }: {
   icon: any;
   label: string;
+  subtitle?: string;
   value?: string;
   onPress?: () => void;
   trailing?: React.ReactNode;
@@ -44,7 +49,12 @@ function Row({
       <View style={[styles.rowIcon, { backgroundColor: theme.accent + "22" }]}>
         <HugeiconsIcon icon={icon} size={20} color={theme.accent} strokeWidth={2} />
       </View>
-      <Text style={[styles.rowLabel, { color: theme.text }]}>{label}</Text>
+      <View style={styles.rowText}>
+        <Text style={[styles.rowLabel, { color: theme.text }]}>{label}</Text>
+        {subtitle ? (
+          <Text style={[styles.rowSubtitle, { color: theme.muted }]}>{subtitle}</Text>
+        ) : null}
+      </View>
       <View style={styles.rowRight}>
         {value ? (
           <Text style={[styles.rowValue, { color: theme.muted }]}>{value}</Text>
@@ -57,8 +67,12 @@ function Row({
 
 export default function SettingsScreen() {
   const { theme, toggleTheme } = useTheme();
+  const user = useAuth().user;
   const [notifications, setNotifications] = useState(true);
   const [savingPush, setSavingPush] = useState(false);
+  const [emailNotifications, setEmailNotifications] = useState(false);
+  const [savingEmail, setSavingEmail] = useState(false);
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
   const isDark = theme.name === "dark";
 
   useEffect(() => {
@@ -72,6 +86,7 @@ export default function SettingsScreen() {
       ]);
       if (cancelled) return;
       setNotifications((prefs?.push ?? true) && granted);
+      setEmailNotifications(prefs?.email ?? false);
     })();
     return () => {
       cancelled = true;
@@ -125,6 +140,47 @@ export default function SettingsScreen() {
     }
   };
 
+  const handleToggleEmail = async (next: boolean) => {
+    if (savingEmail) return;
+    const previous = emailNotifications;
+    setEmailNotifications(next);
+    setSavingEmail(true);
+    try {
+      const saved = await updateNotificationPreferences({ email: next });
+      if (!saved) throw new Error("Could not save your notification preference");
+    } catch (e) {
+      setEmailNotifications(previous);
+      Alert.alert(
+        "Email Notifications",
+        (e as Error).message || "Could not update notification settings"
+      );
+    } finally {
+      setSavingEmail(false);
+    }
+  };
+
+  const handleSendTestEmail = async () => {
+    if (sendingTestEmail) return;
+    setSendingTestEmail(true);
+    try {
+      const result = await sendTestEmail();
+      if (!result.ok) throw new Error(result.message);
+      Alert.alert(
+        "Test email sent",
+        result.to
+          ? `We sent a test email to ${result.to}. Check your inbox and spam folder.`
+          : "Check your inbox and spam folder."
+      );
+    } catch (e) {
+      Alert.alert(
+        "Could not send test email",
+        (e as Error).message || "Please try again in a moment."
+      );
+    } finally {
+      setSendingTestEmail(false);
+    }
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       <View style={styles.headerRow}>
@@ -173,6 +229,28 @@ export default function SettingsScreen() {
             }
             theme={theme}
           />
+          <Row
+            icon={Mail01Icon}
+            label="Email Notifications"
+            subtitle={user?.email || "Messages and friend requests by email"}
+            trailing={
+              <Switch
+                value={emailNotifications}
+                onValueChange={handleToggleEmail}
+                disabled={savingEmail}
+                trackColor={{ false: theme.border, true: theme.accent }}
+                thumbColor={theme.white}
+              />
+            }
+            theme={theme}
+          />
+          <Row
+            icon={Mail01Icon}
+            label="Send test email"
+            value={sendingTestEmail ? "Sending..." : "Send"}
+            onPress={handleSendTestEmail}
+            theme={theme}
+          />
         </View>
 
         <Text style={[styles.sectionTitle, { color: theme.muted }]}>ACCOUNT</Text>
@@ -217,7 +295,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  rowLabel: { flex: 1, fontSize: 16, fontFamily: "OutfitSemiBold" },
+  rowText: { flex: 1 },
+  rowLabel: { fontSize: 16, fontFamily: "OutfitSemiBold" },
+  rowSubtitle: { fontSize: 12, fontFamily: "Outfit", marginTop: 2 },
   rowRight: { flexDirection: "row", alignItems: "center", gap: 6 },
   rowValue: { fontSize: 14, fontFamily: "Outfit" },
 });

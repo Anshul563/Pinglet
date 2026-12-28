@@ -1,26 +1,37 @@
 import env from "../configs/env";
-import { resend } from "../configs/resend";
- 
-type sendMail = {
+import { sendBrevoEmail } from "../lib/brevo";
+
+type SendMailInput = {
   from?: string;
   subject: string;
-  data: Record<string, any>;
+  data?: Record<string, any>;
   email: string;
   html: string;
 };
- 
-export async function sendEmail({ from, email, subject, html }: sendMail) {
-  const response = await resend.emails.send({
-    from: from || `<${env.EMAIL_FROM}>`,
-    to: email,
-    subject,
-    replyTo: email,
-    html
-  });
- 
-  if (response.error) {
-    throw new Error(response.error.message || "Failed to send email");
+
+function parseSender(from?: string): { email: string; name?: string } {
+  const value = from?.trim();
+  if (value) {
+    const match = value.match(/^(.*?)\s*<([^>]+)>$/);
+    if (match) {
+      const name = match[1]?.trim().replace(/^["']|["']$/g, "");
+      const email = match[2]?.trim();
+      if (email) {
+        return { email, ...(name ? { name } : {}) };
+      }
+    } else if (!value.includes("<")) {
+      return { email: value, name: env.EMAIL_FROM_NAME };
+    }
   }
- 
-  return response.data;
+  return { email: env.EMAIL_FROM, name: env.EMAIL_FROM_NAME };
+}
+
+export async function sendEmail({ from, email, subject, html }: SendMailInput) {
+  return sendBrevoEmail({
+    apiKey: env.BREVO_API_KEY,
+    sender: parseSender(from),
+    to: [{ email }],
+    subject,
+    htmlContent: html
+  });
 }

@@ -26,8 +26,12 @@ export type AppBindings = CloudflareBindings & {
   FCM_PROJECT_ID?: string;
   // Optional: enables Ably realtime fan-out. Format is `<keyName>:<keySecret>`.
   ABLY_API_KEY?: string;
-  // Optional: Resend API key for email deliveries triggered by QStash.
-  RESEND_API_KEY?: string;
+  // Brevo transactional email delivery for notification emails.
+  BREVO_API_KEY?: string;
+  // Verified Brevo sender address/name. Falls back to EMAIL_FROM when present.
+  BREVO_SENDER_EMAIL?: string;
+  BREVO_SENDER_NAME?: string;
+  EMAIL_FROM?: string;
 };
 
 export type AppEnv = {

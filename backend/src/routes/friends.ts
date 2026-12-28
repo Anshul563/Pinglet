@@ -404,7 +404,7 @@ friendRoutes.post("/requests", async (c) => {
           senderName: displayName(sender),
           senderUsername: sender.username
         },
-        channels: ["in_app", "push"]
+        channels: ["in_app", "push", "email"]
       });
       await db
         .update(friendRequestsTable)
@@ -501,7 +501,7 @@ friendRoutes.post("/requests/:requestId/accept", async (c) => {
           friendName: displayName(recipient),
           friendUsername: recipient.username
         },
-        channels: ["in_app", "push"]
+        channels: ["in_app", "push", "email"]
       });
     } catch (error) {
       console.error("Could not notify the friend request sender", error);

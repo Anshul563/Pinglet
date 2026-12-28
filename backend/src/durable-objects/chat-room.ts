@@ -626,7 +626,7 @@ export class ChatRoom extends DurableObject<ChatRoomEnvironment> {
                 conversationId,
                 seq: stored.created_at
               },
-              channels: ["in_app", "push"]
+              channels: ["in_app", "push", "email"]
             })
           )
         );
