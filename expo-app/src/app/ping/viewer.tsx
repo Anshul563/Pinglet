@@ -537,6 +537,12 @@ export default function PingViewerScreen() {
           ) : currentPing.type === "image" && currentMediaUrl ? (
             <Image
               source={{ uri: currentMediaUrl, headers: imageHeaders }}
+              placeholder={
+                currentPing.blurHash
+                  ? { blurhash: currentPing.blurHash }
+                  : undefined
+              }
+              placeholderContentFit="contain"
               style={styles.media}
               contentFit="contain"
               cachePolicy="memory-disk"
@@ -553,6 +559,12 @@ export default function PingViewerScreen() {
               {currentThumbnailUrl ? (
                 <Image
                   source={{ uri: currentThumbnailUrl, headers: imageHeaders }}
+                  placeholder={
+                    currentPing.blurHash
+                      ? { blurhash: currentPing.blurHash }
+                      : undefined
+                  }
+                  placeholderContentFit="cover"
                   style={styles.voiceThumbnail}
                   contentFit="cover"
                 />

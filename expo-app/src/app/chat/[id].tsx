@@ -67,6 +67,7 @@ import {
   saveChatImageToGallery,
   uploadChatImage,
 } from "@/lib/chatImages";
+import { generateImageBlurhash } from "@/lib/blurhash";
 import {
   chatChannelName,
   consumeAblyToken,
@@ -149,11 +150,13 @@ function PingReplyPreview({
     state: "loading" | "active" | "expired" | "unavailable";
     type: string | null;
     thumbnailUrl: string | null;
+    blurHash: string | null;
     token: string | null;
   }>({
     state: "loading",
     type: null,
     thumbnailUrl: null,
+    blurHash: null,
     token: null,
   });
 
@@ -172,6 +175,7 @@ function PingReplyPreview({
           state: result.statusCode === 404 ? "expired" : "unavailable",
           type: null,
           thumbnailUrl: null,
+          blurHash: null,
           token: null,
         });
         return;
@@ -182,6 +186,7 @@ function PingReplyPreview({
         thumbnailUrl: result.data.thumbnailUrl
           ? `${API_BASE_URL}${result.data.thumbnailUrl}`
           : null,
+        blurHash: result.data.blurHash ?? null,
         token: await getAccessToken(),
       });
     })().catch((error: unknown) => {
@@ -191,6 +196,7 @@ function PingReplyPreview({
           state: "unavailable",
           type: null,
           thumbnailUrl: null,
+          blurHash: null,
           token: null,
         });
       }
@@ -214,6 +220,10 @@ function PingReplyPreview({
               uri: preview.thumbnailUrl,
               headers: { Authorization: `Bearer ${preview.token}` },
             }}
+            placeholder={
+              preview.blurHash ? { blurhash: preview.blurHash } : undefined
+            }
+            placeholderContentFit="cover"
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             accessibilityLabel="Ping thumbnail"
@@ -832,6 +842,7 @@ export default function ChatScreen() {
             asset.width,
             asset.height
           );
+          const blurHash = await generateImageBlurhash(compressed.uri);
           optimistic = {
             ...optimistic,
             attachment: {
@@ -839,11 +850,15 @@ export default function ChatScreen() {
               width: compressed.width,
               height: compressed.height,
               localUri: compressed.uri,
+              blurHash,
             },
           };
           setMessages((current) => upsertMessage(current, optimistic));
 
-          const attachment = await uploadChatImage(conversationId, compressed);
+          const attachment = await uploadChatImage(conversationId, {
+            ...compressed,
+            blurHash,
+          });
           if (!attachment) throw new Error("Chat image upload failed");
 
           // Keep a durable copy on this device. The R2 object is deleted once
@@ -1901,6 +1916,10 @@ export default function ChatScreen() {
       ? failedImageIds.has(message.attachment.id)
       : false;
     const imageUri = message.attachment?.localUri ?? null;
+    const imageSize = message.attachment
+      ? getChatImageSize(message.attachment)
+      : null;
+    const blurHash = message.attachment?.blurHash ?? null;
     // A message made up entirely of emoji is shown big and without a bubble,
     // unless it quotes another message (the quote needs the bubble chrome).
     const emojiOnly = !isDeleted && !reply && isEmojiOnly(message.text);
@@ -2004,7 +2023,11 @@ export default function ChatScreen() {
                       >
                         <Image
                           source={{ uri: imageUri }}
-                          style={getChatImageSize(message.attachment!)}
+                          placeholder={
+                            blurHash ? { blurhash: blurHash } : undefined
+                          }
+                          placeholderContentFit="cover"
+                          style={imageSize ?? undefined}
                           contentFit="cover"
                           accessibilityLabel="Chat image"
                           onError={() =>
@@ -2016,6 +2039,13 @@ export default function ChatScreen() {
                           }
                         />
                       </TouchableOpacity>
+                    ) : !imageFailed && blurHash && imageSize ? (
+                      <Image
+                        source={{ blurhash: blurHash }}
+                        style={imageSize}
+                        contentFit="cover"
+                        accessibilityLabel="Photo preview"
+                      />
                     ) : (
                       <Text style={[styles.imagePlaceholder, { color: bubbleText }]}>
                         {imageFailed ? "Photo unavailable" : "Loading photo…"}

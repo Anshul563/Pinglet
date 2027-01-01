@@ -15,6 +15,7 @@ import {
 import { requireAuth } from "../middleware/auth";
 import type { AppDb } from "../db";
 import { isChatParticipant } from "../lib/chat-access";
+import { normalizeBlurhash } from "../lib/blurhash";
 import {
   cacheHistory,
   getCachedHistory,
@@ -572,6 +573,14 @@ chatRoutes.post("/:conversationId/images", async (c) => {
   };
   const width = parseDimension(body.width);
   const height = parseDimension(body.height);
+  const rawBlurHash = body.blurHash ?? body.blurhash;
+  let blurHash: string | null = null;
+  if (rawBlurHash !== undefined && rawBlurHash !== null && rawBlurHash !== "") {
+    blurHash = normalizeBlurhash(rawBlurHash);
+    if (!blurHash) {
+      return ApiResponse.unprocessable(c, "Invalid blurhash");
+    }
+  }
 
   const id = crypto.randomUUID();
   const key = `chat-images/${conversationId}/${id}.${imageExtension(contentType)}`;
@@ -588,6 +597,7 @@ chatRoutes.post("/:conversationId/images", async (c) => {
       size_bytes: file.size,
       width,
       height,
+      blur_hash: blurHash,
       created_at: Date.now()
     });
   } catch (error) {
@@ -605,7 +615,8 @@ chatRoutes.post("/:conversationId/images", async (c) => {
     mimeType: contentType,
     sizeBytes: file.size,
     width,
-    height
+    height,
+    blurHash
   });
 });
 
@@ -779,7 +790,14 @@ chatRoutes.post("/:conversationId/messages", async (c) => {
   const room = c.env.CHAT_ROOMS.getByName(conversationId);
   const db = c.get("db");
   let attachment:
-    | { id: string; mimeType: string; width: number | null; height: number | null; sizeBytes: number }
+    | {
+        id: string;
+        mimeType: string;
+        width: number | null;
+        height: number | null;
+        sizeBytes: number;
+        blurHash: string | null;
+      }
     | undefined;
 
   if (parsed.data.attachmentId) {
@@ -793,6 +811,7 @@ chatRoutes.post("/:conversationId/messages", async (c) => {
         width: chatImagesTable.width,
         height: chatImagesTable.height,
         size_bytes: chatImagesTable.size_bytes,
+        blur_hash: chatImagesTable.blur_hash,
         deleted_at: chatImagesTable.deleted_at
       })
       .from(chatImagesTable)
@@ -823,7 +842,8 @@ chatRoutes.post("/:conversationId/messages", async (c) => {
       mimeType: image.mime_type,
       width: image.width,
       height: image.height,
-      sizeBytes: image.size_bytes
+      sizeBytes: image.size_bytes,
+      blurHash: image.blur_hash
     };
   }
 

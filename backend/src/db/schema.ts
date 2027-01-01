@@ -178,6 +178,8 @@ export const chatImagesTable = sqliteTable("chat_images", {
   size_bytes: int().notNull(),
   width: int(),
   height: int(),
+  // Decoded before the image loads so the bubble can show a placeholder.
+  blur_hash: text(),
   created_at: int().notNull(),
   seen_at: int(),
   deleted_at: int()
@@ -279,6 +281,7 @@ export const pingUploadsTable = sqliteTable("ping_uploads", {
   size_bytes: int(),
   width: int(),
   height: int(),
+  blur_hash: text(),
   duration_ms: int(),
   status: text().notNull().default("pending"),
   uploaded_at: int(),

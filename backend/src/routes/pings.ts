@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { publishPingNew, publishPingReaction } from "../lib/ably";
+import { normalizeBlurhash } from "../lib/blurhash";
 import { requireAuth } from "../middleware/auth";
 import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
@@ -22,13 +23,23 @@ const TEXT_BACKGROUNDS = [
   "#8B5CF6"
 ] as const;
 
+const blurHashSchema = z
+  .string()
+  .trim()
+  .min(6)
+  .max(200)
+  .refine((value) => normalizeBlurhash(value) !== null, {
+    message: "Invalid blurhash"
+  });
+
 const uploadUrlSchema = z.object({
   type: z.enum(["image", "video", "voice"]),
   mimeType: z.string().min(3).max(100),
   sizeBytes: z.number().int().positive(),
   durationMs: z.number().int().nonnegative().optional(),
   width: z.number().int().positive().max(8192).optional(),
-  height: z.number().int().positive().max(8192).optional()
+  height: z.number().int().positive().max(8192).optional(),
+  blurHash: blurHashSchema.optional()
 });
 
 const createPingSchema = z.object({
@@ -71,6 +82,7 @@ type PingRow = {
   mime_type?: string | null;
   size_bytes?: number | null;
   duration_ms?: number | null;
+  blur_hash?: string | null;
   my_reaction?: string | null;
 };
 
@@ -105,6 +117,7 @@ function publicPing(ping: PingRow) {
     durationMs: ping.duration_ms ?? null,
     mediaUrl: ping.attachment_id ? mediaUrl(ping.id) : null,
     thumbnailUrl: ping.thumb_key ? thumbnailUrl(ping.id) : null,
+    blurHash: ping.blur_hash ?? null,
     reaction: ping.my_reaction ?? null
   };
 }
@@ -119,7 +132,7 @@ async function getAccessiblePing(
     `SELECT p.id, p.owner_id, p.type, p.body, p.bg, p.attachment_id,
             p.thumb_key, p.audience_type, p.circle_id, p.created_at,
             p.expires_at, p.deleted_at, u.r2_key, u.mime_type, u.size_bytes,
-            u.duration_ms,
+            u.duration_ms, u.blur_hash,
             (SELECT r.emoji FROM ping_reactions r
              WHERE r.ping_id = p.id AND r.user_id = ?) AS my_reaction
      FROM pings p
@@ -215,7 +228,7 @@ pingRoutes.get("/feed", async (c) => {
   const { results = [] } = await c.env.DB.prepare(
     `SELECT p.id, p.owner_id, p.type, p.body, p.bg, p.attachment_id,
             p.thumb_key, p.audience_type, p.circle_id, p.created_at,
-            p.expires_at, p.deleted_at, u.duration_ms,
+            p.expires_at, p.deleted_at, u.duration_ms, u.blur_hash,
             owner.first_name, owner.last_name, un.username,
             profile.avatar_key,
             EXISTS (
@@ -307,7 +320,7 @@ pingRoutes.get("/mine", async (c) => {
   const { results = [] } = await c.env.DB.prepare(
     `SELECT p.id, p.owner_id, p.type, p.body, p.bg, p.attachment_id,
             p.thumb_key, p.audience_type, p.circle_id, p.created_at,
-            p.expires_at, p.deleted_at, u.duration_ms,
+            p.expires_at, p.deleted_at, u.duration_ms, u.blur_hash,
             COUNT(v.viewer_id) AS view_count,
             (SELECT r.emoji FROM ping_reactions r
              WHERE r.ping_id = p.id AND r.user_id = ?) AS my_reaction
@@ -393,8 +406,8 @@ pingRoutes.post("/upload-url", async (c) => {
   await c.env.DB.prepare(
     `INSERT INTO ping_uploads
        (id, owner_id, type, mime_type, r2_key, thumb_r2_key, expected_size_bytes,
-        width, height, duration_ms, status, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
+        width, height, blur_hash, duration_ms, status, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`
   )
     .bind(
       id,
@@ -406,6 +419,7 @@ pingRoutes.post("/upload-url", async (c) => {
       input.sizeBytes,
       input.width ?? null,
       input.height ?? null,
+      input.blurHash ?? null,
       input.durationMs ?? null,
       expiresAt
     )
@@ -561,17 +575,24 @@ pingRoutes.post("/uploads/:uploadId/thumbnail", async (c) => {
   ) {
     return ApiResponse.unprocessable(c, "Ping thumbnail must be a JPEG under 512 KB");
   }
+  let blurHash: string | null = null;
+  if (form.blurHash !== undefined && form.blurHash !== null && form.blurHash !== "") {
+    blurHash = normalizeBlurhash(form.blurHash);
+    if (!blurHash) {
+      return ApiResponse.unprocessable(c, "Invalid blurhash");
+    }
+  }
 
   await c.env.PINGS.put(upload.thumb_r2_key, await thumbnail.arrayBuffer(), {
     httpMetadata: { contentType: "image/jpeg" },
     customMetadata: { ownerId: userId, uploadId, kind: "thumbnail" }
   });
   const result = await c.env.DB.prepare(
-    `UPDATE ping_uploads SET thumb_uploaded_at = ?
+    `UPDATE ping_uploads SET blur_hash = COALESCE(?, blur_hash), thumb_uploaded_at = ?
      WHERE id = ? AND owner_id = ? AND type IN ('image', 'video') AND status = 'uploaded'
        AND ping_id IS NULL AND expires_at > ?`
   )
-    .bind(now, uploadId, userId, now)
+    .bind(blurHash, now, uploadId, userId, now)
     .run();
   if (result.meta.changes !== 1) {
     return ApiResponse.conflict(c, "Upload expired while its thumbnail was being stored");
@@ -664,6 +685,7 @@ pingRoutes.post("/", async (c) => {
         thumb_uploaded_at: number | null;
         type: "image" | "video" | "voice";
         duration_ms: number | null;
+        blur_hash: string | null;
         status: "pending" | "uploaded";
         ping_id: string | null;
         expires_at: number;
@@ -672,7 +694,7 @@ pingRoutes.post("/", async (c) => {
   if (input.attachmentId) {
     upload = await c.env.DB.prepare(
       `SELECT id, r2_key, thumb_r2_key, thumb_uploaded_at, type, duration_ms,
-              status, ping_id, expires_at
+              blur_hash, status, ping_id, expires_at
        FROM ping_uploads
        WHERE id = ? AND owner_id = ?
        LIMIT 1`
@@ -685,6 +707,7 @@ pingRoutes.post("/", async (c) => {
         thumb_uploaded_at: number | null;
         type: "image" | "video" | "voice";
         duration_ms: number | null;
+        blur_hash: string | null;
         status: "pending" | "uploaded";
         ping_id: string | null;
         expires_at: number;
@@ -848,7 +871,8 @@ pingRoutes.post("/", async (c) => {
     created_at: now,
     expires_at: expiresAt,
     deleted_at: null,
-    duration_ms: upload?.duration_ms ?? null
+    duration_ms: upload?.duration_ms ?? null,
+    blur_hash: upload?.blur_hash ?? null
   };
   return ApiResponse.created(c, "Ping created", publicPing(created));
 });

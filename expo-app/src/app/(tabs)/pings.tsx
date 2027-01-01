@@ -137,6 +137,8 @@ function PingThumbnail({
     return (
       <Image
         source={{ uri: thumbnail, headers: { Authorization: `Bearer ${token}` } }}
+        placeholder={ping.blurHash ? { blurhash: ping.blurHash } : undefined}
+        placeholderContentFit="cover"
         style={styles.pingThumbnail}
         contentFit="cover"
         cachePolicy="memory-disk"

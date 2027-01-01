@@ -52,6 +52,8 @@ export interface ChatAttachment {
   width?: number | null;
   height?: number | null;
   sizeBytes?: number;
+  /** BlurHash placeholder rendered while the image is still loading. */
+  blurHash?: string | null;
   /** Server has dropped the file after the recipient viewed it. */
   deleted?: boolean;
   /** Device-local copy used to render without hitting the network. */

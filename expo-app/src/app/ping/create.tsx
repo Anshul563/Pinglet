@@ -45,6 +45,7 @@ import Timer01Icon from "@hugeicons/core-free-icons/Timer01Icon";
 import UserMultipleIcon from "@hugeicons/core-free-icons/UserMultipleIcon";
 import { Avatar } from "@/components/Avatar";
 import { useTheme } from "@/context/ThemeContext";
+import { generateImageBlurhash } from "@/lib/blurhash";
 import {
   createPing,
   createPingUpload,
@@ -468,6 +469,7 @@ export default function CreatePingScreen() {
         let width: number | undefined;
         let height: number | undefined;
         let durationMs: number | undefined;
+        let blurHash: string | null = null;
 
         if (type === "image" && media) {
           const compressed = await compressImage(
@@ -482,6 +484,7 @@ export default function CreatePingScreen() {
           width = compressed.width;
           height = compressed.height;
           sizeBytes = new File(uri).size;
+          blurHash = await generateImageBlurhash(uri);
         } else if (type === "video" && media) {
           if (!media.durationMs || media.durationMs > 15_000) {
             throw new Error("Video pings must be 15 seconds or shorter.");
@@ -525,6 +528,7 @@ export default function CreatePingScreen() {
           durationMs,
           width,
           height,
+          ...(blurHash ? { blurHash } : {}),
         });
         attachmentId = ticket.uploadId;
         await uploadPingMedia(
@@ -560,9 +564,17 @@ export default function CreatePingScreen() {
               480,
               0.65
             );
+            const thumbnailBlurHash =
+              type === "video"
+                ? await generateImageBlurhash(thumbnail.uri)
+                : blurHash;
             await uploadPingThumbnail(
               ticket,
-              { uri: thumbnail.uri, mimeType: "image/jpeg" },
+              {
+                uri: thumbnail.uri,
+                mimeType: "image/jpeg",
+                blurHash: thumbnailBlurHash,
+              },
               (value) => setProgress(85 + Math.round(value * 10))
             );
           } catch (thumbnailError) {

@@ -61,12 +61,18 @@ type UploadResponse = {
     sizeBytes: number;
     width: number | null;
     height: number | null;
+    blurHash: string | null;
   } | null;
 };
 
 async function uploadOnce(
   conversationId: string,
-  file: { uri: string; width: number; height: number },
+  file: {
+    uri: string;
+    width: number;
+    height: number;
+    blurHash?: string | null;
+  },
   token: string | null
 ) {
   const localFile = new File(file.uri);
@@ -80,6 +86,7 @@ async function uploadOnce(
       parameters: {
         width: String(file.width),
         height: String(file.height),
+        ...(file.blurHash ? { blurHash: file.blurHash } : {}),
       },
     }
   );
@@ -88,7 +95,12 @@ async function uploadOnce(
 /** Upload a compressed image and return the server attachment summary. */
 export async function uploadChatImage(
   conversationId: string,
-  file: { uri: string; width: number; height: number }
+  file: {
+    uri: string;
+    width: number;
+    height: number;
+    blurHash?: string | null;
+  }
 ): Promise<ChatAttachment | null> {
   let result = await uploadOnce(
     conversationId,
@@ -111,6 +123,7 @@ export async function uploadChatImage(
       sizeBytes: parsed.data.sizeBytes,
       width: parsed.data.width,
       height: parsed.data.height,
+      blurHash: parsed.data.blurHash ?? null,
     };
   } catch {
     return null;

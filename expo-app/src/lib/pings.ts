@@ -20,6 +20,8 @@ export interface Ping {
   durationMs: number | null;
   mediaUrl: string | null;
   thumbnailUrl: string | null;
+  /** BlurHash placeholder shown while the image/thumbnail loads. */
+  blurHash?: string | null;
   seen?: boolean;
   viewCount?: number;
   reaction?: string | null;
@@ -110,6 +112,7 @@ export async function createPingUpload(
     durationMs?: number;
     width?: number;
     height?: number;
+    blurHash?: string;
   }
 ): Promise<PingUploadTicket> {
   return requireData(
@@ -197,7 +200,7 @@ export async function uploadPingMedia(
 
 export async function uploadPingThumbnail(
   ticket: PingUploadTicket,
-  file: { uri: string; mimeType: string },
+  file: { uri: string; mimeType: string; blurHash?: string | null },
   onProgress?: UploadProgress
 ): Promise<void> {
   if (!ticket.thumbnailUploadUrl) {
@@ -208,7 +211,7 @@ export async function uploadPingThumbnail(
     ticket.thumbnailUploadUrl,
     "thumbnail",
     file.mimeType,
-    {},
+    file.blurHash ? { blurHash: file.blurHash } : {},
     onProgress
   );
 }

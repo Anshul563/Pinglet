@@ -38,6 +38,7 @@ export type ChatMessageAttachment = {
   width: number | null;
   height: number | null;
   sizeBytes: number;
+  blurHash: string | null;
 };
 
 type ChatRoomMessage = {
@@ -1111,7 +1112,8 @@ function parseAttachment(json: string | null): ChatMessageAttachment | null {
       mimeType: parsed.mimeType,
       width: typeof parsed.width === "number" ? parsed.width : null,
       height: typeof parsed.height === "number" ? parsed.height : null,
-      sizeBytes: typeof parsed.sizeBytes === "number" ? parsed.sizeBytes : 0
+      sizeBytes: typeof parsed.sizeBytes === "number" ? parsed.sizeBytes : 0,
+      blurHash: typeof parsed.blurHash === "string" ? parsed.blurHash : null
     };
   } catch {
     return null;
