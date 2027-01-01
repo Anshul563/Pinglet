@@ -622,10 +622,17 @@ export default function ChatScreen() {
         return previous === null ? next : Math.max(previous, next);
       });
       setMuted(conversation.muted ?? false);
-      setPeerPresence({
+      const nextPresence = {
         online: conversation.participant.online ?? false,
         lastSeenAt: conversation.participant.lastSeenAt ?? null,
-      });
+      };
+      setPeerPresence((previous) =>
+        previous &&
+        previous.online === nextPresence.online &&
+        previous.lastSeenAt === nextPresence.lastSeenAt
+          ? previous
+          : nextPresence
+      );
     };
 
     void refresh();
@@ -651,12 +658,26 @@ export default function ChatScreen() {
   useEffect(() => {
     if (!peerUserId) return;
     let cancelled = false;
+    let inFlight: Promise<void> | null = null;
 
-    const refresh = async () => {
-      const presence = await getPresence([peerUserId]);
-      if (!cancelled) {
-        setPeerPresence(presence[peerUserId] ?? EMPTY_PRESENCE);
-      }
+    const refresh = (): Promise<void> => {
+      if (inFlight) return inFlight;
+      const request = (async () => {
+        const presence = await getPresence([peerUserId]);
+        if (cancelled) return;
+        const next = presence[peerUserId] ?? EMPTY_PRESENCE;
+        setPeerPresence((previous) =>
+          previous &&
+          previous.online === next.online &&
+          previous.lastSeenAt === next.lastSeenAt
+            ? previous
+            : next
+        );
+      })().finally(() => {
+        if (inFlight === request) inFlight = null;
+      });
+      inFlight = request;
+      return request;
     };
 
     refreshPeerPresenceRef.current = () => {
@@ -664,7 +685,9 @@ export default function ChatScreen() {
     };
     void refresh();
     const interval = setInterval(() => {
-      void refresh();
+      // A 20s request timeout can outlive this 15s interval; skip the tick
+      // while a request is already running or the app is backgrounded.
+      if (AppState.currentState === "active") void refresh();
     }, 15_000);
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") void refresh();
