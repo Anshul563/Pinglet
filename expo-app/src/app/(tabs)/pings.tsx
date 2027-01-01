@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -175,28 +175,58 @@ export default function PingsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlightRef = useRef<Promise<void> | null>(null);
+  const refreshQueuedRef = useRef(false);
+  const loadPingsRef = useRef<(showSpinner?: boolean) => Promise<void>>(
+    async () => {}
+  );
 
-  const loadPings = useCallback(async (showSpinner = false) => {
+  const loadPings = useCallback((showSpinner = false): Promise<void> => {
     if (showSpinner) setRefreshing(true);
-    setError(null);
-    try {
-      const [nextFeed, nextMine, accessToken] = await Promise.all([
-        getPingFeed(),
-        getMyPings(),
-        getAccessToken(),
-      ]);
-      setFeed(nextFeed);
-      setMine(nextMine);
-      setToken(accessToken);
-    } catch (loadError) {
-      const message =
-        loadError instanceof Error ? loadError.message : "Could not load pings";
-      setError(message);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
+    // Focus, foreground and realtime events can fire together. Collapse them
+    // into the active request plus at most one follow-up refresh.
+    if (inFlightRef.current) {
+      refreshQueuedRef.current = true;
+      return inFlightRef.current;
     }
+
+    const run = (async () => {
+      setError(null);
+      try {
+        const [nextFeed, nextMine, accessToken] = await Promise.all([
+          getPingFeed(),
+          getMyPings(),
+          getAccessToken(),
+        ]);
+        setFeed(nextFeed);
+        setMine(nextMine);
+        setToken(accessToken);
+      } catch (loadError) {
+        const message =
+          loadError instanceof Error ? loadError.message : "Could not load pings";
+        setError(message);
+      } finally {
+        setLoading(false);
+        if (!refreshQueuedRef.current) setRefreshing(false);
+      }
+    })();
+
+    inFlightRef.current = run;
+    void run
+      .finally(() => {
+        if (inFlightRef.current === run) inFlightRef.current = null;
+        if (refreshQueuedRef.current) {
+          refreshQueuedRef.current = false;
+          void loadPingsRef.current();
+        }
+      })
+      .catch(() => {});
+    return run;
   }, []);
+
+  useEffect(() => {
+    loadPingsRef.current = loadPings;
+  }, [loadPings]);
 
   useFocusEffect(
     useCallback(() => {
