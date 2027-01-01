@@ -21,6 +21,18 @@ export const MESSAGE_CACHE_TTL_MS =
  */
 export const MESSAGE_CACHE_MAX_BACKFILL_PAGES = 40;
 
+/** Background retention deletes are cheap housekeeping, not needed per write. */
+const PRUNE_INTERVAL_MS = 5 * 60 * 1000;
+let lastPrunedAt = 0;
+
+function shouldPrune(now: number): boolean {
+  return now - lastPrunedAt >= PRUNE_INTERVAL_MS;
+}
+
+function markPruned(now: number): void {
+  lastPrunedAt = Math.max(lastPrunedAt, now);
+}
+
 type CachedMessageRow = {
   id: string;
   sender_id: string;
@@ -81,6 +93,7 @@ async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
       .then(async (db) => {
         await db.execAsync(`
           PRAGMA journal_mode = WAL;
+          PRAGMA synchronous = NORMAL;
           CREATE TABLE IF NOT EXISTS cached_messages (
             conversation_id TEXT NOT NULL,
             id TEXT NOT NULL,
@@ -184,14 +197,17 @@ export async function loadCachedMessages(
   try {
     const db = await getDatabase();
     const cutoff = now - MESSAGE_CACHE_TTL_MS;
-    await db.runAsync(
-      "DELETE FROM cached_messages WHERE created_at < ?",
-      cutoff
-    );
-    await db.runAsync(
-      "DELETE FROM cached_message_hides WHERE hidden_at < ?",
-      cutoff
-    );
+    if (shouldPrune(now)) {
+      await db.runAsync(
+        "DELETE FROM cached_messages WHERE created_at < ?",
+        cutoff
+      );
+      await db.runAsync(
+        "DELETE FROM cached_message_hides WHERE hidden_at < ?",
+        cutoff
+      );
+      markPruned(now);
+    }
     const rows = await db.getAllAsync<CachedMessageRow>(
       `SELECT id, sender_id, client_message_id, type, ping_id, text, created_at,
               edited_at, deleted_at,
@@ -295,10 +311,13 @@ export async function cacheMessages(
       } finally {
         await statement.finalizeAsync();
       }
-      await txn.runAsync(
-        "DELETE FROM cached_messages WHERE created_at < ?",
-        now - MESSAGE_CACHE_TTL_MS
-      );
+      if (shouldPrune(now)) {
+        await txn.runAsync(
+          "DELETE FROM cached_messages WHERE created_at < ?",
+          now - MESSAGE_CACHE_TTL_MS
+        );
+        markPruned(now);
+      }
     });
   } catch (error) {
     console.warn("Could not cache chat history", error);
