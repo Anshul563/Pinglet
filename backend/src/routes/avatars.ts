@@ -123,6 +123,21 @@ avatarRoutes.get("/me", requireAuth, async (c) => {
   });
 });
 
+function etagMatches(header: string, etag: string): boolean {
+  if (header.trim() === "*") return true;
+  const normalize = (value: string) => value.trim().replace(/^W\//, "");
+  const target = normalize(etag);
+  return header.split(",").some((candidate) => normalize(candidate) === target);
+}
+
+function avatarHeaders(obj: R2Object | R2ObjectBody): Headers {
+  const headers = new Headers();
+  obj.writeHttpMetadata(headers);
+  headers.set("etag", obj.httpEtag);
+  headers.set("cache-control", "public, max-age=31536000, immutable");
+  return headers;
+}
+
 // GET /api/avatars/*  (public serve)
 avatarRoutes.get("/*", async (c) => {
   const bucket = c.env.AVATARS;
@@ -133,15 +148,21 @@ avatarRoutes.get("/*", async (c) => {
   const key = idx >= 0 ? decodeURIComponent(url.pathname.slice(idx + prefix.length)) : "";
   if (!key) return ApiResponse.notFound(c, "Avatar not found");
 
+  // Avoid reading the object body when a cached client already has it.
+  const ifNoneMatch = c.req.header("if-none-match");
+  if (ifNoneMatch) {
+    const meta = await bucket.head(key);
+    if (!meta) return ApiResponse.notFound(c, "Avatar not found");
+    const headers = avatarHeaders(meta);
+    if (etagMatches(ifNoneMatch, meta.httpEtag)) {
+      return new Response(null, { status: 304, headers });
+    }
+  }
+
   const obj = await bucket.get(key);
   if (!obj) return ApiResponse.notFound(c, "Avatar not found");
 
-  const headers = new Headers();
-  obj.writeHttpMetadata(headers);
-  headers.set("etag", obj.httpEtag);
-  headers.set("cache-control", "public, max-age=31536000, immutable");
-
-  return new Response(obj.body, { headers });
+  return new Response(obj.body, { headers: avatarHeaders(obj) });
 });
 
 // DELETE /api/avatars  (remove current avatar)
