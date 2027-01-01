@@ -32,6 +32,18 @@ export interface AuthTokens {
   refreshToken: string;
 }
 
+export class AuthApiError extends Error {
+  statusCode: number;
+  code?: string;
+
+  constructor(message: string, statusCode: number, code?: string) {
+    super(message);
+    this.name = "AuthApiError";
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
+
 export type ProfileUpdate = Partial<
   Pick<
     AuthUser,
@@ -45,6 +57,7 @@ interface AuthState {
   isAuthenticated: boolean;
   login: (identifier: string, password: string) => Promise<void>;
   register: (firstName: string, lastName: string, age: number, email: string, password: string) => Promise<void>;
+  verifyEmail: (email: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   hydrate: () => Promise<void>;
@@ -154,7 +167,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       { authenticated: false }
     );
     if (!result.success || !result.data?.accessToken || !result.data?.refreshToken) {
-      throw new Error(result.message || "Login failed");
+      const code = (result.errors as { code?: string } | undefined)?.code;
+      throw new AuthApiError(
+        result.message || "Login failed",
+        result.statusCode,
+        code
+      );
     }
     await setTokens(result.data.accessToken, result.data.refreshToken);
     const normalized = normalizeUser(result.data.user);
@@ -172,9 +190,36 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       password,
     });
     if (!result.success) {
-      throw new Error(result.message || "Registration failed");
+      const code = (result.errors as { code?: string } | undefined)?.code;
+      throw new AuthApiError(
+        result.message || "Registration failed",
+        result.statusCode,
+        code
+      );
     }
-    await get().login(email, password);
+    // Registration only creates an unverified account; the user signs in
+    // after confirming the OTP sent to their email.
+  },
+
+  verifyEmail: async (email, code) => {
+    const result = await apiRequest<{ accessToken: string; refreshToken: string; user: AuthUser }>(
+      "POST",
+      "/api/auth/verify-email",
+      { email, code },
+      { authenticated: false }
+    );
+    if (!result.success || !result.data?.accessToken || !result.data?.refreshToken) {
+      const codeValue = (result.errors as { code?: string } | undefined)?.code;
+      throw new AuthApiError(
+        result.message || "Could not verify your email",
+        result.statusCode,
+        codeValue
+      );
+    }
+    await setTokens(result.data.accessToken, result.data.refreshToken);
+    const normalized = normalizeUser(result.data.user);
+    set({ user: normalized, isAuthenticated: true });
+    void cacheUser(normalized);
   },
 
   logout: async () => {

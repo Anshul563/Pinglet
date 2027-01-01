@@ -1,11 +1,28 @@
 import { and, eq, or, sql } from "drizzle-orm";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { createAuthTokens, hashPassword, verifyPassword, verifyRefreshToken } from "../helpers/auth.helpers";
 import { profilesTable, usersTable, usernamesTable, notesTable, friendshipsTable, chatThemesTable } from "../db/schema";
+import type { AppDb } from "../db";
 import { requireAuth } from "../middleware/auth";
 import type { AppEnv } from "../types";
 import { ApiResponse } from "../utils/api-response";
-import { LoginSchema, RefreshSchema, RegisterSchema } from "../validators/auth";
+import { STATUS_CODES } from "../constants/status-codes";
+import { BrevoApiError } from "../lib/brevo";
+import {
+  deleteEmailOtp,
+  issueEmailOtp,
+  verifyEmailOtp,
+  type VerifyEmailOtpResult
+} from "../services/auth-otp";
+import {
+  ForgotPasswordSchema,
+  LoginSchema,
+  RefreshSchema,
+  RegisterSchema,
+  ResendVerificationSchema,
+  ResetPasswordSchema,
+  VerifyEmailSchema
+} from "../validators/auth";
 
 export const authRoutes = new Hono<AppEnv>();
 
@@ -40,6 +57,85 @@ function profileFields(profile?: ProfileRow | null) {
   };
 }
 
+type SessionUser = {
+  id: string;
+  first_name: string;
+  last_name: string;
+  age: number;
+  email: string;
+  role: string;
+};
+
+async function createSessionPayload(
+  db: AppDb,
+  user: SessionUser,
+  secret: string
+) {
+  const tokens = await createAuthTokens(user.id, secret);
+  const [username] = await db
+    .select({ username: usernamesTable.username })
+    .from(usernamesTable)
+    .where(eq(usernamesTable.user_id, user.id))
+    .limit(1);
+
+  const [profile] = await db
+    .select({
+      avatar_key: profilesTable.avatar_key,
+      bio: profilesTable.bio,
+      status: profilesTable.status,
+      status_until: profilesTable.status_until,
+      find_me: profilesTable.find_me,
+      friend_requests: profilesTable.friend_requests,
+      chat_theme_id: profilesTable.chat_theme_id
+    })
+    .from(profilesTable)
+    .where(eq(profilesTable.user_id, user.id))
+    .limit(1);
+
+  return {
+    ...tokens,
+    user: {
+      id: user.id,
+      firstName: user.first_name,
+      lastName: user.last_name,
+      age: user.age,
+      email: user.email,
+      role: user.role,
+      username: username?.username ?? null,
+      ...profileFields(profile)
+    }
+  };
+}
+
+function otpFailureMessage(result: VerifyEmailOtpResult): string {
+  if (result.ok) return "";
+  if (result.reason === "expired") {
+    return "This code has expired. Request a new code.";
+  }
+  if (result.reason === "too_many_attempts") {
+    return "Too many incorrect attempts. Request a new code.";
+  }
+  return "Incorrect verification code.";
+}
+
+function otpEmailErrorResponse(c: Context<AppEnv>, error: unknown): Response {
+  if (error instanceof BrevoApiError) {
+    return ApiResponse.Error(
+      c,
+      `Brevo could not send the email: ${error.message}`,
+      STATUS_CODES.BAD_GATEWAY
+    );
+  }
+  if (error instanceof Error && /not configured/i.test(error.message)) {
+    return ApiResponse.Error(
+      c,
+      "Email delivery is not configured",
+      STATUS_CODES.SERVICE_UNAVAILABLE
+    );
+  }
+  throw error;
+}
+
 authRoutes.post("/register", async (c) => {
   const body = await c.req.json().catch(() => null);
   const parsed = RegisterSchema.safeParse(body);
@@ -55,16 +151,25 @@ authRoutes.post("/register", async (c) => {
   const { firstName, lastName, age, email, password } = parsed.data;
   const db = c.get("db");
   const [existing] = await db
-    .select({ id: usersTable.id })
+    .select({
+      id: usersTable.id,
+      email_verified_at: usersTable.email_verified_at
+    })
     .from(usersTable)
     .where(eq(usersTable.email, email))
     .limit(1);
 
   if (existing) {
-    return ApiResponse.conflict(c, "An account already uses this email");
+    return ApiResponse.conflict(
+      c,
+      existing.email_verified_at == null
+        ? "This email is already registered but not verified. Verify your email or sign in."
+        : "An account already uses this email"
+    );
   }
 
   const passwordHash = await hashPassword(password);
+  let userId: string;
 
   try {
     const [user] = await db
@@ -74,33 +179,279 @@ authRoutes.post("/register", async (c) => {
         last_name: lastName,
         age,
         email,
-        password_hash: passwordHash
+        password_hash: passwordHash,
+        email_verified_at: null
       })
-      .returning({
-        id: usersTable.id,
-        first_name: usersTable.first_name,
-        last_name: usersTable.last_name,
-        age: usersTable.age,
-        email: usersTable.email
-      });
+      .returning({ id: usersTable.id, email: usersTable.email });
 
     if (!user) {
       throw new Error("Registration insert returned no user");
     }
-
-    return ApiResponse.created(c, "Account created", {
-      id: user.id,
-      firstName: user.first_name,
-      lastName: user.last_name,
-      age: user.age,
-      email: user.email
-    });
+    userId = user.id;
   } catch (error) {
     if (isEmailUniqueViolation(error)) {
       return ApiResponse.conflict(c, "An account already uses this email");
     }
     throw error;
   }
+
+  try {
+    const issued = await issueEmailOtp({
+      db,
+      env: c.env,
+      email,
+      purpose: "signup",
+      recipientName: firstName
+    });
+    if (!issued.sent) {
+      await db.delete(usersTable).where(eq(usersTable.id, userId));
+      return ApiResponse.Error(
+        c,
+        "Please wait a minute before requesting another code",
+        STATUS_CODES.TOO_MANY_REQUESTS
+      );
+    }
+  } catch (error) {
+    // Do not leave an unusable account behind if the verification email fails.
+    await db.delete(usersTable).where(eq(usersTable.id, userId));
+    return otpEmailErrorResponse(c, error);
+  }
+
+  return ApiResponse.created(c, "Verification code sent", {
+    email,
+    requiresVerification: true
+  });
+});
+
+authRoutes.post("/verify-email/resend", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = ResendVerificationSchema.safeParse(body);
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "Enter a valid email address",
+      parsed.error.issues
+    );
+  }
+
+  const { email } = parsed.data;
+  const db = c.get("db");
+  const [user] = await db
+    .select({
+      id: usersTable.id,
+      first_name: usersTable.first_name,
+      email_verified_at: usersTable.email_verified_at
+    })
+    .from(usersTable)
+    .where(eq(usersTable.email, email))
+    .limit(1);
+
+  // Keep the response generic so this endpoint cannot be used to probe which
+  // addresses have accounts.
+  if (!user || user.email_verified_at != null) {
+    return ApiResponse.ok(c, "If this account needs verification, a new code was sent", {
+      email
+    });
+  }
+
+  try {
+    const issued = await issueEmailOtp({
+      db,
+      env: c.env,
+      email,
+      purpose: "signup",
+      recipientName: user.first_name
+    });
+    if (!issued.sent) {
+      return ApiResponse.Error(
+        c,
+        `Please wait ${Math.ceil(issued.retryAfterMs / 1000)} seconds before requesting another code`,
+        STATUS_CODES.TOO_MANY_REQUESTS,
+        { code: "OTP_COOLDOWN" }
+      );
+    }
+  } catch (error) {
+    return otpEmailErrorResponse(c, error);
+  }
+
+  return ApiResponse.ok(c, "Verification code sent", { email });
+});
+
+authRoutes.post("/verify-email", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = VerifyEmailSchema.safeParse(body);
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "Enter the 6-digit code sent to your email",
+      parsed.error.issues
+    );
+  }
+
+  const secret = c.env.JWT_ACCESS_SECRET;
+  if (!secret || secret.length < 32) {
+    return ApiResponse.Error(c, "Authentication is not configured");
+  }
+
+  const { email, code } = parsed.data;
+  const db = c.get("db");
+  const [user] = await db
+    .select({
+      id: usersTable.id,
+      first_name: usersTable.first_name,
+      last_name: usersTable.last_name,
+      age: usersTable.age,
+      email: usersTable.email,
+      role: usersTable.role,
+      email_verified_at: usersTable.email_verified_at
+    })
+    .from(usersTable)
+    .where(eq(usersTable.email, email))
+    .limit(1);
+
+  if (!user) {
+    return ApiResponse.badRequest(c, "Incorrect verification code.");
+  }
+  if (user.email_verified_at != null) {
+    return ApiResponse.conflict(
+      c,
+      "Email is already verified. You can sign in."
+    );
+  }
+
+  const verified = await verifyEmailOtp({
+    db,
+    env: c.env,
+    email,
+    purpose: "signup",
+    code
+  });
+  if (!verified.ok) {
+    return ApiResponse.badRequest(
+      c,
+      otpFailureMessage(verified),
+      { code: verified.reason.toUpperCase() }
+    );
+  }
+
+  await db
+    .update(usersTable)
+    .set({ email_verified_at: Date.now() })
+    .where(eq(usersTable.id, user.id));
+  await deleteEmailOtp(db, email, "signup");
+
+  return ApiResponse.ok(
+    c,
+    "Email verified",
+    await createSessionPayload(db, user, secret)
+  );
+});
+
+authRoutes.post("/password/forgot", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = ForgotPasswordSchema.safeParse(body);
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "Enter a valid email address",
+      parsed.error.issues
+    );
+  }
+
+  const { email } = parsed.data;
+  const db = c.get("db");
+  const [user] = await db
+    .select({
+      id: usersTable.id,
+      first_name: usersTable.first_name
+    })
+    .from(usersTable)
+    .where(eq(usersTable.email, email))
+    .limit(1);
+
+  if (user) {
+    try {
+      // Cooldowns and delivery failures intentionally produce the same generic
+      // response as an unknown email so this endpoint cannot enumerate users.
+      await issueEmailOtp({
+        db,
+        env: c.env,
+        email,
+        purpose: "password_reset",
+        recipientName: user.first_name
+      });
+    } catch (error) {
+      console.error("Failed to send password reset OTP", error);
+    }
+  }
+
+  return ApiResponse.ok(
+    c,
+    "If an account exists for this email, we've sent a reset code",
+    { email }
+  );
+});
+
+authRoutes.post("/password/reset", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const parsed = ResetPasswordSchema.safeParse(body);
+  if (!parsed.success) {
+    return ApiResponse.unprocessable(
+      c,
+      "Enter the 6-digit reset code and a password with at least 8 characters",
+      parsed.error.issues
+    );
+  }
+
+  const { email, code, newPassword } = parsed.data;
+  const db = c.get("db");
+  const [user] = await db
+    .select({
+      id: usersTable.id,
+      email_verified_at: usersTable.email_verified_at
+    })
+    .from(usersTable)
+    .where(eq(usersTable.email, email))
+    .limit(1);
+
+  if (!user) {
+    return ApiResponse.badRequest(c, "Incorrect or expired reset code.");
+  }
+
+  const verified = await verifyEmailOtp({
+    db,
+    env: c.env,
+    email,
+    purpose: "password_reset",
+    code
+  });
+  if (!verified.ok) {
+    return ApiResponse.badRequest(
+      c,
+      otpFailureMessage(verified),
+      { code: verified.reason.toUpperCase() }
+    );
+  }
+
+  const passwordHash = await hashPassword(newPassword);
+  await db
+    .update(usersTable)
+    .set({
+      password_hash: passwordHash,
+      ...(user.email_verified_at == null
+        ? { email_verified_at: Date.now() }
+        : {})
+    })
+    .where(eq(usersTable.id, user.id));
+  await deleteEmailOtp(db, email, "password_reset");
+  if (user.email_verified_at == null) {
+    await deleteEmailOtp(db, email, "signup");
+  }
+
+  return ApiResponse.ok(
+    c,
+    "Password updated. You can sign in with your new password."
+  );
 });
 
 authRoutes.post("/login", async (c) => {
@@ -128,7 +479,8 @@ authRoutes.post("/login", async (c) => {
           age: usersTable.age,
           email: usersTable.email,
           role: usersTable.role,
-          password_hash: usersTable.password_hash
+          password_hash: usersTable.password_hash,
+          email_verified_at: usersTable.email_verified_at
         })
         .from(usersTable)
         .where(eq(usersTable.email, identifier.toLowerCase()))
@@ -142,7 +494,7 @@ authRoutes.post("/login", async (c) => {
           email: usersTable.email,
           role: usersTable.role,
           password_hash: usersTable.password_hash,
-          username: usernamesTable.username
+          email_verified_at: usersTable.email_verified_at
         })
         .from(usersTable)
         .innerJoin(usernamesTable, eq(usernamesTable.user_id, usersTable.id))
@@ -153,39 +505,20 @@ authRoutes.post("/login", async (c) => {
     return ApiResponse.unauthorized(c, "Incorrect email, username, or password");
   }
 
-  const tokens = await createAuthTokens(user.id, secret);
-  const [username] = await db
-    .select({ username: usernamesTable.username })
-    .from(usernamesTable)
-    .where(eq(usernamesTable.user_id, user.id))
-    .limit(1);
+  if (user.email_verified_at == null) {
+    return ApiResponse.Error(
+      c,
+      "Please verify your email before signing in",
+      STATUS_CODES.FORBIDDEN,
+      { code: "EMAIL_NOT_VERIFIED" }
+    );
+  }
 
-  const [profile] = await db
-    .select({
-      avatar_key: profilesTable.avatar_key,
-      bio: profilesTable.bio,
-      status: profilesTable.status,
-      status_until: profilesTable.status_until,
-      find_me: profilesTable.find_me,
-      friend_requests: profilesTable.friend_requests
-    })
-    .from(profilesTable)
-    .where(eq(profilesTable.user_id, user.id))
-    .limit(1);
-
-  return ApiResponse.ok(c, "Signed in", {
-    ...tokens,
-    user: {
-      id: user.id,
-      firstName: user.first_name,
-      lastName: user.last_name,
-      age: user.age,
-      email: user.email,
-      role: user.role,
-      username: username?.username ?? null,
-      ...profileFields(profile)
-    }
-  });
+  return ApiResponse.ok(
+    c,
+    "Signed in",
+    await createSessionPayload(db, user, secret)
+  );
 });
 
 authRoutes.post("/refresh", async (c) => {
@@ -224,38 +557,11 @@ authRoutes.post("/refresh", async (c) => {
     return ApiResponse.unauthorized(c, "Invalid or expired refresh token");
   }
 
-  const [username] = await db
-    .select({ username: usernamesTable.username })
-    .from(usernamesTable)
-    .where(eq(usernamesTable.user_id, user.id))
-    .limit(1);
-
-  const [profile] = await db
-    .select({
-      avatar_key: profilesTable.avatar_key,
-      bio: profilesTable.bio,
-      status: profilesTable.status,
-      status_until: profilesTable.status_until,
-      find_me: profilesTable.find_me,
-      friend_requests: profilesTable.friend_requests
-    })
-    .from(profilesTable)
-    .where(eq(profilesTable.user_id, user.id))
-    .limit(1);
-
-  return ApiResponse.ok(c, "Session refreshed", {
-    ...await createAuthTokens(user.id, secret),
-    user: {
-      id: user.id,
-      firstName: user.first_name,
-      lastName: user.last_name,
-      age: user.age,
-      email: user.email,
-      role: user.role,
-      username: username?.username ?? null,
-      ...profileFields(profile)
-    }
-  });
+  return ApiResponse.ok(
+    c,
+    "Session refreshed",
+    await createSessionPayload(db, user, secret)
+  );
 });
 
 authRoutes.get("/me", requireAuth, async (c) => {

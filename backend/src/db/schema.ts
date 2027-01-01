@@ -17,10 +17,32 @@ export const usersTable = sqliteTable("users", {
   email: text().notNull().unique(),
   password_hash: text().notNull(),
   role: text().notNull().$default(() => "user"),
-  privacy: text().notNull().default("public")
+  privacy: text().notNull().default("public"),
+  // Null until the user confirms the OTP sent to their email address.
+  email_verified_at: int()
 }, (table) => [
   check("users_role_check", sql`${table.role} IN ('user', 'admin')`),
   check("users_privacy_check", sql`${table.privacy} IN ('public', 'private')`)
+]);
+
+// One active OTP per email + purpose. Issuing a new code replaces the row so
+// old codes stop working immediately, and a successful verification deletes
+// it. Only a keyed hash of the six-digit code is stored.
+export const emailOtpsTable = sqliteTable("email_otps", {
+  email: text().notNull(),
+  purpose: text().notNull(),
+  code_hash: text().notNull(),
+  expires_at: int().notNull(),
+  attempts: int().notNull().default(0),
+  created_at: int().notNull()
+}, (table) => [
+  primaryKey({ columns: [table.email, table.purpose] }),
+  index("idx_email_otps_expires").on(table.expires_at),
+  check(
+    "email_otps_purpose_check",
+    sql`${table.purpose} IN ('signup', 'password_reset')`
+  ),
+  check("email_otps_attempts_check", sql`${table.attempts} >= 0`)
 ]);
 
 export const usernamesTable = sqliteTable("usernames", {

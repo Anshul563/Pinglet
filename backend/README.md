@@ -85,8 +85,12 @@ that are not lowercase or not 3–30 characters.
 
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
-| `POST` | `/api/auth/register` | No | Create an account |
+| `POST` | `/api/auth/register` | No | Create an unverified account and email an OTP |
+| `POST` | `/api/auth/verify-email` | No | Confirm the signup OTP and start a session |
+| `POST` | `/api/auth/verify-email/resend` | No | Send a fresh signup OTP |
 | `POST` | `/api/auth/login` | No | Sign in with email or username |
+| `POST` | `/api/auth/password/forgot` | No | Request a password-reset OTP |
+| `POST` | `/api/auth/password/reset` | No | Confirm the reset OTP and set a new password |
 | `POST` | `/api/auth/refresh` | No | Validate a refresh token and return the current profile |
 
 `POST /api/auth/register` accepts:
@@ -103,21 +107,36 @@ that are not lowercase or not 3–30 characters.
 
 Names are trimmed and limited to 80 characters, age must be 13–120, email is
 trimmed and lowercased, and passwords must be 8–128 characters. Success
-returns `201` with the created user's public fields (`id`, `firstName`,
-`lastName`, `age`, and `email`). Password hashes are never returned. Invalid
-input returns `422`; a duplicate email returns `409`.
+returns `201` and emails a six-digit verification code through Brevo; the
+account cannot sign in until `POST /api/auth/verify-email` consumes that code
+with `{ "email": "...", "code": "123456" }`. Verification returns the same
+token/profile payload as login. Invalid input returns `422`; a duplicate email
+returns `409`.
+
+`POST /api/auth/verify-email/resend` accepts `{ "email": "..." }` and is
+rate-limited to one code per minute per address. `POST /api/auth/password/forgot`
+also accepts `{ "email": "..." }`; it always returns the same generic `200`
+response so it cannot be used to discover which emails have accounts.
+`POST /api/auth/password/reset` accepts `{ "email", "code", "newPassword" }`
+and updates the password so the user can sign in with it. OTPs are stored as
+HMAC hashes, expire after 10 minutes, allow five attempts, and are replaced
+when a new code is requested.
 
 `POST /api/auth/login` accepts `identifier` (email or username) and
 `password`. Successful login returns a 15-minute access token, a 7-day refresh
 token, and the user's public profile. Incorrect credentials return `401` with
-a generic message. `POST /api/auth/refresh` accepts `{ "refreshToken": "..." }`
+a generic message; unverified accounts return `403` with code
+`EMAIL_NOT_VERIFIED`. `POST /api/auth/refresh` accepts `{ "refreshToken": "..." }`
 and returns a renewed token pair and the current public profile if the token is valid. Both tokens are
 signed with the Worker `JWT_ACCESS_SECRET`; configure this secret before
 deploying. Use a random value of at least 32 characters and configure it with
-`wrangler secret put JWT_ACCESS_SECRET`. Email OTP is not part of this flow.
+`wrangler secret put JWT_ACCESS_SECRET`. OTP delivery requires `BREVO_API_KEY`,
+`BREVO_SENDER_EMAIL`, and `BREVO_SENDER_NAME` (or the default sender vars in
+`wrangler.jsonc`).
 
 Apply the checked-in Drizzle migrations to the target D1 database before using
-these APIs.
+these APIs. Existing accounts are marked email-verified by the email OTP
+migration so they can keep signing in.
 
 ## Real-time chat API
 

@@ -16,7 +16,13 @@ import OutfitBold from "@/assets/fonts/Outfit/static/Outfit-Bold.ttf";
 import OutfitExtraBold from "@/assets/fonts/Outfit/static/Outfit-ExtraBold.ttf";
 import OutfitBlack from "@/assets/fonts/Outfit/static/Outfit-Black.ttf";
 
-const AUTH_ROUTES = ["welcome", "login", "create-account"];
+const AUTH_ROUTES = [
+  "welcome",
+  "login",
+  "create-account",
+  "verify-email",
+  "forgot-password",
+];
 
 function TabsStack() {
   const { theme } = useTheme();
@@ -56,6 +62,8 @@ function TabsStack() {
         name="create-account"
         options={{ headerShown: false }}
       />
+      <Stack.Screen name="verify-email" options={{ headerShown: false }} />
+      <Stack.Screen name="forgot-password" options={{ headerShown: false }} />
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="edit-profile" options={{ headerShown: false }} />
       <Stack.Screen name="blocked-users" options={{ headerShown: false }} />

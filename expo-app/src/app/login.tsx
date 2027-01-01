@@ -28,6 +28,7 @@ import Tick02Icon from "@hugeicons/core-free-icons/Tick02Icon";
 import { router } from "expo-router";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
+import { AuthApiError } from "@/stores/authStore";
 import { withAlpha } from "@/lib/chatThemes";
 
 type FocusedField = "identifier" | "password" | null;
@@ -71,6 +72,15 @@ export default function Login() {
       await login(identifier.trim(), password);
       router.replace("/(tabs)");
     } catch (error) {
+      if (error instanceof AuthApiError && error.code === "EMAIL_NOT_VERIFIED") {
+        const trimmed = identifier.trim();
+        const email = trimmed.includes("@") ? trimmed.toLowerCase() : "";
+        router.push({
+          pathname: "/verify-email",
+          params: email ? { email } : {},
+        });
+        return;
+      }
       Alert.alert("Sign in failed", (error as Error).message);
     } finally {
       setSubmitting(false);
@@ -78,10 +88,7 @@ export default function Login() {
   };
 
   const handleForgotPassword = () => {
-    Alert.alert(
-      "Forgot password",
-      "Password reset isn't available yet. Please contact support."
-    );
+    router.push("/forgot-password");
   };
 
   const handleBack = () => {

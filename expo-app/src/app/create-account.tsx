@@ -26,9 +26,13 @@ export default function CreateAccount() {
       return;
     }
     setSubmitting(true);
+    const normalizedEmail = email.trim().toLowerCase();
     try {
-      await register(firstName, lastName, 25, email.trim().toLowerCase(), password);
-      router.replace("/(tabs)");
+      await register(firstName, lastName, 25, normalizedEmail, password);
+      router.replace({
+        pathname: "/verify-email",
+        params: { email: normalizedEmail },
+      });
     } catch (error) {
       Alert.alert("Sign up failed", (error as Error).message);
     } finally {
@@ -98,7 +102,7 @@ export default function CreateAccount() {
           activeOpacity={0.85}
         >
           <Text style={[styles.buttonText, { color: theme.white }]}>
-            {submitting ? "Creating account…" : "Create account"}
+            {submitting ? "Sending verification code…" : "Create account"}
           </Text>
         </TouchableOpacity>
 
