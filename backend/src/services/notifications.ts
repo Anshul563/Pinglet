@@ -235,9 +235,15 @@ export class NotificationService {
       );
     }
 
-    // Update fast Redis state per recipient. A Redis outage must not fail the
-    // durable notification write or hide the generated id from the caller.
-    await Promise.all(
+    // Update fast Redis state and enqueue QStash deliveries concurrently.
+    // Both are best-effort side effects after the durable D1 write, so running
+    // them in parallel cuts response latency without changing failure rules.
+    const deliveryTask = this.publishDeliveries(
+      notification.id,
+      recipients,
+      channels
+    );
+    const redisTask = Promise.all(
       recipients.map(async (userId) => {
         try {
           await this.recordInRedis(
@@ -252,14 +258,15 @@ export class NotificationService {
         }
       })
     );
-
-    // Keep the worker alive until QStash has accepted delivery jobs, but do
-    // not fail the request: the D1 row and in-app feed are already durable and
-    // callers (e.g. friend requests) need the notification id.
-    try {
-      await this.publishDeliveries(notification.id, recipients, channels);
-    } catch (error) {
-      console.error("Could not publish notification deliveries", error);
+    const [deliveryResult] = await Promise.allSettled([
+      deliveryTask,
+      redisTask,
+    ]);
+    if (deliveryResult.status === "rejected") {
+      console.error(
+        "Could not publish notification deliveries",
+        deliveryResult.reason
+      );
     }
 
     return notification.id;
