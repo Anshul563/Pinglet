@@ -340,27 +340,29 @@ chatRoutes.post("/:conversationId/read", async (c) => {
       )
     );
 
-  // Await the DO RPC so a fire-and-forget call cannot be dropped when the
-  // request returns; otherwise the peer never receives "seen" in realtime.
-  try {
-    await c.env.CHAT_ROOMS.getByName(conversationId).notifyReadReceipt({
+  // Deliver the peer's read receipt and update the caller's home list live.
+  // Both are independent after the DB write, so await them together instead
+  // of paying two sequential network round trips.
+  const [receiptResult, listResult] = await Promise.allSettled([
+    c.env.CHAT_ROOMS.getByName(conversationId).notifyReadReceipt({
       userId,
       lastReadAt: readAt
-    });
-  } catch (error) {
-    console.error("Could not deliver chat read receipt", error);
-  }
-
-  // Clearing unread also updates the caller's own home list live.
-  try {
-    await publishChatListUpdate(c.env, [
+    }),
+    publishChatListUpdate(c.env, [
       {
         userId,
         payload: { conversationId, unreadCount: 0 }
       }
-    ]);
-  } catch (error) {
-    console.error("Could not publish chat list read update to Ably", error);
+    ])
+  ]);
+  if (receiptResult.status === "rejected") {
+    console.error("Could not deliver chat read receipt", receiptResult.reason);
+  }
+  if (listResult.status === "rejected") {
+    console.error(
+      "Could not publish chat list read update to Ably",
+      listResult.reason
+    );
   }
 
   return ApiResponse.ok(c, "Chat marked read", { lastReadAt: readAt });
