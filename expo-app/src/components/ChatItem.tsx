@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { View, StyleSheet, Text, TouchableOpacity } from "react-native";
 import * as Haptics from "expo-haptics";
 import { HugeiconsIcon } from "@hugeicons/react-native";
@@ -9,6 +10,7 @@ import { useTheme } from "@/context/ThemeContext";
 
 type Chat = {
   id: string;
+  participantId: string;
   name: string;
   firstName?: string;
   lastName?: string;
@@ -23,14 +25,14 @@ type Chat = {
   muted?: boolean;
 };
 
-export function ChatItem({
+export const ChatItem = memo(function ChatItem({
   chat,
   onPress,
   onLongPress,
 }: {
   chat: Chat;
-  onPress: () => void;
-  onLongPress?: () => void;
+  onPress: (chat: Chat) => void;
+  onLongPress?: (chat: Chat) => void;
 }) {
   const { theme } = useTheme();
 
@@ -50,13 +52,13 @@ export function ChatItem({
 
   const handlePress = () => {
     Haptics.selectionAsync();
-    onPress();
+    onPress(chat);
   };
 
   const handleLongPress = () => {
     if (!onLongPress) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    onLongPress();
+    onLongPress(chat);
   };
 
   return (
@@ -187,7 +189,7 @@ export function ChatItem({
       </View>
     </TouchableOpacity>
   );
-}
+});
 
 const AVATAR_SIZE = 46;
 

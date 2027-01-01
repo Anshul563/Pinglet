@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   AppState,
+  Platform,
 } from "react-native";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import Add01Icon from "@hugeicons/core-free-icons/Add01Icon";
@@ -49,11 +50,11 @@ type Chat = {
   lastMessageAt?: number | null;
   time: string;
   unreadCount: number;
-  lastMessageIsMine: boolean;
+  lastMessageIsMine?: boolean;
   favorite?: boolean;
   group?: boolean;
-  online: boolean;
-  lastSeenAt: number | null;
+  online?: boolean;
+  lastSeenAt?: number | null;
   /** Server-side mute flag (synced from the chat screen or the mute sheet). */
   serverMuted?: boolean;
   /** Derived from local preferences. */
@@ -84,6 +85,11 @@ const FILTERS: { key: Filter; label: string }[] = [
 ];
 
 const CUSTOM_PREFIX = "custom:";
+
+function ChatListSeparator() {
+  const { theme } = useTheme();
+  return <View style={[styles.separator, { backgroundColor: theme.border }]} />;
+}
 
 /**
  * Compact timestamp for the chat list, similar to WhatsApp: the time for
@@ -479,12 +485,6 @@ export default function Chats() {
     setFilterSheetOpen(true);
   };
 
-  const openEditFilter = (customFilter: CustomFilter) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setEditingFilter(customFilter);
-    setFilterSheetOpen(true);
-  };
-
   const closeFilterSheet = () => {
     setFilterSheetOpen(false);
     setEditingFilter(null);
@@ -608,23 +608,75 @@ export default function Chats() {
     ]);
   };
 
-  const renderItem = ({ item }: { item: Chat }) => (
-    <ChatItem
-      chat={item}
-      onPress={() => {
-        // Start the realtime token request before navigating so the chat can
-        // connect immediately instead of waiting on its own round-trip.
-        prefetchAblyToken(item.id);
-        router.push(
-          `/chat/${item.id}?name=${encodeURIComponent(item.name)}&firstName=${encodeURIComponent(item.firstName ?? "")}&lastName=${encodeURIComponent(item.lastName ?? "")}&userId=${encodeURIComponent(item.participantId)}` as any
-        );
-      }}
-      onLongPress={() => setActionChat(item)}
-    />
+  const handleOpenChat = useCallback((chat: Chat) => {
+    // Start the realtime token request before navigating so the chat can
+    // connect immediately instead of waiting on its own round-trip.
+    prefetchAblyToken(chat.id);
+    router.push(
+      `/chat/${chat.id}?name=${encodeURIComponent(chat.name)}&firstName=${encodeURIComponent(chat.firstName ?? "")}&lastName=${encodeURIComponent(chat.lastName ?? "")}&userId=${encodeURIComponent(chat.participantId)}` as any
+    );
+  }, []);
+
+  const handleLongPressChat = useCallback((chat: Chat) => {
+    setActionChat(chat);
+  }, []);
+
+  const renderItem = useCallback(
+    ({ item }: { item: Chat }) => (
+      <ChatItem
+        chat={item}
+        onPress={handleOpenChat}
+        onLongPress={handleLongPressChat}
+      />
+    ),
+    [handleOpenChat, handleLongPressChat]
   );
 
-  const renderSeparator = () => (
-    <View style={[styles.separator, { backgroundColor: theme.border }]} />
+  const keyExtractor = useCallback((item: Chat) => item.id, []);
+
+  const openEditFilter = useCallback((customFilter: CustomFilter) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setEditingFilter(customFilter);
+    setFilterSheetOpen(true);
+  }, []);
+
+  const renderEmptyChats = useCallback(
+    () => (
+      <View style={styles.emptyContainer}>
+        <Text style={[styles.emptyText, { color: theme.muted }]}>
+          {activeCustomFilter
+            ? "No chats in this filter"
+            : filter === "all"
+              ? "No chats yet"
+              : "No chats here yet"}
+        </Text>
+        {activeCustomFilter ? (
+          <TouchableOpacity
+            onPress={() => openEditFilter(activeCustomFilter)}
+            style={styles.emptyAction}
+            accessibilityRole="button"
+            accessibilityLabel="Edit this filter"
+          >
+            <Text style={[styles.emptyActionText, { color: theme.accent }]}>
+              Edit filter
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+    ),
+    [activeCustomFilter, filter, openEditFilter, theme.accent, theme.muted]
+  );
+
+  const filterSheetChats = useMemo(
+    () =>
+      decoratedChats.map((chat) => ({
+        id: chat.id,
+        name: chat.name,
+        firstName: chat.firstName,
+        lastName: chat.lastName,
+        avatarUrl: chat.avatarUrl,
+      })),
+    [decoratedChats]
   );
 
   return (
@@ -751,45 +803,22 @@ export default function Chats() {
         <FlatList
           data={filteredChats}
           renderItem={renderItem}
-          keyExtractor={(item) => item.id}
-          ItemSeparatorComponent={renderSeparator}
+          keyExtractor={keyExtractor}
+          ItemSeparatorComponent={ChatListSeparator}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.listContent}
-          ListEmptyComponent={() => (
-            <View style={styles.emptyContainer}>
-              <Text style={[styles.emptyText, { color: theme.muted }]}>
-                {activeCustomFilter
-                  ? "No chats in this filter"
-                  : filter === "all"
-                    ? "No chats yet"
-                    : "No chats here yet"}
-              </Text>
-              {activeCustomFilter ? (
-                <TouchableOpacity
-                  onPress={() => openEditFilter(activeCustomFilter)}
-                  style={styles.emptyAction}
-                  accessibilityRole="button"
-                  accessibilityLabel="Edit this filter"
-                >
-                  <Text style={[styles.emptyActionText, { color: theme.accent }]}>
-                    Edit filter
-                  </Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-          )}
+          ListEmptyComponent={renderEmptyChats}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          updateCellsBatchingPeriod={40}
+          removeClippedSubviews={Platform.OS === "android"}
         />
       )}
 
       <FilterSheet
         visible={filterSheetOpen}
-        chats={decoratedChats.map((chat) => ({
-          id: chat.id,
-          name: chat.name,
-          firstName: chat.firstName,
-          lastName: chat.lastName,
-          avatarUrl: chat.avatarUrl,
-        }))}
+        chats={filterSheetChats}
         initialFilter={editingFilter}
         onSave={handleSaveFilter}
         onDelete={editingFilter ? handleDeleteFilter : undefined}
