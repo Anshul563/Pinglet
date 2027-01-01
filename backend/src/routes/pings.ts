@@ -94,6 +94,19 @@ type FriendRow = {
   avatar_key: string | null;
 };
 
+type PingUploadRow = {
+  id: string;
+  r2_key: string;
+  thumb_r2_key: string | null;
+  thumb_uploaded_at: number | null;
+  type: "image" | "video" | "voice";
+  duration_ms: number | null;
+  blur_hash: string | null;
+  status: "pending" | "uploaded";
+  ping_id: string | null;
+  expires_at: number;
+};
+
 export const pingRoutes = new Hono<AppEnv>();
 pingRoutes.use("*", requireAuth);
 
@@ -626,28 +639,45 @@ pingRoutes.post("/", async (c) => {
   const now = Date.now();
   const utcMidnight = new Date(now);
   utcMidnight.setUTCHours(0, 0, 0, 0);
-  const dailyCount = await c.env.DB.prepare(
+  const selectedIds = [...new Set(input.selectedUserIds)].filter((id) => id !== userId);
+  if (input.audienceType !== "friends" && selectedIds.length === 0) {
+    return ApiResponse.unprocessable(c, "Choose at least one friend for a selected audience");
+  }
+
+  // The daily quota, audience validation and upload lookup are independent
+  // reads. Run them together so creating a ping pays one D1 round trip instead
+  // of three sequential ones.
+  const dailyCountPromise = c.env.DB.prepare(
     "SELECT COUNT(*) AS count FROM ping_creation_events WHERE owner_id = ? AND created_at >= ?"
   )
     .bind(userId, utcMidnight.getTime())
     .first<{ count: number }>();
-  if ((dailyCount?.count ?? 0) >= MAX_DAILY_PINGS) {
-    return ApiResponse.Error(c, "You have reached the 30 pings per day limit", 429);
-  }
-
-  const selectedIds = [...new Set(input.selectedUserIds)].filter((id) => id !== userId);
-  let audienceIds: string[];
-  if (input.audienceType === "friends") {
-    audienceIds = await acceptedFriendIds(c.env, userId);
-    if (audienceIds.length > MAX_AUDIENCE_SIZE) {
-      return ApiResponse.unprocessable(
-        c,
-        "Pings can be shared with at most 100 friends; choose selected users instead"
-      );
-    }
-  } else {
-    if (selectedIds.length === 0) {
-      return ApiResponse.unprocessable(c, "Choose at least one friend for a selected audience");
+  const uploadPromise: Promise<PingUploadRow | null> = input.attachmentId
+    ? c.env.DB.prepare(
+        `SELECT id, r2_key, thumb_r2_key, thumb_uploaded_at, type, duration_ms,
+                blur_hash, status, ping_id, expires_at
+         FROM ping_uploads
+         WHERE id = ? AND owner_id = ?
+         LIMIT 1`
+      )
+        .bind(input.attachmentId, userId)
+        .first<PingUploadRow>()
+    : Promise.resolve(null);
+  const audiencePromise = (async (): Promise<
+    { ok: true; ids: string[] } | { ok: false; response: Response }
+  > => {
+    if (input.audienceType === "friends") {
+      const ids = await acceptedFriendIds(c.env, userId);
+      if (ids.length > MAX_AUDIENCE_SIZE) {
+        return {
+          ok: false,
+          response: ApiResponse.unprocessable(
+            c,
+            "Pings can be shared with at most 100 friends; choose selected users instead"
+          )
+        };
+      }
+      return { ok: true, ids };
     }
     const placeholders = selectedIds.map(() => "?").join(", ");
     const accepted = await c.env.DB.prepare(
@@ -666,52 +696,32 @@ pingRoutes.post("/", async (c) => {
       .all<{ user_id: string }>();
     const acceptedIds = new Set((accepted.results ?? []).map((row) => row.user_id));
     if (selectedIds.some((id) => !acceptedIds.has(id))) {
-      return ApiResponse.unprocessable(
-        c,
-        "Every selected recipient must be an accepted, unblocked friend"
-      );
+      return {
+        ok: false,
+        response: ApiResponse.unprocessable(
+          c,
+          "Every selected recipient must be an accepted, unblocked friend"
+        )
+      };
     }
-    audienceIds = selectedIds;
+    return { ok: true, ids: selectedIds };
+  })();
+
+  const [dailyCount, audienceResult, upload] = await Promise.all([
+    dailyCountPromise,
+    audiencePromise,
+    uploadPromise
+  ]);
+  if ((dailyCount?.count ?? 0) >= MAX_DAILY_PINGS) {
+    return ApiResponse.Error(c, "You have reached the 30 pings per day limit", 429);
   }
+  if (!audienceResult.ok) return audienceResult.response;
+  const audienceIds = audienceResult.ids;
   if (audienceIds.length === 0) {
     return ApiResponse.unprocessable(c, "A ping needs at least one eligible recipient");
   }
 
-  let upload:
-    | {
-        id: string;
-        r2_key: string;
-        thumb_r2_key: string | null;
-        thumb_uploaded_at: number | null;
-        type: "image" | "video" | "voice";
-        duration_ms: number | null;
-        blur_hash: string | null;
-        status: "pending" | "uploaded";
-        ping_id: string | null;
-        expires_at: number;
-      }
-    | null = null;
   if (input.attachmentId) {
-    upload = await c.env.DB.prepare(
-      `SELECT id, r2_key, thumb_r2_key, thumb_uploaded_at, type, duration_ms,
-              blur_hash, status, ping_id, expires_at
-       FROM ping_uploads
-       WHERE id = ? AND owner_id = ?
-       LIMIT 1`
-    )
-      .bind(input.attachmentId, userId)
-      .first<{
-        id: string;
-        r2_key: string;
-        thumb_r2_key: string | null;
-        thumb_uploaded_at: number | null;
-        type: "image" | "video" | "voice";
-        duration_ms: number | null;
-        blur_hash: string | null;
-        status: "pending" | "uploaded";
-        ping_id: string | null;
-        expires_at: number;
-      }>();
     if (
       !upload ||
       upload.status !== "uploaded" ||
