@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import {
   StyleSheet,
   Text,
@@ -23,7 +23,7 @@ type AvatarProps = {
   textStyle?: StyleProp<TextStyle>;
 };
 
-export function Avatar({
+export const Avatar = memo(function Avatar({
   uri,
   initials,
   size,
@@ -59,6 +59,7 @@ export function Avatar({
           style={[styles.image, imageStyle]}
           contentFit="cover"
           recyclingKey={recyclingKey ?? avatarUri}
+          cachePolicy="memory-disk"
           transition={120}
           onError={() => setFailedUri(avatarUri)}
         />
@@ -81,7 +82,7 @@ export function Avatar({
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   container: {

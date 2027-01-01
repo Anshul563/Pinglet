@@ -345,6 +345,8 @@ export default function ProfileScreen() {
               source={{ uri: user.avatarUrl }}
               style={styles.viewerImage}
               contentFit="contain"
+              cachePolicy="memory-disk"
+              transition={120}
             />
           ) : (
             <Text style={[styles.viewerEmpty, { color: palette.onBrandMuted }]}>

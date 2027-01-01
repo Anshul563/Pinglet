@@ -39,6 +39,7 @@ export default function ImageViewerScreen() {
           source={{ uri }}
           style={StyleSheet.absoluteFill}
           contentFit="contain"
+          cachePolicy="memory-disk"
           transition={120}
           onLoadEnd={() => setLoading(false)}
           onError={() => {
