@@ -10,7 +10,7 @@ import {
   Keyboard,
   type TextInputInstance,
 } from "react-native";
-import { useRef, useState, useCallback, useEffect } from "react";
+import { useRef, useState, useEffect } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HugeiconsIcon } from "@hugeicons/react-native";
 import Search01Icon from "@hugeicons/core-free-icons/Search01Icon";
@@ -38,27 +38,35 @@ export default function SearchScreen() {
   const [opening, setOpening] = useState<string | null>(null);
   const [friendActionId, setFriendActionId] = useState<string | null>(null);
 
-  const runSearch = useCallback(async (q: string) => {
-    const trimmed = q.trim();
+  useEffect(() => {
+    const trimmed = query.trim();
     if (trimmed.length < 3) {
       setResults([]);
+      setLoading(false);
       return;
     }
-    setLoading(true);
-    try {
-      const users = await searchUsers(trimmed);
-      setResults(users);
-    } catch {
-      setResults([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
 
-  useEffect(() => {
-    const t = setTimeout(() => runSearch(query), 300);
-    return () => clearTimeout(t);
-  }, [query, runSearch]);
+    // Debounce keystrokes and cancel the previous request so slow, stale
+    // responses cannot overwrite results for the current query.
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      if (controller.signal.aborted) return;
+      setLoading(true);
+      try {
+        const users = await searchUsers(trimmed, controller.signal);
+        if (!controller.signal.aborted) setResults(users);
+      } catch {
+        if (!controller.signal.aborted) setResults([]);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query]);
 
   const handleSelect = async (u: ChatUser) => {
     Keyboard.dismiss();

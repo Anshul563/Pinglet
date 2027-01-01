@@ -283,13 +283,16 @@ export async function setConversationMuted(
   return result.data.muted;
 }
 
-export async function searchUsers(query: string): Promise<ChatUser[]> {
+export async function searchUsers(
+  query: string,
+  signal?: AbortSignal
+): Promise<ChatUser[]> {
   if (query.trim().length < 3) return [];
   const result = await apiRequest<ChatUser[]>(
     "GET",
     `/api/usernames/search?q=${encodeURIComponent(query)}`,
     undefined,
-    { authenticated: true }
+    { authenticated: true, signal }
   );
   if (!result.success || !result.data) return [];
   return result.data;
