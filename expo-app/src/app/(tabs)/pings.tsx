@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
   FlatList,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -50,7 +51,7 @@ function timeLabel(createdAt: number): string {
   return `${Math.floor(hours / 24)}d`;
 }
 
-function StoryAvatar({
+const StoryAvatar = memo(function StoryAvatar({
   label,
   uri,
   name,
@@ -105,9 +106,9 @@ function StoryAvatar({
       </Text>
     </Pressable>
   );
-}
+});
 
-function PingThumbnail({
+const PingThumbnail = memo(function PingThumbnail({
   ping,
   token,
 }: {
@@ -162,7 +163,74 @@ function PingThumbnail({
       </Text>
     </View>
   );
-}
+});
+
+const PingCard = memo(function PingCard({
+  item,
+  token,
+  onOpen,
+}: {
+  item: FeedItem;
+  token: string | null;
+  onOpen: (ownerId: string, pingId: string) => void;
+}) {
+  const { theme } = useTheme();
+  return (
+    <Pressable
+      onPress={() => onOpen(item.owner.ownerId, item.ping.id)}
+      style={[
+        styles.pingCard,
+        { backgroundColor: theme.surface, borderColor: theme.border },
+      ]}
+    >
+      <PingThumbnail ping={item.ping} token={token} />
+      <View style={styles.cardContent}>
+        <View style={styles.cardOwnerRow}>
+          <Avatar
+            uri={item.owner.avatarUrl}
+            initials={initials(item.owner.firstName, item.owner.lastName)}
+            size={34}
+          />
+          <View style={styles.cardOwnerCopy}>
+            <Text
+              style={[styles.ownerName, { color: theme.text }]}
+              numberOfLines={1}
+            >
+              {item.owner.firstName} {item.owner.lastName}
+            </Text>
+            <Text style={[styles.pingTime, { color: theme.muted }]}>
+              {timeLabel(item.ping.createdAt)}
+            </Text>
+          </View>
+        </View>
+        {item.ping.type === "text" ? (
+          <Text
+            style={[styles.cardText, { color: theme.text }]}
+            numberOfLines={2}
+          >
+            {item.ping.body}
+          </Text>
+        ) : (
+          <Text style={[styles.cardHint, { color: theme.muted }]}>
+            {item.ping.type === "video"
+              ? "Tap to watch"
+              : item.ping.type === "voice"
+                ? "Tap to listen"
+                : "Tap to view"}
+          </Text>
+        )}
+      </View>
+      <Text
+        style={[
+          styles.unseenDot,
+          { color: item.ping.seen ? theme.muted : theme.accent },
+        ]}
+      >
+        {item.ping.seen ? "•" : "●"}
+      </Text>
+    </Pressable>
+  );
+});
 
 export default function PingsScreen() {
   const { theme } = useTheme();
@@ -283,19 +351,29 @@ export default function PingsScreen() {
     [feed]
   );
 
-  const openViewer = (ownerId: string, pingId: string) => {
+  const openViewer = useCallback((ownerId: string, pingId: string) => {
     router.push({
       pathname: "/ping/viewer",
       params: { ownerId, pingId },
     });
-  };
+  }, []);
 
-  const openMine = () => {
+  const openMine = useCallback(() => {
     if (mine[0]) openViewer(user?.id ?? "", mine[0].id);
     else router.push("/ping/create");
-  };
+  }, [mine, openViewer, user?.id]);
 
-  const listHeader = (
+  const renderItem = useCallback(
+    ({ item }: { item: FeedItem }) => (
+      <PingCard item={item} token={token} onOpen={openViewer} />
+    ),
+    [openViewer, token]
+  );
+
+  const keyExtractor = useCallback((item: FeedItem) => item.key, []);
+
+  const listHeader = useMemo(
+    () => (
     <View>
       <View style={styles.topRow}>
         <View>
@@ -347,6 +425,34 @@ export default function PingsScreen() {
 
       <Text style={[styles.sectionTitle, { color: theme.text }]}>Recent pings</Text>
     </View>
+    ),
+    [feed, mine.length, openMine, openViewer, theme.accent, theme.muted, theme.text, user?.avatarUrl, user?.firstName, user?.lastName]
+  );
+
+  const listEmpty = useMemo(
+    () => (
+      <View style={styles.emptyState}>
+        <Image
+          source={require("../../../assets/images/Pinglet.png")}
+          style={styles.mascot}
+          contentFit="contain"
+          accessibilityLabel="Pinglet mascot"
+        />
+        <Text style={[styles.emptyTitle, { color: theme.text }]}>
+          No pings yet
+        </Text>
+        <Text style={[styles.emptyMessage, { color: theme.muted }]}>
+          Share a little moment with your friends.
+        </Text>
+        <Pressable
+          onPress={() => router.push("/ping/create")}
+          style={[styles.emptyButton, { backgroundColor: theme.accent }]}
+        >
+          <Text style={styles.emptyButtonText}>Post your first ping</Text>
+        </Pressable>
+      </View>
+    ),
+    [theme.accent, theme.muted, theme.text]
   );
 
   return (
@@ -366,7 +472,6 @@ export default function PingsScreen() {
       ) : (
         <FlatList
           data={items}
-          keyExtractor={(item) => item.key}
           ListHeaderComponent={listHeader}
           contentContainerStyle={[
             styles.listContent,
@@ -380,83 +485,14 @@ export default function PingsScreen() {
               colors={[theme.accent]}
             />
           }
-          renderItem={({ item }) => (
-            <Pressable
-              onPress={() => openViewer(item.owner.ownerId, item.ping.id)}
-              style={[
-                styles.pingCard,
-                { backgroundColor: theme.surface, borderColor: theme.border },
-              ]}
-            >
-              <PingThumbnail ping={item.ping} token={token} />
-              <View style={styles.cardContent}>
-                <View style={styles.cardOwnerRow}>
-                  <Avatar
-                    uri={item.owner.avatarUrl}
-                    initials={initials(item.owner.firstName, item.owner.lastName)}
-                    size={34}
-                  />
-                  <View style={styles.cardOwnerCopy}>
-                    <Text
-                      style={[styles.ownerName, { color: theme.text }]}
-                      numberOfLines={1}
-                    >
-                      {item.owner.firstName} {item.owner.lastName}
-                    </Text>
-                    <Text style={[styles.pingTime, { color: theme.muted }]}>
-                      {timeLabel(item.ping.createdAt)}
-                    </Text>
-                  </View>
-                </View>
-                {item.ping.type === "text" ? (
-                  <Text
-                    style={[styles.cardText, { color: theme.text }]}
-                    numberOfLines={2}
-                  >
-                    {item.ping.body}
-                  </Text>
-                ) : (
-                  <Text style={[styles.cardHint, { color: theme.muted }]}>
-                    {item.ping.type === "video"
-                      ? "Tap to watch"
-                      : item.ping.type === "voice"
-                        ? "Tap to listen"
-                        : "Tap to view"}
-                  </Text>
-                )}
-              </View>
-              <Text
-                style={[
-                  styles.unseenDot,
-                  { color: item.ping.seen ? theme.muted : theme.accent },
-                ]}
-              >
-                {item.ping.seen ? "•" : "●"}
-              </Text>
-            </Pressable>
-          )}
-          ListEmptyComponent={
-            <View style={styles.emptyState}>
-              <Image
-                source={require("../../../assets/images/Pinglet.png")}
-                style={styles.mascot}
-                contentFit="contain"
-                accessibilityLabel="Pinglet mascot"
-              />
-              <Text style={[styles.emptyTitle, { color: theme.text }]}>
-                No pings yet
-              </Text>
-              <Text style={[styles.emptyMessage, { color: theme.muted }]}>
-                Share a little moment with your friends.
-              </Text>
-              <Pressable
-                onPress={() => router.push("/ping/create")}
-                style={[styles.emptyButton, { backgroundColor: theme.accent }]}
-              >
-                <Text style={styles.emptyButtonText}>Post your first ping</Text>
-              </Pressable>
-            </View>
-          }
+          renderItem={renderItem}
+          keyExtractor={keyExtractor}
+          initialNumToRender={8}
+          maxToRenderPerBatch={8}
+          windowSize={7}
+          updateCellsBatchingPeriod={40}
+          removeClippedSubviews={Platform.OS === "android"}
+          ListEmptyComponent={listEmpty}
           ListFooterComponent={
             error ? (
               <Pressable onPress={() => void loadPings()} style={styles.errorBox}>
