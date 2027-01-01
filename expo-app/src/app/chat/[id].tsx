@@ -1583,11 +1583,11 @@ export default function ChatScreen() {
     };
   }, [conversationId, markRead]);
 
-  const openMessageActions = (message: ChatMessage) => {
+  const openMessageActions = useCallback((message: ChatMessage) => {
     // The optimistic row has no server id yet, so it cannot be edited/deleted.
     if (message.id.startsWith("optimistic-")) return;
     setSelectedMessage(message);
-  };
+  }, []);
 
   const copySelectedMessage = async () => {
     const message = selectedMessage;
@@ -1860,7 +1860,17 @@ export default function ChatScreen() {
     );
   };
 
-  const renderItem = ({ item }: { item: ChatListRow }) => {
+  const failedImageIdsKey = useMemo(
+    () => [...failedImageIds].sort().join(","),
+    [failedImageIds]
+  );
+  const listExtraData = useMemo(
+    () =>
+      `${peerLastReadAt ?? ""}:${highlightedMessageId ?? ""}:${failedImageIdsKey}`,
+    [peerLastReadAt, highlightedMessageId, failedImageIdsKey]
+  );
+
+  const renderItem = useCallback(({ item }: { item: ChatListRow }) => {
     if (item.type === "date") {
       return (
         <View style={styles.dateRow}>
@@ -2163,7 +2173,33 @@ export default function ChatScreen() {
         </View>
       </View>
     );
-  };
+  }, [
+    user?.id,
+    palette,
+    messageById,
+    displayName,
+    peerLastReadAt,
+    highlightedMessageId,
+    failedImageIds,
+    highlightOpacity,
+    startReply,
+    jumpToMessage,
+    openMessageActions,
+    toggleReaction,
+  ]);
+
+  const keyExtractor = useCallback((item: ChatListRow) => item.key, []);
+
+  const renderEmptyMessages = useCallback(
+    () => (
+      <View style={styles.emptyContainer}>
+        <Text style={[styles.emptyText, { color: palette.muted }]}>
+          No messages yet
+        </Text>
+      </View>
+    ),
+    [palette.muted]
+  );
 
   const confirmClear = () => {
     Alert.alert("Clear chat", "Remove all messages from this device?", [
@@ -2308,11 +2344,15 @@ export default function ChatScreen() {
               keyboardShouldPersistTaps="handled"
               data={listRows}
               renderItem={renderItem}
-              keyExtractor={(item) => item.key}
+              keyExtractor={keyExtractor}
               // Re-render rows when the peer's read cursor moves so "sent"
               // flips to "seen" even though the message list is unchanged.
               // The highlight id is included so a jump can flash its target.
-              extraData={`${peerLastReadAt ?? ""}:${highlightedMessageId ?? ""}:${failedImageIds.size}`}
+              extraData={listExtraData}
+              initialNumToRender={15}
+              maxToRenderPerBatch={10}
+              windowSize={9}
+              updateCellsBatchingPeriod={40}
               onViewableItemsChanged={onViewableItemsChanged}
               viewabilityConfig={CHAT_IMAGE_VIEWABILITY_CONFIG}
               contentContainerStyle={[
@@ -2326,11 +2366,7 @@ export default function ChatScreen() {
               onScrollToIndexFailed={handleScrollToIndexFailed}
               scrollEventThrottle={16}
               maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-              ListEmptyComponent={() => (
-                <View style={styles.emptyContainer}>
-                  <Text style={[styles.emptyText, { color: palette.muted }]}>No messages yet</Text>
-                </View>
-              )}
+              ListEmptyComponent={renderEmptyMessages}
               // In an inverted list the header is rendered at the visual
               // bottom, which is where the peer's typing bubble belongs.
               ListHeaderComponent={
