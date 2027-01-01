@@ -196,6 +196,11 @@ export default function Chats() {
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [editingFilter, setEditingFilter] = useState<CustomFilter | null>(null);
   const hasLoadedRef = useRef(false);
+  const inFlightLoadRef = useRef<{
+    userId: string;
+    promise: Promise<void>;
+  } | null>(null);
+  const lastLoadAtRef = useRef(0);
 
   const customFilters = useFilterStore((state) => state.filters);
   const hydrateFilters = useFilterStore((state) => state.hydrate);
@@ -227,58 +232,89 @@ export default function Chats() {
     if (userId) void hydrateChatPrefs(userId);
   }, [userId, hydrateChatPrefs]);
 
-  const load = useCallback(async () => {
-    if (!userId) {
-      setLoading(false);
-      return;
-    }
-    setError(null);
+  const load = useCallback(
+    (options: { fromCache?: boolean } = {}): Promise<void> => {
+      if (!userId) {
+        setLoading(false);
+        return Promise.resolve();
+      }
+      const existing = inFlightLoadRef.current;
+      if (existing?.userId === userId) return existing.promise;
 
-    // Paint the last known chat list from device storage first, then reconcile
-    // with the server. This makes the home screen appear instantly on launch
-    // (like WhatsApp) instead of waiting on a network round-trip.
-    const cached = await loadCachedConversations(userId);
-    const hasCached = cached.length > 0;
-    if (hasCached) {
-      setChats(cached.map((conversation) => toChat(conversation, userId)));
-      setLoading(false);
-    } else if (!hasLoadedRef.current) {
-      setLoading(true);
-    }
+      // Only read SQLite on the first load (or an explicit retry). Subsequent
+      // focus/poll refreshes go straight to the network so a stale cache
+      // snapshot never flashes over realtime updates.
+      const fromCache = options.fromCache ?? !hasLoadedRef.current;
+      const run = (async () => {
+        setError(null);
+        let hasCached = false;
 
-    try {
-      const token = await getAccessToken();
-      if (!token) {
-        if (!hasCached) {
-          setError("Please sign in to view your chats.");
-          setChats([]);
+        if (fromCache) {
+          const cached = await loadCachedConversations(userId);
+          hasCached = cached.length > 0;
+          if (hasCached) {
+            setChats(cached.map((conversation) => toChat(conversation, userId)));
+            setLoading(false);
+          } else if (!hasLoadedRef.current) {
+            setLoading(true);
+          }
+        } else if (!hasLoadedRef.current) {
+          setLoading(true);
         }
-        return;
-      }
 
-      const convs = await getConversations();
-      if (convs === null) {
-        // Network failure: keep showing the cached list rather than an error.
-        if (!hasCached) setError("Could not load your chats.");
-        return;
-      }
+        try {
+          const token = await getAccessToken();
+          if (!token) {
+            if (!hasCached) {
+              setError("Please sign in to view your chats.");
+              setChats([]);
+            }
+            return;
+          }
 
-      setChats(convs.map((conversation) => toChat(conversation, userId)));
-      // Store the raw server shape so the next launch can restore it.
-      void cacheConversations(userId, convs);
-      // Turn off server mutes whose local timer has run out.
-      void expireChatMutes(convs, userId);
-    } catch (e) {
-      if (!hasCached) setError((e as Error).message);
-    } finally {
-      hasLoadedRef.current = true;
-      setLoading(false);
-    }
-  }, [userId]);
+          const convs = await getConversations();
+          if (convs === null) {
+            // Network failure: keep showing the cached list rather than an error.
+            if (!hasCached && !hasLoadedRef.current) {
+              setError("Could not load your chats.");
+            }
+            return;
+          }
+
+          setChats(convs.map((conversation) => toChat(conversation, userId)));
+          // Store the raw server shape so the next launch can restore it.
+          void cacheConversations(userId, convs);
+          // Turn off server mutes whose local timer has run out.
+          void expireChatMutes(convs, userId);
+        } catch (e) {
+          if (!hasCached && !hasLoadedRef.current) {
+            setError((e as Error).message);
+          }
+        } finally {
+          hasLoadedRef.current = true;
+          lastLoadAtRef.current = Date.now();
+          setLoading(false);
+        }
+      })();
+
+      inFlightLoadRef.current = { userId, promise: run };
+      void run
+        .finally(() => {
+          if (inFlightLoadRef.current?.promise === run) {
+            inFlightLoadRef.current = null;
+          }
+        })
+        .catch(() => {});
+      return run;
+    },
+    [userId]
+  );
 
   // A different account starts its own first load.
   useEffect(() => {
     hasLoadedRef.current = false;
+    inFlightLoadRef.current = null;
+    lastLoadAtRef.current = 0;
   }, [userId]);
 
   // Fast lookup of which conversations are already on screen, used to decide
@@ -405,9 +441,13 @@ export default function Chats() {
         return;
       }
 
-      void load();
-      const interval = setInterval(() => {
+      // Focus after returning from a chat should reconcile immediately, but
+      // avoid firing again when the tab was only briefly blurred.
+      if (Date.now() - lastLoadAtRef.current > 750) {
         void load();
+      }
+      const interval = setInterval(() => {
+        if (AppState.currentState === "active") void load();
       }, 30_000);
       return () => clearInterval(interval);
     }, [isAuthenticated, load])
@@ -795,7 +835,7 @@ export default function Chats() {
       ) : error ? (
         <View style={styles.centered}>
           <Text style={[styles.emptyText, { color: theme.muted }]}>{error}</Text>
-          <TouchableOpacity onPress={load} style={styles.retryButton}>
+          <TouchableOpacity onPress={() => void load()} style={styles.retryButton}>
             <Text style={[styles.retryText, { color: theme.accent }]}>Retry</Text>
           </TouchableOpacity>
         </View>
