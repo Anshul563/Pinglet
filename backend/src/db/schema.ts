@@ -185,7 +185,13 @@ export const chatImagesTable = sqliteTable("chat_images", {
   deleted_at: int()
 }, (table) => [
   index("idx_chat_images_conversation").on(table.conversation_id, table.created_at),
-  index("idx_chat_images_message").on(table.message_id)
+  index("idx_chat_images_message").on(table.message_id),
+  index("idx_chat_images_active_cleanup")
+    .on(table.created_at, table.id)
+    .where(sql`${table.deleted_at} IS NULL`),
+  index("idx_chat_images_deleted")
+    .on(table.deleted_at, table.id)
+    .where(sql`${table.deleted_at} IS NOT NULL`)
 ]);
 
 export const blocksTable = sqliteTable("blocks", {
@@ -227,6 +233,9 @@ export const pingsTable = sqliteTable("pings", {
 }, (table) => [
   index("idx_pings_owner_expires").on(table.owner_id, table.expires_at),
   index("idx_pings_expires").on(table.expires_at),
+  index("idx_pings_deleted_expires")
+    .on(table.expires_at, table.id)
+    .where(sql`${table.deleted_at} IS NOT NULL`),
   uniqueIndex("idx_pings_attachment")
     .on(table.attachment_id)
     .where(sql`${table.attachment_id} IS NOT NULL`),
@@ -267,7 +276,8 @@ export const pingCreationEventsTable = sqliteTable("ping_creation_events", {
   owner_id: text().notNull().references(() => usersTable.id, { onDelete: "cascade" }),
   created_at: int().notNull()
 }, (table) => [
-  index("idx_ping_creation_events_owner_created").on(table.owner_id, table.created_at)
+  index("idx_ping_creation_events_owner_created").on(table.owner_id, table.created_at),
+  index("idx_ping_creation_events_cleanup").on(table.created_at, table.ping_id)
 ]);
 
 export const pingUploadsTable = sqliteTable("ping_uploads", {
@@ -291,6 +301,14 @@ export const pingUploadsTable = sqliteTable("ping_uploads", {
 }, (table) => [
   index("idx_ping_uploads_owner_expiry").on(table.owner_id, table.expires_at),
   index("idx_ping_uploads_ping").on(table.ping_id),
+  index("idx_ping_uploads_owner_status_expiry").on(
+    table.owner_id,
+    table.status,
+    table.expires_at
+  ),
+  index("idx_ping_uploads_cleanup")
+    .on(table.expires_at, table.id)
+    .where(sql`${table.ping_id} IS NULL`),
   check("ping_uploads_type_check", sql`${table.type} IN ('image', 'video', 'voice')`),
   check("ping_uploads_status_check", sql`${table.status} IN ('pending', 'uploaded')`),
   check("ping_uploads_size_check", sql`${table.expected_size_bytes} > 0`)
