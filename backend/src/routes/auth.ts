@@ -23,6 +23,7 @@ import {
   ResetPasswordSchema,
   VerifyEmailSchema
 } from "../validators/auth";
+import { UsernameSchema } from "../validators/username";
 
 export const authRoutes = new Hono<AppEnv>();
 
@@ -564,10 +565,7 @@ authRoutes.post("/refresh", async (c) => {
   );
 });
 
-authRoutes.get("/me", requireAuth, async (c) => {
-  const userId = c.get("userId");
-  const db = c.get("db");
-
+async function loadUserPayload(db: AppDb, userId: string) {
   const [user] = await db
     .select({
       id: usersTable.id,
@@ -581,9 +579,7 @@ authRoutes.get("/me", requireAuth, async (c) => {
     .where(eq(usersTable.id, userId))
     .limit(1);
 
-  if (!user) {
-    return ApiResponse.unauthorized(c, "Account not found");
-  }
+  if (!user) return null;
 
   const [username] = await db
     .select({ username: usernamesTable.username })
@@ -621,7 +617,7 @@ authRoutes.get("/me", requireAuth, async (c) => {
     }
   }
 
-  return ApiResponse.ok(c, "User retrieved", {
+  return {
     id: user.id,
     firstName: user.first_name,
     lastName: user.last_name,
@@ -630,7 +626,182 @@ authRoutes.get("/me", requireAuth, async (c) => {
     role: user.role,
     username: username?.username ?? null,
     ...profileFields(safeProfile)
-  });
+  };
+}
+
+authRoutes.get("/me", requireAuth, async (c) => {
+  const payload = await loadUserPayload(c.get("db"), c.get("userId"));
+  if (!payload) {
+    return ApiResponse.unauthorized(c, "Account not found");
+  }
+  return ApiResponse.ok(c, "User retrieved", payload);
+});
+
+/**
+ * Update the signed-in user's editable profile fields in one request.
+ * Accepts firstName, lastName, age, username and bio.
+ */
+authRoutes.patch("/me", requireAuth, async (c) => {
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return ApiResponse.unprocessable(c, "Invalid profile update");
+  }
+
+  const input = body as Record<string, unknown>;
+  const userUpdates: {
+    first_name?: string;
+    last_name?: string;
+    age?: number;
+  } = {};
+  const profileUpdates: { bio?: string | null } = {};
+  let nextUsername: string | undefined;
+
+  if ("firstName" in input) {
+    if (typeof input.firstName !== "string") {
+      return ApiResponse.unprocessable(c, "First name must be text");
+    }
+    const firstName = input.firstName.trim();
+    if (!firstName || firstName.length > 80) {
+      return ApiResponse.unprocessable(c, "First name must be 1-80 characters");
+    }
+    userUpdates.first_name = firstName;
+  }
+
+  if ("lastName" in input) {
+    if (typeof input.lastName !== "string") {
+      return ApiResponse.unprocessable(c, "Last name must be text");
+    }
+    const lastName = input.lastName.trim();
+    if (!lastName || lastName.length > 80) {
+      return ApiResponse.unprocessable(c, "Last name must be 1-80 characters");
+    }
+    userUpdates.last_name = lastName;
+  }
+
+  if ("age" in input) {
+    if (
+      typeof input.age !== "number" ||
+      !Number.isInteger(input.age) ||
+      input.age < 13 ||
+      input.age > 120
+    ) {
+      return ApiResponse.unprocessable(c, "Age must be between 13 and 120");
+    }
+    userUpdates.age = input.age;
+  }
+
+  if ("username" in input) {
+    const parsed = UsernameSchema.safeParse(input.username);
+    if (!parsed.success) {
+      return ApiResponse.unprocessable(c, "Invalid username", parsed.error.issues);
+    }
+    nextUsername = parsed.data;
+  }
+
+  if ("bio" in input) {
+    if (input.bio !== null && typeof input.bio !== "string") {
+      return ApiResponse.unprocessable(c, "Bio must be text");
+    }
+    const bio = typeof input.bio === "string" ? input.bio.trim() : "";
+    if (bio.length > 160) {
+      return ApiResponse.unprocessable(c, "Bio must be 160 characters or fewer");
+    }
+    profileUpdates.bio = bio || null;
+  }
+
+  if (
+    Object.keys(userUpdates).length === 0 &&
+    Object.keys(profileUpdates).length === 0 &&
+    nextUsername === undefined
+  ) {
+    return ApiResponse.unprocessable(c, "No profile changes supplied");
+  }
+
+  const db = c.get("db");
+  const userId = c.get("userId");
+
+  if (nextUsername !== undefined) {
+    const [current] = await db
+      .select({ username: usernamesTable.username })
+      .from(usernamesTable)
+      .where(eq(usernamesTable.user_id, userId))
+      .limit(1);
+
+    if (current?.username !== nextUsername) {
+      const [taken] = await db
+        .select({ user_id: usernamesTable.user_id })
+        .from(usernamesTable)
+        .where(eq(usernamesTable.username, nextUsername))
+        .limit(1);
+
+      if (taken && taken.user_id !== userId) {
+        return ApiResponse.conflict(c, "Username is already taken");
+      }
+
+      const now = Date.now();
+      try {
+        if (current) {
+          await db
+            .update(usernamesTable)
+            .set({
+              username: nextUsername,
+              updated_at: now,
+              update_count: sql`${usernamesTable.update_count} + 1`
+            })
+            .where(eq(usernamesTable.user_id, userId));
+        } else {
+          await db.insert(usernamesTable).values({
+            username: nextUsername,
+            user_id: userId,
+            created_at: now,
+            updated_at: now,
+            update_count: 0
+          });
+        }
+      } catch (error) {
+        if (isUsernameUniqueViolation(error)) {
+          return ApiResponse.conflict(c, "Username is already taken");
+        }
+        throw error;
+      }
+    }
+  }
+
+  if (Object.keys(userUpdates).length > 0) {
+    await db
+      .update(usersTable)
+      .set(userUpdates)
+      .where(eq(usersTable.id, userId));
+  }
+
+  if ("bio" in profileUpdates) {
+    const [existing] = await db
+      .select({ id: profilesTable.id })
+      .from(profilesTable)
+      .where(eq(profilesTable.user_id, userId))
+      .limit(1);
+
+    if (existing) {
+      await db
+        .update(profilesTable)
+        .set({ bio: profileUpdates.bio ?? null })
+        .where(eq(profilesTable.user_id, userId));
+    } else {
+      await db.insert(profilesTable).values({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        bio: profileUpdates.bio ?? null,
+        status: "free",
+        created_at: Date.now()
+      });
+    }
+  }
+
+  const payload = await loadUserPayload(db, userId);
+  if (!payload) {
+    return ApiResponse.unauthorized(c, "Account not found");
+  }
+  return ApiResponse.ok(c, "Profile updated", payload);
 });
 
 authRoutes.patch("/me/profile", requireAuth, async (c) => {
@@ -775,4 +946,9 @@ authRoutes.post("/logout", requireAuth, async (c) => {
 function isEmailUniqueViolation(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return /UNIQUE constraint failed:\s*users\.email/i.test(message);
+}
+
+function isUsernameUniqueViolation(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /UNIQUE constraint failed:\s*usernames\.(username|user_id)/i.test(message);
 }

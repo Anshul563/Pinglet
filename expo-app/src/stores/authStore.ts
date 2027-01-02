@@ -51,6 +51,10 @@ export type ProfileUpdate = Partial<
   >
 >;
 
+export type AccountUpdate = Partial<
+  Pick<AuthUser, "firstName" | "lastName" | "age" | "username" | "bio">
+>;
+
 interface AuthState {
   user: AuthUser | null;
   isLoading: boolean;
@@ -63,6 +67,7 @@ interface AuthState {
   hydrate: () => Promise<void>;
   setAvatarUrl: (url: string | null) => void;
   updateProfile: (patch: ProfileUpdate) => Promise<void>;
+  updateAccount: (patch: AccountUpdate) => Promise<void>;
 }
 
 let subscribed = false;
@@ -264,6 +269,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       set({ user: updated });
       void cacheUser(updated);
     }
+  },
+
+  updateAccount: async (patch) => {
+    const result = await apiRequest<AuthUser>(
+      "PATCH",
+      "/api/auth/me",
+      patch,
+      { authenticated: true }
+    );
+    if (!result.success || !result.data) {
+      throw new Error(result.message || "Could not update profile");
+    }
+    const updated = normalizeUser(result.data);
+    set({ user: updated });
+    void cacheUser(updated);
   },
 }));
 
