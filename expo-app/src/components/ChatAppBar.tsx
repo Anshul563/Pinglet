@@ -30,7 +30,7 @@ interface ChatAppBarProps {
   };
 }
 
-const PILL_HEIGHT = 46;
+const PILL_HEIGHT = 48;
 
 export function ChatAppBar({
   title,
@@ -47,14 +47,12 @@ export function ChatAppBar({
   const insets = useSafeAreaInsets();
 
   const surface = colors?.surface ?? theme.surface;
-  const border = colors?.border ?? theme.pillBorder;
   const textColor = colors?.text ?? theme.text;
   const mutedColor = colors?.muted ?? theme.muted;
   const accentColor = colors?.accent ?? theme.accent;
 
   const pillColors = {
     backgroundColor: surface,
-    borderColor: border,
   };
 
   return (
@@ -164,8 +162,12 @@ const styles = StyleSheet.create({
   pill: {
     height: PILL_HEIGHT,
     borderRadius: PILL_HEIGHT / 2,
-    borderWidth: 1,
     alignItems: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
   },
   circle: {
     width: PILL_HEIGHT,
@@ -174,8 +176,8 @@ const styles = StyleSheet.create({
   identity: {
     flex: 1,
     flexDirection: "row",
-    paddingLeft: 3,
-    paddingRight: 14,
+    paddingLeft: 4,
+    paddingRight: 12,
     gap: 10,
   },
   textCol: {
@@ -183,22 +185,22 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   title: {
-    fontSize: 17,
-    lineHeight: 20,
+    fontSize: 16,
+    lineHeight: 19,
     fontFamily: "OutfitSemiBold",
     includeFontPadding: false,
   },
   subtitle: {
     flexShrink: 1,
-    fontSize: 13,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 15,
     fontFamily: "Outfit",
     includeFontPadding: false,
   },
   actions: {
     flexDirection: "row",
     minWidth: PILL_HEIGHT,
-    paddingHorizontal: 2,
+    paddingHorizontal: 3,
     justifyContent: "center",
   },
   actionButton: {

@@ -1953,15 +1953,26 @@ export default function ChatScreen() {
       ? getChatImageSize(message.attachment)
       : null;
     const blurHash = message.attachment?.blurHash ?? null;
+    const hasAttachment = !isDeleted && Boolean(message.attachment);
+    const hasMediaCaption =
+      hasAttachment && !isPingReply && message.text.trim().length > 0;
     // A message made up entirely of emoji is shown big and without a bubble,
     // unless it quotes another message (the quote needs the bubble chrome).
-    const emojiOnly = !isDeleted && !reply && isEmojiOnly(message.text);
+    const emojiOnly =
+      !isDeleted && !reply && !hasAttachment && isEmojiOnly(message.text);
+    const bubbleRadius = palette.radius + 4;
     const bubbleRadii = {
-      borderTopLeftRadius: palette.radius,
-      borderTopRightRadius: palette.radius,
-      borderBottomLeftRadius: isMine ? palette.radius : 4,
-      borderBottomRightRadius: isMine ? 4 : palette.radius,
+      borderTopLeftRadius: bubbleRadius,
+      borderTopRightRadius: bubbleRadius,
+      borderBottomLeftRadius: isMine ? bubbleRadius : 6,
+      borderBottomRightRadius: isMine ? 6 : bubbleRadius,
     };
+    const imageRadii = hasMediaCaption
+      ? {
+          borderTopLeftRadius: bubbleRadius,
+          borderTopRightRadius: bubbleRadius,
+        }
+      : bubbleRadii;
     return (
       <View style={[styles.bubbleRow, isMine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
         <View
@@ -1990,11 +2001,13 @@ export default function ChatScreen() {
             >
               <Animated.View
                 style={[
-                  styles.bubble,
-                  bubbleRadii,
+                  hasAttachment ? styles.mediaBubble : styles.bubble,
+                  hasAttachment ? null : bubbleRadii,
                   emojiOnly
                     ? styles.bubbleEmoji
-                    : { backgroundColor: bubbleColor },
+                    : hasAttachment
+                      ? null
+                      : { backgroundColor: bubbleColor },
                   isHighlighted ? { opacity: highlightOpacity } : null,
                 ]}
               >
@@ -2002,8 +2015,11 @@ export default function ChatScreen() {
                   <View
                     style={[
                       styles.replyQuote,
+                      hasAttachment ? styles.replyQuoteMedia : null,
                       {
-                        backgroundColor: withAlpha(bubbleText, 0.14),
+                        backgroundColor: hasAttachment
+                          ? bubbleColor
+                          : withAlpha(bubbleText, 0.14),
                         borderLeftColor: withAlpha(bubbleText, 0.55),
                       },
                     ]}
@@ -2029,61 +2045,86 @@ export default function ChatScreen() {
                     </Text>
                   </View>
                 ) : null}
-                {!isDeleted && message.attachment ? (
+                {hasAttachment && message.attachment ? (
                   <View
                     style={[
-                      styles.imageMessage,
-                      message.attachment.localUri
-                        ? null
-                        : { backgroundColor: withAlpha(bubbleText, 0.12) },
+                      styles.mediaCard,
+                      bubbleRadii,
+                      hasMediaCaption
+                        ? { backgroundColor: bubbleColor }
+                        : null,
                     ]}
                   >
-                    {imageUri && !imageFailed ? (
-                      <TouchableOpacity
-                        activeOpacity={0.9}
-                        onPress={() =>
-                          router.push({
-                            pathname: "/image-viewer",
-                            params: { uri: imageUri },
-                          })
-                        }
-                        onLongPress={() => {
-                          if (!isOptimistic) openMessageActions(message);
-                        }}
-                        delayLongPress={250}
-                        accessibilityRole="button"
-                        accessibilityLabel="Open image full screen"
-                      >
-                        <Image
-                          source={{ uri: imageUri }}
-                          placeholder={
-                            blurHash ? { blurhash: blurHash } : undefined
-                          }
-                          placeholderContentFit="cover"
-                          style={imageSize ?? undefined}
-                          contentFit="cover"
-                          accessibilityLabel="Chat image"
-                          onError={() =>
-                            setFailedImageIds((current) => {
-                              const next = new Set(current);
-                              next.add(message.attachment!.id);
-                              return next;
+                    <View
+                      style={[
+                        styles.imageMessage,
+                        imageRadii,
+                        imageFailed || !message.attachment.localUri
+                          ? { backgroundColor: withAlpha(bubbleText, 0.1) }
+                          : null,
+                      ]}
+                    >
+                      {imageUri && !imageFailed ? (
+                        <TouchableOpacity
+                          activeOpacity={0.92}
+                          onPress={() =>
+                            router.push({
+                              pathname: "/image-viewer",
+                              params: { uri: imageUri },
                             })
                           }
+                          onLongPress={() => {
+                            if (!isOptimistic) openMessageActions(message);
+                          }}
+                          delayLongPress={250}
+                          accessibilityRole="button"
+                          accessibilityLabel="Open image full screen"
+                        >
+                          <Image
+                            source={{ uri: imageUri }}
+                            placeholder={
+                              blurHash ? { blurhash: blurHash } : undefined
+                            }
+                            placeholderContentFit="cover"
+                            style={imageSize ?? undefined}
+                            contentFit="cover"
+                            accessibilityLabel="Chat image"
+                            onError={() =>
+                              setFailedImageIds((current) => {
+                                const next = new Set(current);
+                                next.add(message.attachment!.id);
+                                return next;
+                              })
+                            }
+                          />
+                        </TouchableOpacity>
+                      ) : !imageFailed && blurHash && imageSize ? (
+                        <Image
+                          source={{ blurhash: blurHash }}
+                          style={imageSize}
+                          contentFit="cover"
+                          accessibilityLabel="Photo preview"
                         />
-                      </TouchableOpacity>
-                    ) : !imageFailed && blurHash && imageSize ? (
-                      <Image
-                        source={{ blurhash: blurHash }}
-                        style={imageSize}
-                        contentFit="cover"
-                        accessibilityLabel="Photo preview"
-                      />
-                    ) : (
-                      <Text style={[styles.imagePlaceholder, { color: bubbleText }]}>
-                        {imageFailed ? "Photo unavailable" : "Loading photo…"}
-                      </Text>
-                    )}
+                      ) : (
+                        <Text
+                          style={[
+                            styles.imagePlaceholder,
+                            { color: bubbleText },
+                          ]}
+                        >
+                          {imageFailed ? "Photo unavailable" : "Loading photo…"}
+                        </Text>
+                      )}
+                    </View>
+                    {hasMediaCaption ? (
+                      <View style={styles.mediaCaption}>
+                        <Text
+                          style={[styles.bubbleText, { color: bubbleText }]}
+                        >
+                          {message.text}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 ) : null}
                 {isPingReply && message.pingId ? (
@@ -2093,8 +2134,7 @@ export default function ChatScreen() {
                     textColor={bubbleText}
                   />
                 ) : null}
-                {isDeleted ||
-                (!isPingReply && (!message.attachment || message.text.length > 0)) ? (
+                {isDeleted || (!isPingReply && !hasAttachment) ? (
                   <Text
                     style={[
                       styles.bubbleText,
@@ -2147,11 +2187,8 @@ export default function ChatScreen() {
                       styles.reactionPill,
                       {
                         backgroundColor: reactedByMe
-                          ? withAlpha(palette.accent, 0.2)
-                          : withAlpha(palette.text, 0.08),
-                        borderColor: reactedByMe
-                          ? palette.accent
-                          : withAlpha(palette.text, 0.16),
+                          ? withAlpha(palette.accent, 0.18)
+                          : withAlpha(palette.text, 0.07),
                       },
                     ]}
                     accessibilityRole="button"
@@ -2397,7 +2434,7 @@ export default function ChatScreen() {
                   <TypingIndicator
                     backgroundColor={palette.otherBubble}
                     dotColor={withAlpha(palette.otherBubbleText, 0.65)}
-                    radius={palette.radius}
+                    radius={palette.radius + 4}
                   />
                 ) : undefined
               }
@@ -2449,15 +2486,12 @@ export default function ChatScreen() {
                 style={[
                   styles.jumpButton,
                   newMessageCount > 0 ? styles.jumpButtonWithCount : null,
-                  newMessageCount > 0
-                    ? {
-                        backgroundColor: palette.accent,
-                        borderColor: palette.accent,
-                      }
-                    : {
-                        backgroundColor: palette.surface,
-                        borderColor: palette.border,
-                      },
+                  {
+                    backgroundColor:
+                      newMessageCount > 0
+                        ? palette.accent
+                        : palette.surface,
+                  },
                 ]}
                 accessibilityRole="button"
                 accessibilityLabel={
@@ -2507,10 +2541,7 @@ export default function ChatScreen() {
               <View
                 style={[
                   styles.editingBar,
-                  {
-                    backgroundColor: palette.surface,
-                    borderColor: palette.border,
-                  },
+                  { backgroundColor: palette.surface },
                 ]}
               >
                 <View style={styles.editingText}>
@@ -2542,10 +2573,7 @@ export default function ChatScreen() {
               <View
                 style={[
                   styles.editingBar,
-                  {
-                    backgroundColor: palette.surface,
-                    borderColor: palette.border,
-                  },
+                  { backgroundColor: palette.surface },
                 ]}
               >
                 <View
@@ -2675,7 +2703,7 @@ const styles = StyleSheet.create({
   body: { flex: 1 },
   list: { flex: 1 },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
-  listContent: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 16 },
+  listContent: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 16 },
   appBarDock: {
     position: "absolute",
     top: 0,
@@ -2700,13 +2728,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 7,
-    height: 42,
-    minWidth: 42,
+    height: 44,
+    minWidth: 44,
     borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
     shadowColor: "#000",
-    shadowOpacity: 0.22,
-    shadowRadius: 10,
+    shadowOpacity: 0.2,
+    shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
   },
@@ -2726,9 +2753,13 @@ const styles = StyleSheet.create({
     marginHorizontal: 12,
     marginBottom: 8,
     paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderRadius: 14,
+    paddingVertical: 9,
+    borderRadius: 18,
+    shadowColor: "#000",
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
   },
   editingText: { flex: 1 },
   replyBarAccent: {
@@ -2771,29 +2802,45 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
   },
-  bubbleRow: { marginVertical: 4, flexDirection: "row" },
-  dateRow: { alignItems: "center", marginTop: 12, marginBottom: 4 },
+  bubbleRow: { marginVertical: 3, flexDirection: "row" },
+  dateRow: { alignItems: "center", marginTop: 14, marginBottom: 6 },
   dateChip: {
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
   },
   dateChipText: {
-    fontSize: 11,
-    fontFamily: "Outfit",
-    letterSpacing: 0.2,
+    fontSize: 10,
+    fontFamily: "OutfitSemiBold",
+    fontWeight: "600",
+    letterSpacing: 0.6,
     textTransform: "uppercase",
   },
   bubbleRowMine: { justifyContent: "flex-end" },
   bubbleRowTheirs: { justifyContent: "flex-start" },
-  bubbleColumn: { maxWidth: "78%", alignSelf: "flex-start" },
+  bubbleColumn: { maxWidth: "80%", alignSelf: "flex-start" },
   bubbleColumnMine: { alignSelf: "flex-end" },
-  bubble: { maxWidth: "100%", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16 },
+  bubble: {
+    maxWidth: "100%",
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+  },
+  // Image messages intentionally drop the bubble chrome: no padding, no
+  // background and no border around the photo. The media card alone owns the
+  // rounded corners, and a caption (if any) sits flush underneath the image.
+  mediaBubble: { maxWidth: "100%" },
+  mediaCard: {
+    maxWidth: "100%",
+    alignSelf: "flex-start",
+    overflow: "hidden",
+  },
+  mediaCaption: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
   imageMessage: {
     overflow: "hidden",
     alignSelf: "flex-start",
-    borderRadius: 10,
-    marginVertical: 2,
   },
   pingReplyPreview: {
     flexDirection: "row",
@@ -2848,15 +2895,18 @@ const styles = StyleSheet.create({
     bottom: 0,
     borderWidth: 2,
   },
-  bubbleMine: { borderBottomRightRadius: 4 },
-  bubbleTheirs: { borderBottomLeftRadius: 4 },
-  bubbleText: { fontSize: 15, fontFamily: "Outfit" },
+  bubbleText: { fontSize: 15, lineHeight: 20, fontFamily: "Outfit" },
   bubbleTextDeleted: { fontStyle: "italic" },
   replyQuote: {
     borderLeftWidth: 3,
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
+    borderRadius: 12,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    marginBottom: 6,
+  },
+  replyQuoteMedia: {
+    alignSelf: "flex-start",
+    maxWidth: 240,
     marginBottom: 6,
   },
   replyQuoteSender: {
@@ -2878,8 +2928,8 @@ const styles = StyleSheet.create({
   reactionRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 4,
-    marginTop: 4,
+    gap: 5,
+    marginTop: 5,
   },
   reactionRowMine: { justifyContent: "flex-end", alignSelf: "flex-end" },
   reactionRowTheirs: { justifyContent: "flex-start", alignSelf: "flex-start" },
@@ -2887,10 +2937,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 3,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
   },
   reactionEmoji: { fontSize: 13, lineHeight: 18 },
   reactionCount: { fontSize: 11, lineHeight: 14 },

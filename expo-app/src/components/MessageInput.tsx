@@ -124,7 +124,6 @@ export function MessageInput({
             styles.inputWrap,
             {
               backgroundColor: surface,
-              borderColor: borderColor,
               paddingLeft: showInlineActions ? 6 : 14,
               paddingRight: 4,
             },
@@ -173,7 +172,13 @@ export function MessageInput({
         </View>
 
         <TouchableOpacity
-          style={[styles.sendButton, { backgroundColor: canSend ? accentColor : surface, borderColor: borderColor }]}
+          style={[
+            styles.sendButton,
+            {
+              backgroundColor: canSend ? accentColor : surface,
+              opacity: canSend ? 1 : 0.92,
+            },
+          ]}
           onPress={() => {
             setEmojiOpen(false);
             onSend();
@@ -218,19 +223,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-end",
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 8,
     gap: 8,
   },
   inputWrap: {
     flex: 1,
     flexDirection: "row",
     alignItems: "flex-end",
-    minHeight: 44,
-    borderWidth: 1,
-    borderRadius: 22,
+    minHeight: 46,
+    borderRadius: 24,
     paddingLeft: 6,
     paddingRight: 6,
     paddingVertical: 5,
+    shadowColor: "#000",
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
   },
   inlineButton: {
     width: 32,
@@ -247,18 +256,23 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    minHeight: 32,
+    minHeight: 34,
     fontSize: 15,
+    lineHeight: 20,
     fontFamily: "Outfit",
     paddingVertical: 7,
     maxHeight: 120,
   },
   sendButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 1,
+    shadowColor: "#000",
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
   },
 });
