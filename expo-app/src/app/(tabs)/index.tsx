@@ -653,7 +653,7 @@ export default function Chats() {
     // connect immediately instead of waiting on its own round-trip.
     prefetchAblyToken(chat.id);
     router.push(
-      `/chat/${chat.id}?name=${encodeURIComponent(chat.name)}&firstName=${encodeURIComponent(chat.firstName ?? "")}&lastName=${encodeURIComponent(chat.lastName ?? "")}&userId=${encodeURIComponent(chat.participantId)}` as any
+      `/chat/${chat.id}?name=${encodeURIComponent(chat.name)}&firstName=${encodeURIComponent(chat.firstName ?? "")}&lastName=${encodeURIComponent(chat.lastName ?? "")}&userId=${encodeURIComponent(chat.participantId)}&avatar=${encodeURIComponent(chat.avatarUrl ?? "")}` as any
     );
   }, []);
 

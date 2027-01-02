@@ -79,7 +79,7 @@ export default function SearchScreen() {
           `${conv.participant.firstName} ${conv.participant.lastName}`.trim() ||
           conv.participant.username;
         router.push(
-          `/chat/${conv.id}?name=${encodeURIComponent(fullName)}&firstName=${encodeURIComponent(conv.participant.firstName)}&lastName=${encodeURIComponent(conv.participant.lastName)}` as any
+          `/chat/${conv.id}?name=${encodeURIComponent(fullName)}&firstName=${encodeURIComponent(conv.participant.firstName)}&lastName=${encodeURIComponent(conv.participant.lastName)}&userId=${encodeURIComponent(conv.participant.id)}&avatar=${encodeURIComponent(conv.participant.avatarUrl ?? "")}` as any
         );
       }
     } finally {

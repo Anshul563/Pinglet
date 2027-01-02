@@ -90,6 +90,7 @@ export function ChatAppBar({
             size={40}
             backgroundColor={accentColor}
             textColor={theme.white}
+            transition={0}
           />
 
           <View style={styles.textCol}>

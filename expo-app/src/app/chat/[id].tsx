@@ -96,7 +96,10 @@ import {
   removeCachedMessage,
   restoreCachedMessage,
 } from "@/lib/messageCache";
-import { markCachedConversationRead } from "@/lib/conversationCache";
+import {
+  loadCachedConversations,
+  markCachedConversationRead,
+} from "@/lib/conversationCache";
 import { API_BASE_URL, apiRequest, getAccessToken } from "@/lib/api";
 import type { Ping } from "@/lib/pings";
 import {
@@ -329,17 +332,21 @@ export default function ChatScreen() {
     firstName,
     lastName,
     userId: peerUserIdParam,
+    avatar: peerAvatarParam,
   } = useLocalSearchParams<{
     id: string;
     name?: string;
     firstName?: string;
     lastName?: string;
     userId?: string;
+    avatar?: string;
   }>();
   const conversationId = Array.isArray(id) ? id[0] : id;
   const paramName = (Array.isArray(name) ? name[0] : name) || "";
   const paramFirstName = (Array.isArray(firstName) ? firstName[0] : firstName) || "";
   const paramLastName = (Array.isArray(lastName) ? lastName[0] : lastName) || "";
+  const paramAvatar =
+    (Array.isArray(peerAvatarParam) ? peerAvatarParam[0] : peerAvatarParam) || "";
   const peerUserIdFromRoute = Array.isArray(peerUserIdParam)
     ? peerUserIdParam[0]
     : peerUserIdParam;
@@ -449,9 +456,11 @@ export default function ChatScreen() {
       ? `${displayNameParts[0]?.[0] ?? ""}${displayNameParts[1]?.[0] ?? ""}`
       : (peerFirstName[0] ?? displayName[0] ?? "") + (peerLastName[0] ?? "")
   ).toUpperCase();
-  const peerAvatarUri = peerInfo?.avatarUrl
-    ? toAbsoluteAvatarUrl(peerInfo.avatarUrl)
-    : null;
+  // Prefer the profile photo handed over by the chat list so the app bar
+  // paints it on the first frame, before `getConversation` returns.
+  const peerAvatarUri = toAbsoluteAvatarUrl(
+    peerInfo?.avatarUrl || paramAvatar || null
+  );
 
   const palette = useMemo(
     () =>
@@ -644,7 +653,20 @@ export default function ChatScreen() {
       );
     };
 
-    void refresh();
+    // Fill the app bar from the cached chat list immediately for routes that
+    // only carry a conversation id (push notifications, deep links), then
+    // reconcile with the server.
+    void (async () => {
+      if (user?.id) {
+        const cached = await loadCachedConversations(user.id);
+        if (cancelled) return;
+        const match = cached.find((item) => item.id === conversationId);
+        if (match) {
+          setPeerInfo((previous) => previous ?? match.participant);
+        }
+      }
+      if (!cancelled) await refresh();
+    })();
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") void refresh();
     });
@@ -652,7 +674,7 @@ export default function ChatScreen() {
       cancelled = true;
       subscription.remove();
     };
-  }, [conversationId]);
+  }, [conversationId, user?.id]);
 
   useEffect(() => {
     peerUserIdRef.current = peerUserId;

@@ -26,7 +26,7 @@ export default function NewChatScreen() {
         if (cancelled) return;
         if (conv) {
           const fullName = `${conv.participant.firstName} ${conv.participant.lastName}`.trim() || conv.participant.username;
-          router.replace(`/chat/${conv.id}?name=${encodeURIComponent(fullName)}&firstName=${encodeURIComponent(conv.participant.firstName)}&lastName=${encodeURIComponent(conv.participant.lastName)}` as any);
+          router.replace(`/chat/${conv.id}?name=${encodeURIComponent(fullName)}&firstName=${encodeURIComponent(conv.participant.firstName)}&lastName=${encodeURIComponent(conv.participant.lastName)}&userId=${encodeURIComponent(conv.participant.id)}&avatar=${encodeURIComponent(conv.participant.avatarUrl ?? "")}` as any);
         } else {
           setError("Could not open chat with this user.");
           setOpening(false);
@@ -68,7 +68,7 @@ export default function NewChatScreen() {
       const conv = await openDirectChat(u.username);
       if (conv) {
         const fullName = `${conv.participant.firstName} ${conv.participant.lastName}`.trim() || conv.participant.username;
-        router.replace(`/chat/${conv.id}?name=${encodeURIComponent(fullName)}&firstName=${encodeURIComponent(conv.participant.firstName)}&lastName=${encodeURIComponent(conv.participant.lastName)}` as any);
+        router.replace(`/chat/${conv.id}?name=${encodeURIComponent(fullName)}&firstName=${encodeURIComponent(conv.participant.firstName)}&lastName=${encodeURIComponent(conv.participant.lastName)}&userId=${encodeURIComponent(conv.participant.id)}&avatar=${encodeURIComponent(conv.participant.avatarUrl ?? "")}` as any);
       } else {
         setError("Could not open chat with this user.");
         setOpening(false);

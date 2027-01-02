@@ -18,6 +18,8 @@ type AvatarProps = {
   backgroundColor?: string;
   textColor?: string;
   recyclingKey?: string;
+  /** Cross-fade duration in ms when the image finishes loading. */
+  transition?: number;
   style?: StyleProp<ViewStyle>;
   imageStyle?: StyleProp<ImageStyle>;
   textStyle?: StyleProp<TextStyle>;
@@ -30,6 +32,7 @@ export const Avatar = memo(function Avatar({
   backgroundColor,
   textColor,
   recyclingKey,
+  transition = 120,
   style,
   imageStyle,
   textStyle,
@@ -60,7 +63,7 @@ export const Avatar = memo(function Avatar({
           contentFit="cover"
           recyclingKey={recyclingKey ?? avatarUri}
           cachePolicy="memory-disk"
-          transition={120}
+          transition={transition}
           onError={() => setFailedUri(avatarUri)}
         />
       ) : (
