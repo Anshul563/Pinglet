@@ -14,6 +14,7 @@ type Chat = {
   name: string;
   firstName?: string;
   lastName?: string;
+  username?: string;
   lastMessage: string;
   time: string;
   avatarUrl?: string | null;
@@ -29,10 +30,12 @@ export const ChatItem = memo(function ChatItem({
   chat,
   onPress,
   onLongPress,
+  onAvatarPress,
 }: {
   chat: Chat;
   onPress: (chat: Chat) => void;
   onLongPress?: (chat: Chat) => void;
+  onAvatarPress?: (chat: Chat) => void;
 }) {
   const { theme } = useTheme();
 
@@ -76,7 +79,19 @@ export const ChatItem = memo(function ChatItem({
           : "Opens this chat"
       }
     >
-      <View style={styles.avatarWrap}>
+      <TouchableOpacity
+        style={styles.avatarWrap}
+        onPress={() => {
+          if (!onAvatarPress) return;
+          Haptics.selectionAsync();
+          onAvatarPress(chat);
+        }}
+        disabled={!onAvatarPress}
+        activeOpacity={0.75}
+        accessibilityRole={onAvatarPress ? "button" : undefined}
+        accessibilityLabel={onAvatarPress ? `Open ${chat.name} profile` : undefined}
+        hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+      >
         <Avatar
           uri={chat.avatarUrl}
           initials={initials}
@@ -91,7 +106,7 @@ export const ChatItem = memo(function ChatItem({
             style={[styles.onlineDot, { borderColor: theme.background }]}
           />
         ) : null}
-      </View>
+      </TouchableOpacity>
 
       <View style={styles.body}>
         <View style={styles.topRow}>

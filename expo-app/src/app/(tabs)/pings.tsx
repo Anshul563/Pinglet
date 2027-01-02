@@ -25,6 +25,7 @@ import {
   type PingOwner,
 } from "@/lib/pings";
 import { getAccessToken } from "@/lib/api";
+import { userProfileHref } from "@/lib/users";
 import {
   createUserAblyClient,
   getAblyUserToken,
@@ -169,10 +170,12 @@ const PingCard = memo(function PingCard({
   item,
   token,
   onOpen,
+  onOpenProfile,
 }: {
   item: FeedItem;
   token: string | null;
   onOpen: (ownerId: string, pingId: string) => void;
+  onOpenProfile: (owner: PingOwner) => void;
 }) {
   const { theme } = useTheme();
   return (
@@ -186,11 +189,18 @@ const PingCard = memo(function PingCard({
       <PingThumbnail ping={item.ping} token={token} />
       <View style={styles.cardContent}>
         <View style={styles.cardOwnerRow}>
-          <Avatar
-            uri={item.owner.avatarUrl}
-            initials={initials(item.owner.firstName, item.owner.lastName)}
-            size={34}
-          />
+          <Pressable
+            onPress={() => onOpenProfile(item.owner)}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${item.owner.firstName} ${item.owner.lastName} profile`}
+            hitSlop={6}
+          >
+            <Avatar
+              uri={item.owner.avatarUrl}
+              initials={initials(item.owner.firstName, item.owner.lastName)}
+              size={34}
+            />
+          </Pressable>
           <View style={styles.cardOwnerCopy}>
             <Text
               style={[styles.ownerName, { color: theme.text }]}
@@ -363,11 +373,28 @@ export default function PingsScreen() {
     else router.push("/ping/create");
   }, [mine, openViewer, user?.id]);
 
+  const openProfile = useCallback((owner: PingOwner) => {
+    router.push(
+      userProfileHref({
+        id: owner.ownerId,
+        firstName: owner.firstName,
+        lastName: owner.lastName,
+        username: owner.username,
+        avatarUrl: owner.avatarUrl,
+      }) as any
+    );
+  }, []);
+
   const renderItem = useCallback(
     ({ item }: { item: FeedItem }) => (
-      <PingCard item={item} token={token} onOpen={openViewer} />
+      <PingCard
+        item={item}
+        token={token}
+        onOpen={openViewer}
+        onOpenProfile={openProfile}
+      />
     ),
-    [openViewer, token]
+    [openProfile, openViewer, token]
   );
 
   const keyExtractor = useCallback((item: FeedItem) => item.key, []);

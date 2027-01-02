@@ -31,6 +31,7 @@ import {
   type UserAblyClient,
 } from "@/lib/ably";
 import { getAccessToken } from "@/lib/api";
+import { userProfileHref } from "@/lib/users";
 import { getPresence } from "@/lib/presence";
 import { clearCachedMessages } from "@/lib/messageCache";
 import {
@@ -45,6 +46,7 @@ type Chat = {
   name: string;
   firstName?: string;
   lastName?: string;
+  username?: string;
   avatarUrl?: string | null;
   lastMessage: string;
   lastMessageAt?: number | null;
@@ -141,6 +143,7 @@ function toChat(
       participant.username,
     firstName: participant.firstName,
     lastName: participant.lastName,
+    username: participant.username,
     avatarUrl: participant.avatarUrl ?? null,
     lastMessage,
     lastMessageAt,
@@ -653,7 +656,22 @@ export default function Chats() {
     // connect immediately instead of waiting on its own round-trip.
     prefetchAblyToken(chat.id);
     router.push(
-      `/chat/${chat.id}?name=${encodeURIComponent(chat.name)}&firstName=${encodeURIComponent(chat.firstName ?? "")}&lastName=${encodeURIComponent(chat.lastName ?? "")}&userId=${encodeURIComponent(chat.participantId)}&avatar=${encodeURIComponent(chat.avatarUrl ?? "")}` as any
+      `/chat/${chat.id}?name=${encodeURIComponent(chat.name)}&firstName=${encodeURIComponent(chat.firstName ?? "")}&lastName=${encodeURIComponent(chat.lastName ?? "")}&username=${encodeURIComponent(chat.username ?? "")}&userId=${encodeURIComponent(chat.participantId)}&avatar=${encodeURIComponent(chat.avatarUrl ?? "")}` as any
+    );
+  }, []);
+
+  const handleOpenProfile = useCallback((chat: Chat) => {
+    router.push(
+      userProfileHref({
+        id: chat.participantId,
+        firstName: chat.firstName,
+        lastName: chat.lastName,
+        username: chat.username,
+        avatarUrl: chat.avatarUrl,
+        online: chat.online,
+        lastSeenAt: chat.lastSeenAt,
+        conversationId: chat.id,
+      }) as any
     );
   }, []);
 
@@ -667,9 +685,10 @@ export default function Chats() {
         chat={item}
         onPress={handleOpenChat}
         onLongPress={handleLongPressChat}
+        onAvatarPress={handleOpenProfile}
       />
     ),
-    [handleOpenChat, handleLongPressChat]
+    [handleOpenChat, handleLongPressChat, handleOpenProfile]
   );
 
   const keyExtractor = useCallback((item: Chat) => item.id, []);

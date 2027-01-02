@@ -138,6 +138,7 @@ function TabsStack() {
       <Stack.Screen name="blocked-users" options={{ headerShown: false }} />
       <Stack.Screen name="settings" options={{ headerShown: false }} />
       <Stack.Screen name="profile" options={{ headerShown: false }} />
+      <Stack.Screen name="user/[id]" options={{ headerShown: false }} />
       <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
       <Stack.Screen name="chat/new" options={{ headerShown: false }} />
       <Stack.Screen name="share" options={{ headerShown: false }} />

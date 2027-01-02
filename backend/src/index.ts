@@ -5,6 +5,7 @@ import { authRoutes } from "./routes/auth";
 import { ablyRoutes } from "./routes/ably";
 import { chatRoutes } from "./routes/chats";
 import { usernameRoutes } from "./routes/usernames";
+import { userRoutes } from "./routes/users";
 import { friendRoutes } from "./routes/friends";
 import { notificationRoutes } from "./routes/notifications";
 import { presenceRoutes } from "./routes/presence";
@@ -65,6 +66,7 @@ app.get("/message", (c) => {
 });
 
 app.route("/api/usernames", usernameRoutes);
+app.route("/api/users", userRoutes);
 app.route("/api/friends", friendRoutes);
 app.route("/api/auth", authRoutes);
 app.route("/api/ably", ablyRoutes);

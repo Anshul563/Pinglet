@@ -258,7 +258,7 @@ export default function ShareScreen() {
       participant.username
     );
     router.replace(
-      `/chat/${conversationId}?name=${encodeURIComponent(name)}&firstName=${encodeURIComponent(participant.firstName)}&lastName=${encodeURIComponent(participant.lastName)}&userId=${encodeURIComponent(participant.id)}&avatar=${encodeURIComponent(participant.avatarUrl ?? "")}` as any
+      `/chat/${conversationId}?name=${encodeURIComponent(name)}&firstName=${encodeURIComponent(participant.firstName)}&lastName=${encodeURIComponent(participant.lastName)}&username=${encodeURIComponent(participant.username)}&userId=${encodeURIComponent(participant.id)}&avatar=${encodeURIComponent(participant.avatarUrl ?? "")}` as any
     );
   }, []);
 

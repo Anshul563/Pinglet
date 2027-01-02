@@ -26,6 +26,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { router } from "expo-router";
 import { searchUsers, openDirectChat, type ChatUser } from "@/lib/chat";
 import { acceptFriendRequest, sendFriendRequest } from "@/lib/friends";
+import { userProfileHref, userProfileSeedFromChatUser } from "@/lib/users";
 
 export default function SearchScreen() {
   const { theme } = useTheme();
@@ -79,7 +80,7 @@ export default function SearchScreen() {
           `${conv.participant.firstName} ${conv.participant.lastName}`.trim() ||
           conv.participant.username;
         router.push(
-          `/chat/${conv.id}?name=${encodeURIComponent(fullName)}&firstName=${encodeURIComponent(conv.participant.firstName)}&lastName=${encodeURIComponent(conv.participant.lastName)}&userId=${encodeURIComponent(conv.participant.id)}&avatar=${encodeURIComponent(conv.participant.avatarUrl ?? "")}` as any
+          `/chat/${conv.id}?name=${encodeURIComponent(fullName)}&firstName=${encodeURIComponent(conv.participant.firstName)}&lastName=${encodeURIComponent(conv.participant.lastName)}&username=${encodeURIComponent(u.username)}&userId=${encodeURIComponent(conv.participant.id)}&avatar=${encodeURIComponent(u.avatarUrl ?? conv.participant.avatarUrl ?? "")}` as any
         );
       }
     } finally {
@@ -338,14 +339,28 @@ export default function SearchScreen() {
                 accessibilityHint="Opens a direct chat"
                 accessibilityState={{ busy: isOpening }}
               >
-                <Avatar
-                  uri={item.avatarUrl}
-                  initials={initials}
-                  size={AVATAR_SIZE}
-                  backgroundColor={theme.accentSoft}
-                  textColor={theme.accent}
-                  recyclingKey={item.id}
-                />
+                <TouchableOpacity
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    router.push(
+                      userProfileHref(userProfileSeedFromChatUser(item)) as any
+                    );
+                  }}
+                  disabled={isOpening}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open ${fullName} profile`}
+                  hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+                >
+                  <Avatar
+                    uri={item.avatarUrl}
+                    initials={initials}
+                    size={AVATAR_SIZE}
+                    backgroundColor={theme.accentSoft}
+                    textColor={theme.accent}
+                    recyclingKey={item.id}
+                  />
+                </TouchableOpacity>
                 <View style={styles.rowBody}>
                   <Text
                     style={[styles.rowName, { color: theme.text }]}

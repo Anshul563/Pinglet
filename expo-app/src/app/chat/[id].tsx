@@ -81,6 +81,7 @@ import {
   type ChatAblyClient,
 } from "@/lib/ably";
 import { toAbsoluteAvatarUrl } from "@/lib/avatars";
+import { userProfileHref } from "@/lib/users";
 import {
   EMPTY_PRESENCE,
   formatLastSeen,
@@ -331,6 +332,7 @@ export default function ChatScreen() {
     name,
     firstName,
     lastName,
+    username: usernameParam,
     userId: peerUserIdParam,
     avatar: peerAvatarParam,
   } = useLocalSearchParams<{
@@ -338,6 +340,7 @@ export default function ChatScreen() {
     name?: string;
     firstName?: string;
     lastName?: string;
+    username?: string;
     userId?: string;
     avatar?: string;
   }>();
@@ -345,6 +348,8 @@ export default function ChatScreen() {
   const paramName = (Array.isArray(name) ? name[0] : name) || "";
   const paramFirstName = (Array.isArray(firstName) ? firstName[0] : firstName) || "";
   const paramLastName = (Array.isArray(lastName) ? lastName[0] : lastName) || "";
+  const paramUsername =
+    (Array.isArray(usernameParam) ? usernameParam[0] : usernameParam) || "";
   const paramAvatar =
     (Array.isArray(peerAvatarParam) ? peerAvatarParam[0] : peerAvatarParam) || "";
   const peerUserIdFromRoute = Array.isArray(peerUserIdParam)
@@ -440,6 +445,7 @@ export default function ChatScreen() {
   const peerUserId = peerInfo?.id ?? peerUserIdFromRoute;
   const peerFirstName = peerInfo?.firstName ?? paramFirstName;
   const peerLastName = peerInfo?.lastName ?? paramLastName;
+  const peerUsername = peerInfo?.username || paramUsername || null;
   // A nickname saved on this device wins over the profile name, both here and
   // on the home screen.
   const localNickname = (
@@ -461,6 +467,32 @@ export default function ChatScreen() {
   const peerAvatarUri = toAbsoluteAvatarUrl(
     peerInfo?.avatarUrl || paramAvatar || null
   );
+
+  const openPeerProfile = useCallback(() => {
+    if (!peerUserId) return;
+    router.push(
+      userProfileHref({
+        id: peerUserId,
+        firstName: peerFirstName,
+        lastName: peerLastName,
+        username: peerUsername,
+        avatarUrl: peerInfo?.avatarUrl || paramAvatar || null,
+        online: peerPresence?.online,
+        lastSeenAt: peerPresence?.lastSeenAt,
+        conversationId,
+      }) as any
+    );
+  }, [
+    conversationId,
+    paramAvatar,
+    peerFirstName,
+    peerInfo?.avatarUrl,
+    peerLastName,
+    peerPresence?.lastSeenAt,
+    peerPresence?.online,
+    peerUserId,
+    peerUsername,
+  ]);
 
   const palette = useMemo(
     () =>
@@ -2547,6 +2579,7 @@ export default function ChatScreen() {
               avatarUri={peerAvatarUri}
               subtitle={peerTyping ? "Typing…" : presenceLabel}
               onBack={() => router.back()}
+              onTitlePress={peerUserId ? openPeerProfile : undefined}
               onMenuPress={() => setMenuOpen(true)}
               colors={
                 selectedChatTheme

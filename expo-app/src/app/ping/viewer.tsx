@@ -36,6 +36,7 @@ import {
   type PingOwner,
 } from "@/lib/pings";
 import { getAccessToken } from "@/lib/api";
+import { userProfileHref } from "@/lib/users";
 import { useTheme } from "@/context/ThemeContext";
 import { useAppSettingsStore } from "@/stores/appSettingsStore";
 
@@ -496,15 +497,36 @@ export default function PingViewerScreen() {
       </View>
 
       <View style={styles.header}>
-        <Avatar
-          uri={isMine ? user?.avatarUrl ?? null : owner?.avatarUrl ?? null}
-          initials={
-            isMine
-              ? `${user?.firstName?.slice(0, 1) ?? ""}${user?.lastName?.slice(0, 1) ?? ""}`
-              : `${owner?.firstName.slice(0, 1) ?? ""}${owner?.lastName.slice(0, 1) ?? ""}`
-          }
-          size={36}
-        />
+        {!isMine && owner ? (
+          <Pressable
+            onPress={() =>
+              router.push(
+                userProfileHref({
+                  id: owner.ownerId,
+                  firstName: owner.firstName,
+                  lastName: owner.lastName,
+                  username: owner.username,
+                  avatarUrl: owner.avatarUrl,
+                }) as any
+              )
+            }
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${owner.firstName} ${owner.lastName} profile`}
+            hitSlop={6}
+          >
+            <Avatar
+              uri={owner.avatarUrl}
+              initials={`${owner.firstName.slice(0, 1)}${owner.lastName.slice(0, 1)}`}
+              size={36}
+            />
+          </Pressable>
+        ) : (
+          <Avatar
+            uri={user?.avatarUrl ?? null}
+            initials={`${user?.firstName?.slice(0, 1) ?? ""}${user?.lastName?.slice(0, 1) ?? ""}`}
+            size={36}
+          />
+        )}
         <View style={styles.headerCopy}>
           <Text style={styles.ownerName}>{displayName(owner, user ?? undefined)}</Text>
           <Text style={styles.timestamp}>
@@ -697,11 +719,29 @@ export default function PingViewerScreen() {
             <ScrollView>
               {viewers.map((viewer) => (
                 <View key={viewer.id} style={styles.viewerRow}>
-                  <Avatar
-                    uri={viewer.avatarUrl}
-                    initials={`${viewer.firstName.slice(0, 1)}${viewer.lastName.slice(0, 1)}`}
-                    size={42}
-                  />
+                  <Pressable
+                    onPress={() => {
+                      setViewersVisible(false);
+                      router.push(
+                        userProfileHref({
+                          id: viewer.id,
+                          firstName: viewer.firstName,
+                          lastName: viewer.lastName,
+                          username: viewer.username,
+                          avatarUrl: viewer.avatarUrl,
+                        }) as any
+                      );
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Open ${viewer.firstName} ${viewer.lastName} profile`}
+                    hitSlop={6}
+                  >
+                    <Avatar
+                      uri={viewer.avatarUrl}
+                      initials={`${viewer.firstName.slice(0, 1)}${viewer.lastName.slice(0, 1)}`}
+                      size={42}
+                    />
+                  </Pressable>
                   <View style={styles.viewerCopy}>
                     <Text style={[styles.viewerName, { color: theme.text }]}>
                       {`${viewer.firstName} ${viewer.lastName}`.trim() || viewer.username}
