@@ -69,6 +69,11 @@ import {
 } from "@/lib/chatImages";
 import { generateImageBlurhash } from "@/lib/blurhash";
 import {
+  setImageViewerGallery,
+  setImageViewerReplyHandler,
+  type ImageViewerItem,
+} from "@/lib/imageViewerStore";
+import {
   chatChannelName,
   consumeAblyToken,
   createChatAblyClient,
@@ -388,6 +393,10 @@ export default function ChatScreen() {
   >(null);
   const transportRef = useRef<"ably" | "ws" | null>(null);
   const flatListRef = useRef<FlatList<ChatListRow>>(null);
+  const messagesRef = useRef<ChatMessage[]>([]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   // The list is inverted: the newest message sits at offset 0, so a chat opens
   // pinned to the bottom without any jump or scroll animation.
   const isNearBottomRef = useRef(true);
@@ -1652,6 +1661,18 @@ export default function ChatScreen() {
     setReplyingTo(null);
   }, []);
 
+  // The full-screen image viewer can hand a photo back to the chat composer
+  // as a reply target. The chat screen stays mounted beneath the modal, so a
+  // small module-level handler is all that is needed.
+  useEffect(() => {
+    return setImageViewerReplyHandler((messageId) => {
+      const target = messagesRef.current.find(
+        (message) => message.id === messageId && message.deletedAt == null
+      );
+      if (target) startReply(target);
+    });
+  }, [startReply]);
+
   /**
    * Toggle one emoji reaction with an optimistic pill update. The server's
    * full reaction summary replaces the optimistic copy once it responds.
@@ -1883,6 +1904,57 @@ export default function ChatScreen() {
     );
   };
 
+  const openImageViewer = useCallback(
+    (message: ChatMessage, uri: string) => {
+      const items: ImageViewerItem[] = [];
+      let index = 0;
+      for (const candidate of messagesRef.current) {
+        const candidateUri = candidate.attachment?.localUri;
+        if (
+          candidate.deletedAt != null ||
+          !candidate.attachment ||
+          !candidateUri
+        ) {
+          continue;
+        }
+        if (candidate.id === message.id) index = items.length;
+        items.push({
+          messageId: candidate.id,
+          uri: candidateUri,
+          blurHash: candidate.attachment.blurHash ?? null,
+          width: candidate.attachment.width ?? null,
+          height: candidate.attachment.height ?? null,
+          sizeBytes: candidate.attachment.sizeBytes ?? null,
+          mimeType: candidate.attachment.mimeType ?? null,
+          caption: candidate.text?.trim() ?? "",
+          senderLabel: candidate.senderId === user?.id ? "You" : displayName,
+          createdAt: candidate.createdAt,
+        });
+      }
+      if (!items.some((item) => item.messageId === message.id)) {
+        items.splice(Math.min(index, items.length), 0, {
+          messageId: message.id,
+          uri,
+          blurHash: message.attachment?.blurHash ?? null,
+          width: message.attachment?.width ?? null,
+          height: message.attachment?.height ?? null,
+          sizeBytes: message.attachment?.sizeBytes ?? null,
+          mimeType: message.attachment?.mimeType ?? null,
+          caption: message.text?.trim() ?? "",
+          senderLabel: message.senderId === user?.id ? "You" : displayName,
+          createdAt: message.createdAt,
+        });
+      }
+      const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      setImageViewerGallery({ nonce, items, index });
+      router.push({
+        pathname: "/image-viewer",
+        params: { uri, viewerId: nonce },
+      });
+    },
+    [displayName, user?.id]
+  );
+
   const failedImageIdsKey = useMemo(
     () => [...failedImageIds].sort().join(","),
     [failedImageIds]
@@ -2067,12 +2139,7 @@ export default function ChatScreen() {
                       {imageUri && !imageFailed ? (
                         <TouchableOpacity
                           activeOpacity={0.92}
-                          onPress={() =>
-                            router.push({
-                              pathname: "/image-viewer",
-                              params: { uri: imageUri },
-                            })
-                          }
+                          onPress={() => openImageViewer(message, imageUri)}
                           onLongPress={() => {
                             if (!isOptimistic) openMessageActions(message);
                           }}
@@ -2245,6 +2312,7 @@ export default function ChatScreen() {
     startReply,
     jumpToMessage,
     openMessageActions,
+    openImageViewer,
     toggleReaction,
   ]);
 
