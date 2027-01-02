@@ -74,8 +74,8 @@ export default function ProfileScreen() {
   const displayName = user
     ? `${user.firstName} ${user.lastName}`.trim() || user.email || "Pinglet user"
     : "Pinglet user";
-  const shareUrl = username ? `https://pinglet.live/@${username}` : "";
-  const inviteValue = username ? `pinglet.live/@${username}` : undefined;
+  const shareUrl = username ? `https://pinglet.xyz/@${username}` : "";
+  const inviteValue = username ? `pinglet.xyz/@${username}` : undefined;
   const appVersion = Constants.expoConfig?.version ?? "1.0.0";
 
   useEffect(() => {
