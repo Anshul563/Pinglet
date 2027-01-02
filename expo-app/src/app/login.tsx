@@ -29,6 +29,7 @@ import { router } from "expo-router";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { AuthApiError } from "@/stores/authStore";
+import { postAuthRoute } from "@/lib/shareIntent";
 import { withAlpha } from "@/lib/chatThemes";
 
 type FocusedField = "identifier" | "password" | null;
@@ -70,7 +71,7 @@ export default function Login() {
     setSubmitting(true);
     try {
       await login(identifier.trim(), password);
-      router.replace("/(tabs)");
+      router.replace(postAuthRoute());
     } catch (error) {
       if (error instanceof AuthApiError && error.code === "EMAIL_NOT_VERIFIED") {
         const trimmed = identifier.trim();

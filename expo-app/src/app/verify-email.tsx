@@ -14,6 +14,7 @@ import Key01Icon from "@hugeicons/core-free-icons/Key01Icon";
 import Mail01Icon from "@hugeicons/core-free-icons/Mail01Icon";
 import { useAuth } from "@/context/AuthContext";
 import { AuthApiError } from "@/stores/authStore";
+import { postAuthRoute } from "@/lib/shareIntent";
 import { resendVerificationEmail } from "@/lib/auth";
 import { withAlpha } from "@/lib/chatThemes";
 import {
@@ -75,7 +76,7 @@ export default function VerifyEmail() {
     try {
       await verifyEmail(normalizedEmail, code);
       setNotice("Email verified. Welcome to Pinglet!");
-      router.replace("/(tabs)");
+      router.replace(postAuthRoute());
     } catch (error) {
       if (error instanceof AuthApiError) {
         if (error.statusCode === 409) {

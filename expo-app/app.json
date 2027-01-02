@@ -88,6 +88,17 @@
           "color": "#CF07FF",
           "defaultChannel": "default"
         }
+      ],
+      [
+        "expo-share-intent",
+        {
+          "iosActivationRules": {
+            "NSExtensionActivationSupportsImageWithMaxCount": 10
+          },
+          "iosShareExtensionDisplayName": "Pinglet",
+          "androidIntentFilters": ["image/*"],
+          "androidMultiIntentFilters": ["image/*"]
+        }
       ]
     ],
     "experiments": {
