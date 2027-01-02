@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   AppState,
   FlatList,
   Platform,
@@ -162,6 +161,49 @@ const PingThumbnail = memo(function PingThumbnail({
       <Text style={[styles.placeholderLabel, { color: theme.text }]}>
         {ping.type === "video" ? "Video" : ping.type === "voice" ? "Voice" : "Photo"}
       </Text>
+    </View>
+  );
+});
+
+const PingCardSkeleton = memo(function PingCardSkeleton() {
+  const { theme } = useTheme();
+  const fill = theme.accentSoft;
+  return (
+    <View
+      style={[
+        styles.pingCard,
+        { backgroundColor: theme.surface, borderColor: theme.border },
+      ]}
+    >
+      <View
+        style={[styles.pingThumbnail, { backgroundColor: fill }]}
+      />
+      <View style={styles.cardContent}>
+        <View style={styles.skeletonOwnerRow}>
+          <View style={[styles.skeletonAvatar, { backgroundColor: fill }]} />
+          <View style={styles.skeletonCopy}>
+            <View
+              style={[
+                styles.skeletonLine,
+                { width: "72%", backgroundColor: fill },
+              ]}
+            />
+            <View
+              style={[
+                styles.skeletonLine,
+                { width: "32%", backgroundColor: fill },
+              ]}
+            />
+          </View>
+        </View>
+        <View
+          style={[
+            styles.skeletonLine,
+            styles.skeletonTextLine,
+            { backgroundColor: fill },
+          ]}
+        />
+      </View>
     </View>
   );
 });
@@ -399,6 +441,22 @@ export default function PingsScreen() {
 
   const keyExtractor = useCallback((item: FeedItem) => item.key, []);
 
+  const listLoading = useMemo(
+    () => (
+      <View
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityLabel="Loading pings"
+        style={styles.skeletonList}
+      >
+        {[0, 1, 2].map((index) => (
+          <PingCardSkeleton key={index} />
+        ))}
+      </View>
+    ),
+    []
+  );
+
   const listHeader = useMemo(
     () => (
     <View>
@@ -492,54 +550,47 @@ export default function PingsScreen() {
         },
       ]}
     >
-      {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator color={theme.accent} />
-        </View>
-      ) : (
-        <FlatList
-          data={items}
-          ListHeaderComponent={listHeader}
-          contentContainerStyle={[
-            styles.listContent,
-            items.length === 0 && styles.emptyListContent,
-          ]}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => void loadPings(true)}
-              tintColor={theme.accent}
-              colors={[theme.accent]}
-            />
-          }
-          renderItem={renderItem}
-          keyExtractor={keyExtractor}
-          initialNumToRender={8}
-          maxToRenderPerBatch={8}
-          windowSize={7}
-          updateCellsBatchingPeriod={40}
-          removeClippedSubviews={Platform.OS === "android"}
-          ListEmptyComponent={listEmpty}
-          ListFooterComponent={
-            error ? (
-              <Pressable onPress={() => void loadPings()} style={styles.errorBox}>
-                <Text style={[styles.errorText, { color: theme.muted }]}>
-                  {error}  ·  Tap to retry
-                </Text>
-              </Pressable>
-            ) : (
-              <View style={{ height: 110 }} />
-            )
-          }
-        />
-      )}
+      <FlatList
+        data={items}
+        ListHeaderComponent={listHeader}
+        contentContainerStyle={[
+          styles.listContent,
+          items.length === 0 && styles.emptyListContent,
+        ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void loadPings(true)}
+            tintColor={theme.accent}
+            colors={[theme.accent]}
+          />
+        }
+        renderItem={renderItem}
+        keyExtractor={keyExtractor}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={7}
+        updateCellsBatchingPeriod={40}
+        removeClippedSubviews={Platform.OS === "android"}
+        ListEmptyComponent={loading ? listLoading : listEmpty}
+        ListFooterComponent={
+          error ? (
+            <Pressable onPress={() => void loadPings()} style={styles.errorBox}>
+              <Text style={[styles.errorText, { color: theme.muted }]}>
+                {error}  ·  Tap to retry
+              </Text>
+            </Pressable>
+          ) : (
+            <View style={{ height: 110 }} />
+          )
+        }
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  centered: { flex: 1, alignItems: "center", justifyContent: "center" },
   listContent: { paddingHorizontal: 18, paddingBottom: 8 },
   emptyListContent: { flexGrow: 1 },
   topRow: {
@@ -603,6 +654,12 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     overflow: "hidden",
   },
+  skeletonList: { paddingTop: 2 },
+  skeletonOwnerRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  skeletonAvatar: { width: 34, height: 34, borderRadius: 17 },
+  skeletonCopy: { flex: 1, gap: 7 },
+  skeletonLine: { height: 10, borderRadius: 5 },
+  skeletonTextLine: { width: "68%", marginTop: 12 },
   textThumbnail: { padding: 9, justifyContent: "center" },
   textThumbnailText: { color: "#FFFFFF", fontSize: 12, fontFamily: "OutfitSemiBold" },
   mediaPlaceholder: { alignItems: "center", justifyContent: "center", gap: 4 },
